@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="it" data-tema="scuro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f1b18">
+<meta name="color-scheme" content="dark light">
+<title>Glory Headquarters</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/icona-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icone/icona-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Lexend:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="barra" class="barra-car" aria-hidden="true"></div>
+<main id="vista" aria-live="polite"></main>
+
+<button id="registra" class="fab" type="button" onclick="apriRegistra()">
+  <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Registra
+</button>
+
+<nav id="tabbar" class="tabbar" aria-label="Sezioni">
+  <a href="#oggi" data-tab="oggi"><span class="pill"><svg class="i" viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0"/><path d="m12 16 4-5"/></svg></span>Oggi</a>
+  <a href="#vendite" data-tab="vendite"><span class="pill"><svg class="i" viewBox="0 0 24 24"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8a3 3 0 0 1 6 0"/></svg></span>Vendite<span class="badge" id="bVendite"></span></a>
+  <a href="#magazzino" data-tab="magazzino"><span class="pill"><svg class="i" viewBox="0 0 24 24"><path d="M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4v-9Z"/><path d="M3.5 7.5 12 11.5l8.5-4M12 11.5v9"/></svg></span>Magazzino</a>
+  <a href="#annunci" data-tab="annunci"><span class="pill"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="m4 16 5-5 4 4 3-3 4 4"/></svg></span>Annunci<span class="badge spia" id="bAnnunci"></span></a>
+  <a href="#numeri" data-tab="numeri"><span class="pill"><svg class="i" viewBox="0 0 24 24"><path d="M5.5 19.5v-7M12 19.5v-14M18.5 19.5v-9"/></svg></span>Numeri</a>
+</nav>
+
+<div id="velo" class="velo" onclick="indietro()"></div>
+<section id="foglio" class="foglio" role="dialog" aria-modal="true"></section>
+<div id="toast" class="toast" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,940 @@
+/* Glory Headquarters – l'app del telefono per Listone, Contabilità e Annunci.
+ * Sito statico (GitHub Pages) che parla con le due porte dati di Apps Script:
+ *   Listone     → <link /exec>?p=api&k=<chiave App telefono>   (TelefonoApi.gs)
+ *   Contabilità → <link /exec>?p=dati&k=<chiave Analitiche>     (Dati.gs), link e chiave chiesti al Listone
+ * Letture in GET, scritture in POST text/plain (niente CORS). Contratto completo: PORTA_DATI.txt nel pacchetto.
+ * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
+'use strict';
+
+var VERSIONE_APP = '2026-12-15.2';
+var NOME = 'Ruben';
+var MARKETPLACE = ['Vinted', 'Vinted 2', 'Subito', 'Wallapop', 'Mercatino'];
+var POPOLI = [   // colore del riquadro quando non c'è la foto
+  [/terra/i, '#7c4a1e'], [/mare|acqua/i, '#1d4ed8'], [/aria/i, '#475569'], [/forest|bosc/i, '#15803d'], [/vulcan|fuoco/i, '#b91c1c'],
+  [/luce/i, '#a16207'], [/oscur|tenebr/i, '#4c1d95'], [/metall/i, '#52525b'], [/ghiacc/i, '#0e7490'], [/natur/i, '#4d7c0f']
+];
+
+// ======================= STATO =======================
+var CFG = leggiCfg();
+var S = {
+  vista: 'oggi', sotto: '', dati: {}, quando: {}, carica: {}, inCorso: 0,
+  num: null, cerca: '', cercaRis: null, apertoPezzo: 0, tuttiControlli: false, armato: null,
+  prop: null, registra: null, prev: null, feedbackScelta: {}, spediti: {}
+};
+var ICO = {
+  ok: '<svg class="i" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+  x: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  chev: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  sx: '<svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
+  dx: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  att: '<svg class="i" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>',
+  imp: '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+  agg: '<svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>',
+  cerca: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
+  mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>'
+};
+
+function leggiCfg() { try { return JSON.parse(localStorage.getItem('gloryCfg') || '{}'); } catch (e) { return {}; } }
+function salvaCfg() { localStorage.setItem('gloryCfg', JSON.stringify(CFG)); }
+
+// ======================= PORTE DATI =======================
+/** azione sulla porta del Listone ('api') o della Contabilità ('dati'); scritture in POST */
+function porta(quale, azione, d, scrive) {
+  var base = quale === 'dati' ? (CFG.conta && CFG.conta.url) : CFG.base, k = quale === 'dati' ? (CFG.conta && CFG.conta.k) : CFG.k;
+  if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : 'App non collegata al Listone'));
+  attesa(1);
+  var r = scrive
+    ? fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: k, a: azione, d: d || {} }), redirect: 'follow' })
+    : fetch(base + '?p=' + (quale === 'dati' ? 'dati' : 'api') + '&k=' + encodeURIComponent(k) + '&a=' + encodeURIComponent(azione) +
+        (d ? '&d=' + encodeURIComponent(JSON.stringify(d)) : ''), { redirect: 'follow' });
+  return r.then(function (res) { return res.text(); }, function () {
+    throw new Error(navigator.onLine === false ? 'Sei offline: ti mostro i dati dell\'ultima volta' : 'Google non risponde: riprova tra poco');
+  }).then(function (t) {
+    attesa(-1);
+    var j = null;
+    try { j = JSON.parse(t); } catch (e) {}
+    if (!j) throw new Error(quale === 'dati'
+      ? 'La porta della Contabilità non risponde: serve la Nuova versione del deployment di Feedback'
+      : 'La porta del Listone non risponde: serve la Nuova versione del deployment del Listone');
+    if (j.chiave) { var e = new Error('Chiave non valida: ricollega l\'app da Impostazioni'); e.chiave = true; throw e; }
+    if (!j.ok) throw new Error(j.errore || 'Errore');
+    return j.dati;
+  }, function (e) { attesa(-1); throw e; });
+}
+var api = function (a, d) { return porta('api', a, d, false); };
+var apiScrivi = function (a, d) { return porta('api', a, d, true); };
+var conta = function (a, d) { return porta('dati', a, d, false); };
+var contaScrivi = function (a, d) { return porta('dati', a, d, true); };
+
+/** dato da mostrare subito (ultima copia sul telefono) e da aggiornare in sottofondo */
+function dato(chiave, prendi, forza) {
+  if (!S.dati[chiave]) {
+    try { var c = JSON.parse(localStorage.getItem('gd:' + chiave) || 'null'); if (c) { S.dati[chiave] = c.v; S.quando[chiave] = c.t; } } catch (e) {}
+  }
+  var fresco = S.quando[chiave] && Date.now() - S.quando[chiave] < 45000 && !S.carica[chiave + ':err'];
+  if ((forza || !fresco) && !S.carica[chiave]) {
+    S.carica[chiave] = prendi().then(function (v) {
+      S.dati[chiave] = v; S.quando[chiave] = Date.now(); delete S.carica[chiave + ':err'];
+      try { localStorage.setItem('gd:' + chiave, JSON.stringify({ v: v, t: Date.now() })); } catch (e) {}
+    }, function (e) { S.carica[chiave + ':err'] = e; if (e.chiave) toast(e.message, true); })
+      .then(function () { delete S.carica[chiave]; badge(); disegna(); });
+  }
+  return S.dati[chiave];
+}
+function erroreDi(chiave) { return S.carica[chiave + ':err']; }
+function dimentica(chiave) { delete S.quando[chiave]; }
+
+function attesa(d) {
+  S.inCorso = Math.max(0, S.inCorso + d);
+  document.getElementById('barra').className = 'barra-car' + (S.inCorso ? ' on' : '');
+  var a = document.getElementById('aggiorna'); if (a) a.className = 'icona dx' + (S.inCorso ? ' gira' : '');
+}
+
+// ======================= UTILITÀ =======================
+function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function euro(n, dec) {
+  if (n == null || n === '' || isNaN(n)) return '–';
+  var d = dec === 0 ? 0 : 2, t = Math.abs(Number(n)).toFixed(d).split('.');
+  return (Number(n) < 0 ? '−' : '') + t[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (d ? ',' + t[1] : '') + ' €';
+}
+function euroTondo(n) { return Math.abs(n) >= 100 ? euro(Math.round(n), 0) : euro(n); }
+function norm(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function toast(m, err) {
+  var t = document.getElementById('toast'); t.textContent = m; t.className = 'toast su' + (err ? ' err' : '');
+  clearTimeout(t._h); t._h = setTimeout(function () { t.className = 'toast' + (err ? ' err' : ''); }, err ? 6000 : 3500);
+}
+function errore(e) { toast((e && e.message) || String(e), true); }
+var GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
+var MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+function parti(d) {   // data in ora di Roma
+  var f = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false });
+  var o = {}; f.formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+  return { a: +o.year, m: +o.month, g: +o.day, ora: o.hour + ':' + o.minute, dow: new Date(Date.UTC(+o.year, +o.month - 1, +o.day)).getUTCDay() };
+}
+function giornoDiff(d) {
+  var a = parti(d), b = parti(new Date());
+  return Math.round((Date.UTC(a.a, a.m - 1, a.g) - Date.UTC(b.a, b.m - 1, b.g)) / 86400000);
+}
+/** "oggi", "domani", "mercoledì 16", "lunedì 22/12" */
+function quandoGiorno(d) {
+  if (!d) return '';
+  d = new Date(d); var g = giornoDiff(d), p = parti(d);
+  if (g === 0) return 'oggi'; if (g === 1) return 'domani'; if (g === -1) return 'ieri';
+  if (g > 1 && g < 7) return GIORNI[p.dow] + ' ' + p.g;
+  return GIORNI[p.dow] + ' ' + p.g + '/' + p.m;
+}
+function oraDi(t) {
+  var d = new Date(t), g = giornoDiff(d), p = parti(d);
+  return g === 0 ? p.ora : g === -1 ? 'ieri' : p.g + '/' + p.m;
+}
+function iniziali(s) {
+  var w = String(s || '').replace(/^(gormiti|ben 10|bakugan|skylanders)\s+/i, '').trim();
+  var m = w.match(/[A-Za-zÀ-ÿ0-9]/); return m ? m[0].toUpperCase() : '?';
+}
+function coloreDi(p) { for (var i = 0; i < POPOLI.length; i++) if (POPOLI[i][0].test(p || '')) return POPOLI[i][1]; return '#57534e'; }
+function mini(nome, foto, popolo, cls) {
+  return '<span class="mini' + (cls ? ' ' + cls : '') + '" style="background:' + coloreDi(popolo) + '">' +
+    (foto ? '<img src="' + esc(foto) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + esc(iniziali(nome)) + '</span>';
+}
+function plur(n, uno, tanti) { return n + ' ' + (n === 1 ? uno : tanti); }
+function vecchio(chiave) {
+  var t = S.quando[chiave], e = erroreDi(chiave);
+  if (e && t) return '<div class="vecchio">' + esc(e.message) + ' · dati delle ' + parti(new Date(t)).ora + '</div>';
+  return '';
+}
+function erroreBox(chiave, testo) {
+  var e = erroreDi(chiave);
+  if (!e) return '<div class="caricamento">' + (testo || 'Un momento…') + '</div>';
+  return '<div class="errore-box">' + esc(e.message) + (e.chiave ? '<br><a class="btn2" href="#impostazioni">Impostazioni</a>' : '<br><button class="btn2" onclick="riprova(\'' + chiave + '\')">Riprova</button>') + '</div>';
+}
+function riprova(chiave) { delete S.carica[chiave + ':err']; dimentica(chiave); disegna(); }
+
+// ======================= NAVIGAZIONE =======================
+var TAB = ['oggi', 'vendite', 'magazzino', 'annunci', 'numeri'];
+function leggiHash() {
+  var h = (location.hash || '#oggi').slice(1).split('/');
+  return { vista: h[0] || 'oggi', sotto: h.slice(1).join('/') };
+}
+/** Indietro di Android: chiude il foglio, poi torna alla schermata prima, poi a Oggi */
+function vai(dove, sotto) {
+  var h = '#' + dove + (sotto ? '/' + sotto : '');
+  if (h === location.hash) { window.scrollTo(0, 0); return; }
+  var daOggi = S.vista === 'oggi', aTab = TAB.indexOf(dove) >= 0, daTab = TAB.indexOf(S.vista) >= 0;
+  if (aTab && daTab && !daOggi && dove !== 'oggi') history.replaceState({ v: 1 }, '', h);
+  else if (dove === 'oggi' && history.state && history.state.v) { history.back(); return; }
+  else history.pushState({ v: 1 }, '', h);
+  instrada();
+}
+function instrada() {
+  var h = leggiHash();
+  if (h.vista === 'oggi' && h.sotto === 'registra') {   // scorciatoia "Registra" dell'icona
+    history.replaceState(history.state, '', '#oggi'); h.sotto = '';
+    setTimeout(function () { if (CFG.base) apriRegistra(); }, 0);
+  }
+  if (S.vista !== h.vista) { S.armato = null; window.scrollTo(0, 0); }
+  S.vista = h.vista; S.sotto = h.sotto;
+  disegna();
+}
+window.addEventListener('popstate', function () {
+  if (fogloAperto()) { chiudiFoglio(true); return; }
+  instrada();
+});
+document.addEventListener('click', function (ev) {
+  var a = ev.target.closest && ev.target.closest('a[href^="#"]');
+  if (!a) return;
+  ev.preventDefault();
+  var p = a.getAttribute('href').slice(1).split('/');
+  vai(p[0], p.slice(1).join('/'));
+});
+
+function badge() {
+  var o = S.dati.oggi, sp = S.dati.daSpedire, co = S.dati.contaOggi;
+  var n = (sp ? sp.lista.length : 0) + (o ? o.daConfermare : 0) + (co ? co.feedback : 0);
+  var b = document.getElementById('bVendite'); b.textContent = n > 99 ? '99+' : n; b.className = 'badge' + (n ? ' su' : '');
+  var f = o && o.fotoProvvisoria ? o.fotoProvvisoria : 0, ba = document.getElementById('bAnnunci');
+  ba.textContent = f; ba.className = 'badge spia' + (f ? ' su' : '');
+}
+
+function disegna() {
+  var v = document.getElementById('vista');
+  if (!CFG.base) { document.body.className = 'senza-barra'; v.innerHTML = vBenvenuto(); return; }
+  var viste = { oggi: vOggi, vendite: vVendite, magazzino: vMagazzino, annunci: vAnnunci, numeri: vNumeri, sistema: vSistema, impostazioni: vImpostazioni, preventivo: vPreventivo };
+  var f = viste[S.vista] || vOggi;
+  document.body.className = TAB.indexOf(S.vista) >= 0 ? '' : 'senza-barra';
+  Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
+  var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
+  v.innerHTML = f();
+  if (foc && document.getElementById(foc) && /^(q|testoPrev)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+}
+function testa(titolo, extra, conIndietro) {
+  return '<header class="testa"><span class="strisce"></span>' +
+    (conIndietro ? '<div class="indietro"><button class="icona" onclick="history.back()" aria-label="Indietro">' + ICO.sx + '</button><h1>' + titolo + '</h1></div>' : '<h1>' + titolo + '</h1>') +
+    (extra || '') + '</header>';
+}
+
+// ======================= PRIMO AVVIO =======================
+function vBenvenuto() {
+  return '<div class="benvenuto"><header class="testa"><span class="strisce"></span><div class="riga-su"><span class="logo"><span>G</span><i></i></span></div>' +
+    '<h1 style="font-size:44px">Glory<br>Headquarters</h1></header><div class="dentro">' +
+    '<p>Per collegare l\'app al Listone serve il link dell\'App telefono:</p>' +
+    '<ol><li>Sul computer apri il Listone.</li><li>Menu <b>App telefono → Mostra il link dell\'app</b>.</li><li>Copialo e incollalo qui (o mandalo a te stesso su Telegram e copialo dal telefono).</li></ol>' +
+    '<label class="lab" for="link">Link dell\'App telefono</label><textarea class="campo" id="link" rows="3" placeholder="https://script.google.com/macros/s/…/exec?p=app&k=…"></textarea>' +
+    '<p class="aiuto">Il link resta solo su questo telefono. Chi lo ha può scalare il magazzino: se perdi il telefono cambia la chiave dal Listone.</p>' +
+    '<button class="btn largo" style="margin-top:16px" onclick="collega()">Collega</button></div></div>';
+}
+function collega(testoLink) {
+  var t = String(testoLink || (document.getElementById('link') || {}).value || '').trim();
+  var m = t.match(/(https:\/\/script\.google\.com\/(?:a\/[^\/\s]+\/)?macros\/s\/[\w-]+\/exec)\?[^\s]*?\bk=([^&\s#]+)/);
+  if (!m) { toast('Non è il link dell\'App telefono: deve contenere /exec e k=', true); return; }
+  var vecchioCfg = CFG;
+  CFG = { base: m[1], k: decodeURIComponent(m[2]), tema: vecchioCfg.tema, segui: vecchioCfg.segui };
+  api('ping').then(function () {
+    salvaCfg(); S.dati = {}; S.quando = {};
+    Object.keys(localStorage).forEach(function (k) { if (/^gd:/.test(k)) localStorage.removeItem(k); });
+    toast('Collegata al Listone');
+    return collegaConta();
+  }).then(function () { history.replaceState({}, '', '#oggi'); instrada(); }).catch(function (e) { CFG = vecchioCfg; errore(e); });
+}
+/** link e chiave della Contabilità: li dà il Listone (dalle Analitiche collegate nell'App telefono) */
+function collegaConta(urlAnalitiche) {
+  return api('contabilita', urlAnalitiche ? { url: urlAnalitiche } : null).then(function (c) {
+    if (c.url) { CFG.conta = { url: c.url, k: c.k }; salvaCfg(); }
+    else { CFG.conta = null; salvaCfg(); }
+    return c;
+  });
+}
+
+// ======================= OGGI =======================
+function saluto() { var h = parti(new Date()).ora.slice(0, 2) * 1; return h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'; }
+function vOggi() {
+  var o = dato('oggi', function () { return api('oggi'); });
+  var sp = dato('daSpedire', function () { return api('daSpedire'); });
+  var co = CFG.conta ? dato('contaOggi', function () { return conta('oggi'); }) : null;
+  var si = o && o.sistema, male = si && (si.errore || si.critici || si.minuti > 180);
+  var sis = !si ? 'Controllo il sistema…' : si.errore ? si.errore : si.minuti > 180 ? 'Il Cervello non controlla da ' + Math.round(si.minuti / 60) + ' ore' :
+    si.critici ? plur(si.critici, 'problema da sistemare', 'problemi da sistemare') : si.avvisi ? 'Il sistema gira, ' + plur(si.avvisi, 'avviso', 'avvisi') : 'Il sistema non segnala problemi';
+  var h = '<header class="testa"><span class="strisce"></span><div class="riga-su"><span class="logo"><span>G</span><i></i></span>' +
+    '<a class="stato-sis' + (male ? ' male' : '') + '" href="#sistema">' + (male ? ICO.att : ICO.ok) + esc(sis) + '</a>' +
+    '<a class="icona dx" href="#impostazioni" aria-label="Impostazioni">' + ICO.imp + '</a></div>' +
+    '<h1 class="saluto">' + saluto() + ', ' + NOME + '</h1>';
+  if (co) {
+    h += '<div class="incassi"><div><div class="grande">' + euroTondo(co.incassi) + '</div><div class="di">incassati a ' + esc(String(co.meseNome).toLowerCase()) + (co.finoAl ? ', fino al ' + Number(co.finoAl.split('/')[0]) : '') + '</div></div>' +
+      '<div class="lato">' + plur(co.vendite, 'vendita', 'vendite') + '<br>' + euroTondo(co.nettoVendite) + ' di netto</div></div>';
+  } else if (!CFG.conta) h += '<div class="sotto">Incassi del mese: collega la Contabilità da Impostazioni</div>';
+  h += '</header>';
+  if (!o) return h + erroreBox('oggi', 'Leggo il Listone…');
+  h += vecchio('oggi') + '<h2 class="sez">Da fare adesso</h2>';
+  var righe = '';
+  if (sp && sp.lista.length) {
+    var p = sp.lista[0], urg = p.urgente || p.inRitardo;
+    righe += riga('#vendite/spedire', sp.lista.length, urg ? 'rosso' : 'ambra', 'Pacchi da spedire',
+      (p.articoli[0] ? p.articoli[0].titolo.slice(0, 40) : 'Il primo') + (p.inRitardo ? ': in ritardo' : p.entroTesto ? ' va spedito entro ' + p.entroTesto : ''), urg);
+  }
+  if (o.daConfermare) {
+    var mk = {}; o.registro.forEach(function (x) { var k = x.tipo === 'arrivo' ? 'acquisti' : (x.marketplace || 'altro'); mk[k] = (mk[k] || 0) + 1; });
+    righe += riga('#vendite/conferma', o.daConfermare, 'ambra', 'Vendite e acquisti da confermare',
+      Object.keys(mk).map(function (k) { return k === 'acquisti' ? plur(mk[k], 'acquisto', 'acquisti') : mk[k] + ' da ' + k; }).join(', '));
+  }
+  if (o.fotoProvvisoria) {
+    var pp = o.primaProvvisoria;
+    righe += riga('#annunci', o.fotoProvvisoria, 'ambra', o.fotoProvvisoria === 1 ? 'Foto provvisoria da cambiare' : 'Foto provvisorie da cambiare',
+      pp ? 'L\'annuncio ' + pp.titolo.split(' ').slice(0, 3).join(' ') + ' esce ' + quandoGiorno(pp.inizio) + ' alle ' + parti(new Date(pp.inizio)).ora : '');
+  }
+  if (co && co.feedback) righe += riga('#vendite/feedback', co.feedback, '', 'Feedback da ricambiare', 'Li lasci con un tocco ciascuno');
+  if (o.erroreRegistro) righe += '<div class="errore-box">Registro: ' + esc(o.erroreRegistro) + '</div>';
+  h += righe || '<div class="tutto-ok">Niente che aspetti te. ' + (sp ? 'Nessun pacco da spedire.' : '') + '</div>';
+  if (o.eventi && o.eventi.length) {
+    h += '<h2 class="sez">Successo da poco</h2>' + o.eventi.map(function (e) {
+      return '<div class="evento">' + mini(e.testo, '', '') + '<span class="t">' + esc(e.testo) + '</span><span class="ora">' + oraDi(e.t) + '</span></div>';
+    }).join('');
+  }
+  return h;
+}
+function riga(href, n, col, t1, t2, rosso) {
+  return '<a class="voce" href="' + href + '"><span class="num ' + col + '">' + n + '</span><span class="corpo"><span class="t1">' + esc(t1) + '</span>' +
+    (t2 ? '<span class="t2' + (rosso ? ' rosso' : '') + '">' + esc(t2) + '</span>' : '') + '</span><span class="chev">' + ICO.chev + '</span></a>';
+}
+
+// ======================= VENDITE =======================
+function vVendite() {
+  var sotto = S.sotto || 'spedire';
+  var sp = S.dati.daSpedire, o = S.dati.oggi, co = S.dati.contaOggi;
+  var sc = [['spedire', 'Da spedire', sp ? sp.lista.length : ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
+  var h = testa('Vendite', '<div class="schede">' + sc.map(function (s) {
+    return '<button class="' + (s[0] === sotto ? 'on' : '') + '" onclick="vai(\'vendite\',\'' + s[0] + '\')">' + s[1] + (s[2] ? '<b>' + s[2] + '</b>' : '') + '</button>';
+  }).join('') + '</div>');
+  return h + ({ spedire: vSpedire, conferma: vConferma, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)();
+}
+
+// ---------- Da spedire ----------
+function vSpedire() {
+  var sp = dato('daSpedire', function () { return api('daSpedire'); });
+  if (!sp) return erroreBox('daSpedire', 'Chiedo gli ordini a eBay…');
+  var h = vecchio('daSpedire') + '<div class="nota">Ordini eBay pagati e non ancora spediti, il più urgente in cima. ' +
+    '<button class="btn-testo" style="padding:0" onclick="aggiornaPacchi()">Aggiorna da eBay</button></div>';
+  if (!sp.lista.length) return h + '<div class="vuoto"><b>Nessun pacco da spedire</b>Quando arriva un ordine pagato lo trovi qui.</div>';
+  return h + sp.lista.map(function (x) {
+    var cls = x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '';
+    var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? 'Da spedire entro ' + x.entroTesto : 'Da spedire';
+    var art = x.articoli, titolo = art.length === 1 ? art[0].titolo : plur(art.length, 'articolo', 'articoli');
+    var pila = '<span class="mini-pila">' + art.slice(0, 3).map(function (a) { return mini(a.titolo, '', ''); }).join('') + '</span>';
+    var dett = esc(x.acquirente) + (x.paeseNome ? ' da ' + esc(x.paeseNome) : '') + (x.servizio ? ', ' + esc(x.servizio) : '') + '. Pagato ' + euro(x.pagato);
+    var righeArt = art.map(function (a) {
+      var fatto = a.casa || S.spediti[a.linea];
+      var btn = a.riga && a.tipo !== 'carta' ? (fatto ? '<span class="btn2 fatto">' + ICO.ok + 'Da casa</span>' :
+        '<button class="btn2" onclick="spedito(\'' + esc(a.linea) + '\', this)">Spedito da casa</button>') : '';
+      return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + '</span>' + btn + '</div>' : '';
+    }).join('');
+    return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '"><div class="riga">' + pila + '<div style="flex:1;min-width:0"><div class="quando ' + cls + '">' + esc(quando) + '</div>' +
+      '<div class="tit">' + esc(titolo) + '</div><div class="det">' + dett + '</div></div></div>' + righeArt +
+      '<div class="azioni"><a class="btn2 pieno" href="https://www.ebay.it/sh/ord/details?orderid=' + encodeURIComponent(x.ordine) + '" target="_blank" rel="noopener">Compra etichetta</a></div></div>';
+  }).join('');
+}
+function aggiornaPacchi() {
+  api('daSpedire', { aggiorna: true }).then(function (v) { S.dati.daSpedire = v; S.quando.daSpedire = Date.now(); disegna(); badge(); toast('Ordini letti da eBay'); }).catch(errore);
+}
+function spedito(linea, b) {
+  b.disabled = true;
+  apiScrivi('spedito', { linea: linea }).then(function (r) {
+    if (r.ok) { S.spediti[linea] = 1; toast(r.messaggio); disegna(); } else { b.disabled = false; toast(r.messaggio, true); }
+  }).catch(function (e) { b.disabled = false; errore(e); });
+}
+
+// ---------- Da confermare ----------
+function vConferma() {
+  var st = dato('stato', function () { return api('stato'); });
+  if (!st) return erroreBox('stato', 'Leggo il Registro…');
+  var m = st.mov;
+  if (!m.contaCollegata) return '<div class="vuoto"><b>Contabilità non collegata</b>Collegala una volta dalla pagina Movimenti sul computer.</div>';
+  if (m.erroreRegistro) return '<div class="errore-box">Non riesco a leggere il Registro: ' + esc(m.erroreRegistro) + '</div>';
+  if (!m.registro.length) return vecchio('stato') + '<div class="vuoto"><b>Niente da confermare</b>Le vendite fuori eBay e gli acquisti al mercatino scritti nel Registro compaiono qui.</div>';
+  return vecchio('stato') + '<div class="nota">Righe del Registro ancora da scalare o da caricare nel Listone. Tocca per vedere i pezzi.</div>' +
+    m.registro.map(function (o, i) {
+      return '<button class="voce" onclick="apriRegistro(' + i + ')">' + mini(o.descrizione, '', '') + '<span class="corpo"><span class="t1">' + esc(o.descrizione) + '</span>' +
+        '<span class="t2">' + (o.tipo === 'arrivo' ? 'Acquisto · ' : '') + esc(o.data) + (o.marketplace ? ' · ' + esc(o.marketplace) : '') + (o.giaConfermata ? ' · modificata dopo la conferma' : '') + '</span></span>' +
+        '<span class="chev">' + ICO.chev + '</span></button>';
+    }).join('');
+}
+function apriRegistro(i) {
+  var o = S.dati.stato.mov.registro[i];
+  S.registra = null;
+  apriFoglio('<div class="caricamento">Leggo i pezzi…</div>');
+  api('leggi', { tipo: o.tipo === 'arrivo' ? 'arrivo' : 'vendita', testo: o.descrizione, origine: o }).then(mostraProp).catch(function (e) { chiudiFoglio(); errore(e); });
+}
+
+// ---------- foglio dal basso ----------
+function fogloAperto() { return document.getElementById('foglio').className.indexOf('aperto') >= 0; }
+function apriFoglio(html, titolo) {
+  var f = document.getElementById('foglio');
+  f.innerHTML = '<div class="maniglia"><span></span></div><div class="f-testa"><div class="tit"><h2>' + (titolo || 'Un momento') + '</h2></div><button class="icona" onclick="indietro()" aria-label="Chiudi">' + ICO.x + '</button></div><div class="f-corpo">' + html + '</div>';
+  if (!fogloAperto()) {
+    history.pushState({ v: 1, foglio: 1 }, '', location.hash);
+    document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden';
+  }
+}
+function indietro() { if (fogloAperto()) history.back(); }
+function chiudiFoglio(daIndietro) {
+  if (!daIndietro && fogloAperto() && history.state && history.state.foglio) { history.back(); return; }
+  S.prop = null;
+  document.getElementById('velo').className = 'velo'; document.getElementById('foglio').className = 'foglio'; document.body.style.overflow = '';
+}
+
+// ---------- anteprima dei pezzi (stesse regole della pagina Movimenti) ----------
+function mostraProp(p) {
+  S.prop = p;
+  var arr = p.tipo === 'arrivo', o = p.origine, R = S.registra, f = document.getElementById('foglio');
+  var titolo = R ? 'Vendita ' + esc(R.marketplace) : o ? (arr ? 'Acquisto del ' : 'Vendita ' + esc(o.marketplace || '') + ' del ') + esc(o.data) : (arr ? 'Arrivo' : 'Vendita');
+  var sottot = R ? 'Hai scritto "' + esc(R.testo) + '", incasso ' + euro(R.incasso) : o ? 'Nel Registro hai scritto "' + esc(o.descrizione) + '"' : 'Hai scritto "' + esc(p.testo) + '"';
+  var h = '<div class="maniglia"><span></span></div><div class="f-testa"><div class="tit"><h2>' + titolo + '</h2><div class="orig">' + sottot + '</div></div>' +
+    '<button class="icona" onclick="indietro()" aria-label="Chiudi">' + ICO.x + '</button></div><div class="f-corpo" id="fcorpo">';
+  if (p.cambiato) h += '<div class="banner">' + esc(p.cambiato) + '</div>';
+  (p.avvisi || []).forEach(function (a, i) {
+    if (!a.attivo) return;
+    if (a.errore) h += '<div class="avv errore">' + esc(a.testo) + '</div>';
+    else if (!a.blocca) h += '<div class="avv info">' + esc(a.testo) + '</div>';
+    else h += '<button class="avv" onclick="setAvv(' + i + ')"><span class="spunta' + (a.visto ? ' on' : '') + '">' + ICO.ok + '</span><span>' + esc(a.testo) + '</span></button>';
+  });
+  if (p.ignorate && p.ignorate.length) h += '<div class="avv info">Parole non usate: ' + p.ignorate.map(esc).join(', ') + '</div>';
+  h += p.righe.map(function (x, i) { return pezzo(x, i, arr); }).join('');
+  h += '<p class="aiuto">Tocca la spunta per togliere un pezzo. Dopo la conferma eBay si aggiorna da solo entro 15 minuti.</p></div>';
+  var nPezzi = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
+  var motivo = p.bloccanti ? (p.bloccanti === 1 ? 'Resta 1 punto da sistemare' : 'Restano ' + p.bloccanti + ' punti da sistemare') : (!p.nMov ? 'Nessun pezzo del Listone' : '');
+  var testoBtn = arr ? 'Carica ' + plur(nPezzi, 'pezzo', 'pezzi') : 'Scala ' + plur(nPezzi, 'pezzo', 'pezzi');
+  h += '<div class="f-piede">' + (motivo ? '<div class="riassunto blocco">' + esc(motivo) + '</div>' : R ? '<div class="riassunto">Scrive anche la riga nel Registro</div>' : '') +
+    '<button class="btn largo" id="applica" ' + (p.pronta ? '' : 'disabled') + ' onclick="applica()">' + testoBtn + '</button>' +
+    (o ? '<button class="btn-testo" onclick="ignora()">' + (arr ? 'Niente da caricare' : 'Niente da scalare') + '</button>' : '') +
+    (R ? '<button class="btn-testo" onclick="soloRegistro()">Solo nel Registro, niente da scalare</button>' : '') + '</div>';
+  var sc = document.getElementById('fcorpo'), y = sc ? sc.scrollTop : 0;
+  if (!fogloAperto()) apriFoglio('');
+  f.innerHTML = h;
+  if (y) document.getElementById('fcorpo').scrollTop = y;
+}
+function pezzo(x, i, arr) {
+  var pers = x.cosa === 'pers';
+  var h = '<div class="pz' + (x.includi ? '' : ' escluso') + '"><button class="spunta' + (x.includi ? ' on' : '') + '" aria-label="Includi" onclick="setRiga(' + i + ',\'includi\',' + !x.includi + ')">' + ICO.ok + '</button><div class="p-corpo">';
+  if (x.stato === 'scegli') {
+    h += '<div class="nome">' + esc(x.scritto) + '</div><div class="serie">' + esc(x.msg || 'Quale?') + '</div><div class="opzioni">' +
+      x.opzioni.map(function (op, j) {
+        return '<button class="opz' + (String(x.scelta) === String(j) ? ' on' : '') + '" onclick="setRiga(' + i + ',\'scelta\',\'' + j + '\')">' + esc(op.nome) + ' <span class="s">· ' + esc(op.serie) + '</span></button>';
+      }).join('') + '</div>';
+  } else if (x.stato === 'errore') {
+    h += '<div class="nome">' + esc(x.scritto) + '</div>';
+  } else {
+    h += '<div class="nome">' + esc(x.nome) + (x.signore && pers ? ' <span class="signore">Signore</span>' : '') + '</div>' +
+      '<div class="serie">' + esc(x.serie) + ', ' + (pers ? 'personaggio' : 'solo la carta') + (x.rotto ? ', rotto' : x.sigillato ? ', sigillato' : '') + '</div>' +
+      (x.scritto && norm(x.scritto) !== norm(x.nome) ? '<div class="scritto">hai scritto "' + esc(x.scritto) + '"</div>' : '');
+  }
+  if (x.err && x.includi) h += '<div class="msg-err">' + esc(x.err) + '</div>';
+  if (x.info && x.includi) h += '<div class="msg-info">' + esc(x.info) + '</div>';
+  var d = x.dest || {}, seg = arr ? '+' : '−', chips = '';
+  var tasti = !arr && pers && !x.rotto && !x.sigillato && x.stato !== 'errore' && x.stato !== 'scegli';
+  if (d.roma && !tasti) chips += '<span class="tag-d">Roma ' + seg + d.roma + '</span>';
+  if (d.prato && !tasti) chips += '<span class="tag-d">Prato ' + seg + d.prato + '</span>';
+  if (d.cesto) chips += '<span class="tag-d">Cesto +' + d.cesto + '</span>';
+  if (d.note) chips += '<span class="tag-d">Note +' + d.note + '</span>';
+  if (tasti) {
+    chips += '<button class="pill-b' + (!x.daPrato ? ' on' : '') + '" onclick="setRiga(' + i + ',\'daPrato\',false)">Da Roma</button>' +
+      '<button class="pill-b' + (x.daPrato ? ' on' : '') + '" onclick="setRiga(' + i + ',\'daPrato\',true)">Da Prato</button>';
+  }
+  if (chips && x.includi) h += '<div class="dove">' + chips + '</div>';
+  var tog = '';
+  if (x.stato === 'controlla') tog += '<button class="pill-b' + (x.ok ? ' on' : '') + '" onclick="setRiga(' + i + ',\'ok\',' + !x.ok + ')">È giusto</button>';
+  if (!arr && (x.rotto || x.sigillato)) tog += '<button class="pill-b' + (x.forza ? ' on' : '') + '" onclick="setRiga(' + i + ',\'forza\',' + !x.forza + ')">Scala comunque</button>';
+  if (tog && x.includi) h += '<div class="interruttori">' + tog + '</div>';
+  h += '</div><div class="p-num"><div class="qta ' + (arr ? 'piu' : 'meno') + '">' + (arr ? '+' : '−') + (x.qta || 1) + '</div>';
+  if (x.prima && x.dopo) {
+    h += pers ? '<div class="freccia">TOT ' + x.prima.tot + ' → <b>' + x.dopo.tot + '</b></div><div class="freccia">Roma ' + x.prima.roma + ' → <b>' + x.dopo.roma + '</b></div>'
+      : '<div class="freccia">Carta ' + x.prima.carta + ' → <b>' + x.dopo.carta + '</b></div>';
+  }
+  return h + '</div></div>';
+}
+var tRic = null;
+function ricalcola() {
+  clearTimeout(tRic);
+  tRic = setTimeout(function () { api('anteprima', { prop: S.prop }).then(function (p) { if (S.prop) mostraProp(p); }).catch(errore); }, 150);
+}
+function setRiga(i, k, v) { S.prop.righe[i][k] = v; S.prop.cambiato = ''; mostraProp(S.prop); ricalcola(); }
+function setAvv(i) { S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraProp(S.prop); ricalcola(); }
+
+/** Registra → Vendita: prima la riga nel Registro (porta della Contabilità), poi la stessa conferma di "Da confermare" */
+function scriviRegistro(R) {
+  return contaScrivi('vendita', { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso }).then(function (v) {
+    return api('registroRiga', { scheda: v.scheda, riga: v.riga }).then(function (o) { return { v: v, o: o }; });
+  });
+}
+function applica() {
+  var b = document.getElementById('applica'); if (b) b.disabled = true;
+  var p = S.prop, R = S.registra;
+  var prima = R ? scriviRegistro(R).then(function (x) {
+    if (!x.o) throw new Error('Riga scritta nel Registro (' + x.v.scheda + ', riga ' + x.v.riga + ') ma non la ritrovo: confermala da Da confermare');
+    p.origine = x.o; S.registra = null; R.fatto = x.v;
+  }) : Promise.resolve();
+  prima.then(function () { return apiScrivi('applica', { prop: p }); }).then(function (r) {
+    if (!r.ok) { mostraProp(r.proposta); if (R && R.fatto) toast('Riga scritta nel Registro: controlla i pezzi e conferma', true); return; }
+    var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
+    if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
+    dimentica('oggi'); dimentica('contaOggi');
+    chiudiFoglio(); disegna();
+    toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
+  }).catch(function (e) { if (b) b.disabled = false; errore(e); });
+}
+function ignora() {
+  var o = S.prop && S.prop.origine; if (!o) return;
+  apiScrivi('ignora', { origine: o }).then(function (st) {
+    S.dati.stato = st; S.quando.stato = Date.now(); dimentica('oggi'); chiudiFoglio(); disegna(); toast('Segnata come niente da scalare: la ritrovi nello Storico');
+  }).catch(errore);
+}
+function soloRegistro() {
+  var R = S.registra; if (!R) return;
+  scriviRegistro(R).then(function (x) {
+    S.registra = null;
+    return x.o ? apiScrivi('ignora', { origine: x.o }) : null;
+  }).then(function (st) {
+    if (st) { S.dati.stato = st; S.quando.stato = Date.now(); }
+    dimentica('oggi'); dimentica('contaOggi'); chiudiFoglio(); disegna(); toast('Riga scritta nel Registro, niente scalato');
+  }).catch(errore);
+}
+
+// ---------- Preventivi ----------
+function vPreventivi() {
+  return '<div style="padding:16px 18px"><label class="lab" for="testoPrev" style="margin-top:0">Cosa chiede il cliente, scritto o dettato</label>' +
+    '<textarea class="campo" id="testoPrev" placeholder="es. gheos, poivrons, noctis 1s carta + personaggio">' + esc(S.prevTesto || '') + '</textarea>' +
+    '<p class="aiuto">Uso le stesse regole della scheda PREVENTIVI: prezzi, copie che tieni da parte e nomi da chiarire.</p>' +
+    '<button class="btn largo" style="margin-top:14px" onclick="faiPreventivo()">Fai il preventivo</button></div>';
+}
+function faiPreventivo(forza) {
+  var t = forza ? S.prevTesto : (document.getElementById('testoPrev').value || '').trim();
+  if (!t) { toast('Scrivi prima cosa chiede', true); return; }
+  S.prevTesto = t;
+  api('preventivo', { testo: t, forza: !!forza }).then(function (p) { S.prev = p; S.prevFiligrana = p.filigrana; vai('preventivo'); }).catch(errore);
+}
+function vPreventivo() {
+  var p = S.prev;
+  if (!p) return testa('Preventivo', '', true) + '<div class="vuoto"><b>Nessun preventivo aperto</b><a href="#vendite/preventivi">Fanne uno</a></div>';
+  var h = testa('Preventivo', '<div class="sotto">' + esc(p.testo) + '</div>', true);
+  h += '<div class="prev-testa"><span>Il cliente vede nome, serie e prezzo</span><span>Copie tue</span></div>';
+  h += p.righe.map(function (r) {
+    var carta = /carta/i.test(r.nome);
+    return '<div class="prev-riga">' + (carta ? '<span class="mini" style="font-size:10px;background:#44403c">CARTA</span>' : mini(r.nome, '', '')) +
+      '<span class="c"><b>' + esc(r.nome) + '</b><span>' + esc(r.serie) + '</span>' + (r.livello !== 'ok' && r.disp ? '<span class="disp ' + r.livello + '">' + esc(r.disp) + '</span>' : '') + '</span>' +
+      '<span class="euro">' + (r.prezzo == null ? 'senza prezzo' : euro(r.prezzo)) + '</span>' +
+      '<span class="copie ' + (r.livello === 'rosso' ? 'rosso' : r.livello === 'ambra' ? 'ambra' : '') + '">' + esc(copieDi(r.disp)) + '</span></div>';
+  }).join('');
+  if (p.nonDisp && p.nonDisp.length) h += '<div class="avv info" style="margin:10px 18px;width:auto">Non disponibili: ' + p.nonDisp.map(function (x) { return esc(x.nome + ' (' + x.serie + '): ' + x.motivo); }).join(' · ') +
+    ' <button class="btn-testo" onclick="faiPreventivo(true)">Mettili lo stesso</button></div>';
+  if (p.daChiarire && p.daChiarire.length) h += '<div class="avv" style="margin:10px 18px;width:auto">Da chiarire: ' + p.daChiarire.map(esc).join(' · ') + '</div>';
+  h += '<div class="prev-tot"><span>Totale per il cliente' + (p.mancaPrezzo ? ' (manca qualche prezzo)' : '') + '</span><b>' + euro(p.totale) + '</b></div>';
+  h += '<div class="imp"><span class="corpo"><span class="t1">Filigrana Rubenglory sull\'immagine</span></span><button class="interr" role="switch" aria-checked="' + !!S.prevFiligrana + '" onclick="S.prevFiligrana=!S.prevFiligrana;disegna()"></button></div>';
+  h += '<div style="display:flex;gap:10px;padding:16px 18px"><button class="btn" style="flex:1" onclick="mandaPreventivo(this)"' + (p.righe.length ? '' : ' disabled') + '>Manda al cliente</button>' +
+    '<button class="btn2" style="min-height:48px" onclick="vendutoDaPreventivo()">Venduto, scala</button></div>';
+  return h;
+}
+function copieDi(disp) { var m = String(disp || '').match(/vendibil\w*\s*(\d+)/i) || String(disp || '').match(/^\s*(\d+)\s*$/); return m ? m[1] : '–'; }
+function vendutoDaPreventivo() {
+  var p = S.prev;
+  apriRegistra('vendita', p.righe.map(function (r) { return r.nome + ' ' + r.serie; }).join(', '), p.totale);
+}
+/** immagine del preventivo (stessa idea del menu Preventivi): JPG condiviso col tasto di Android, copia su Drive e nel telefono */
+function mandaPreventivo(b) {
+  var p = S.prev; b.disabled = true;
+  var logo = S.filigranaImg || (S.prevFiligrana ? api('logo').then(function (l) { return new Promise(function (ok) { if (!l.logo) return ok(null); var im = new Image(); im.onload = function () { S.filigranaImg = im; ok(im); }; im.onerror = function () { ok(null); }; im.src = l.logo; }); }) : null);
+  Promise.resolve(logo).then(function (im) {
+    var W = 1080, rh = 96, top = 250, n = p.righe.length, H = top + n * rh + 230;
+    var c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#1c1917'; g.fillRect(0, 0, W, 190);
+    g.fillStyle = '#b45309'; g.save(); g.beginPath(); g.rect(0, 0, W, 190); g.clip(); g.translate(W - 120, -40); g.rotate(32 * Math.PI / 180); g.fillRect(0, 0, 110, 400); g.fillStyle = '#f59e0b'; g.fillRect(150, 0, 18, 400); g.restore();
+    g.fillStyle = '#ffffff'; g.font = '84px Anton, Impact, sans-serif'; g.fillText('PREVENTIVO', 60, 128);
+    g.font = '30px Lexend, sans-serif'; g.fillStyle = '#d6d3d1'; var pp = parti(new Date()); g.fillText(pp.g + ' ' + MESI[pp.m - 1] + ' ' + pp.a, 64, 172);
+    p.righe.forEach(function (r, i) {
+      var y = top + i * rh;
+      g.fillStyle = '#1c1917'; g.font = '600 38px Lexend, sans-serif'; g.fillText(taglia(g, r.nome, 640), 60, y + 40);
+      g.fillStyle = '#78716c'; g.font = '28px Lexend, sans-serif'; g.fillText(r.serie, 60, y + 76);
+      g.fillStyle = '#1c1917'; g.font = '600 40px Lexend, sans-serif'; g.textAlign = 'right'; g.fillText(r.prezzo == null ? '–' : euro(r.prezzo), W - 60, y + 54); g.textAlign = 'left';
+      g.fillStyle = '#e7e5e4'; g.fillRect(60, y + rh - 4, W - 120, 2);
+    });
+    var yt = top + n * rh + 90;
+    g.fillStyle = '#1c1917'; g.font = '36px Lexend, sans-serif'; g.fillText('Totale', 60, yt);
+    g.font = '80px Anton, Impact, sans-serif'; g.textAlign = 'right'; g.fillText(euro(p.totale), W - 60, yt + 14); g.textAlign = 'left';
+    g.fillStyle = '#78716c'; g.font = '26px Lexend, sans-serif'; g.fillText('Rubenglory', 60, H - 40);
+    if (im && S.prevFiligrana) { var s = Math.min(W * 0.7 / im.width, (H - 200) * 0.7 / im.height); g.globalAlpha = 0.12; g.drawImage(im, (W - im.width * s) / 2, 200 + (H - 200 - im.height * s) / 2, im.width * s, im.height * s); g.globalAlpha = 1; }
+    var url = c.toDataURL('image/jpeg', 0.9), nome = 'Preventivo ' + pp.g + '-' + pp.m + ' ' + pp.ora.replace(':', '.') + '.jpg';
+    apiScrivi('preventivoSalva', { jpg: url, nome: nome }).then(function () { toast('Salvato anche su Drive, cartella Preventivi Gormiti'); }).catch(errore);
+    return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.9); }).then(function (blob) {
+      var file = new File([blob], nome, { type: 'image/jpeg' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+      if (navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: 'Preventivo' }).catch(function () {});
+    });
+  }).then(function () { b.disabled = false; }, function (e) { b.disabled = false; errore(e); });
+}
+function taglia(g, t, w) { t = String(t); while (g.measureText(t).width > w && t.length > 4) t = t.slice(0, -2) + '…'; return t; }
+
+// ---------- Feedback ----------
+function vFeedback() {
+  if (!CFG.conta) return '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
+  var fb = dato('feedback', function () { return conta('feedback'); });
+  if (!fb) return erroreBox('feedback', 'Leggo i feedback…');
+  if (!fb.lista.length) return vecchio('feedback') + '<div class="vuoto"><b>Nessun feedback da ricambiare</b>Hai ricambiato tutti.</div>';
+  return vecchio('feedback') + '<div class="nota">Scegli la frase e lascia il feedback positivo, uno alla volta.</div>' + fb.lista.map(function (x, i) {
+    var sc = S.feedbackScelta[x.id] || { altra: false, i: 0 }, frasi = (sc.altra ? x.frasiAltra : x.frasi).slice(0, 3);
+    var testo = sc.testo != null ? sc.testo : frasi[sc.i] || '';
+    var foto = x.oggetti && x.oggetti[0] && x.oggetti[0].foto;
+    return '<div class="card"><div class="riga">' + mini(x.oggetto, foto, '') + '<div style="flex:1;min-width:0"><div class="quando">' + esc(x.cliente) + ' · ' + esc(x.data) + '</div>' +
+      '<div class="tit">' + esc(x.acquirente) + (x.paese ? ' <span class="det" style="display:inline">da ' + esc(x.paese) + '</span>' : '') + '</div>' +
+      '<div class="det">' + esc(x.oggetto) + '</div>' + (x.ricevuto ? '<div class="det" style="color:var(--medio)">Ti ha scritto: "' + esc(x.ricevuto) + '"</div>' : '') + '</div></div>' +
+      frasi.map(function (f, j) { return '<button class="frase' + (sc.testo == null && j === sc.i ? ' on' : '') + '" onclick="sceltaFb(\'' + esc(x.id) + '\',' + j + ')">' + esc(f) + '</button>'; }).join('') +
+      '<div class="azioni"><button class="btn2 pieno" onclick="lasciaFb(' + i + ',this)"' + (testo ? '' : ' disabled') + '>Lascia feedback</button>' +
+      '<button class="btn2" onclick="altraLingua(\'' + esc(x.id) + '\')">' + (sc.altra ? (x.lingua === 'IT' ? 'In italiano' : 'In inglese') : (x.lingua === 'IT' ? 'In inglese' : 'In italiano')) + '</button>' +
+      (x.ebay ? '<a class="btn2" href="' + esc(x.ebay) + '" target="_blank" rel="noopener">Ordine</a>' : '') + '</div></div>';
+  }).join('');
+}
+function sceltaFb(id, j) { var s = S.feedbackScelta[id] || { altra: false }; s.i = j; s.testo = null; S.feedbackScelta[id] = s; disegna(); }
+function altraLingua(id) { var s = S.feedbackScelta[id] || { altra: false }; s.altra = !s.altra; s.i = 0; s.testo = null; S.feedbackScelta[id] = s; disegna(); }
+function lasciaFb(i, b) {
+  var x = S.dati.feedback.lista[i], sc = S.feedbackScelta[x.id] || { altra: false, i: 0 };
+  var testo = (sc.altra ? x.frasiAltra : x.frasi)[sc.i || 0];
+  b.disabled = true;
+  contaScrivi('lascia', { id: x.id, testo: testo }).then(function (r) {
+    if (r && r.ok === false) { b.disabled = false; toast(r.msg || 'Non riuscito', true); return; }
+    S.dati.feedback.lista.splice(i, 1);
+    if (S.dati.contaOggi) S.dati.contaOggi.feedback = Math.max(0, S.dati.contaOggi.feedback - 1);
+    badge(); disegna(); toast('Feedback lasciato a ' + x.acquirente);
+  }).catch(function (e) { b.disabled = false; errore(e); });
+}
+
+// ======================= MAGAZZINO =======================
+var tCerca = null;
+function vMagazzino() {
+  if (S.sotto === 'storico') return vStorico();
+  if (S.sotto === 'roma') return vPortare();
+  var h = '<header class="testa"><span class="strisce"></span><h1 style="margin-bottom:14px">Magazzino</h1>' +
+    '<label class="cerca">' + ICO.cerca + '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Cerca nel Listone" value="' + esc(S.cerca) + '" oninput="scriviCerca(this.value)" aria-label="Cerca nel Listone"></label></header>';
+  var r = S.cercaRis;
+  if (S.cerca.trim().length >= 2) {
+    if (!r || r.q !== S.cerca.trim()) h += '<div class="caricamento">Cerco…</div>';
+    else if (!r.risultati.length) h += '<div class="vuoto"><b>Niente nel Listone</b>Prova con meno lettere o con la serie (es. "noctis 1s").</div>';
+    else {
+      var p = r.risultati[S.apertoPezzo] || r.risultati[0];
+      h += schedaPezzo(p);
+      var altri = r.risultati.filter(function (x) { return x !== p; });
+      if (altri.length) h += '<h2 class="sez">Trovati anche' + (r.totale > r.risultati.length ? '<span class="dx">' + r.totale + ' in tutto</span>' : '') + '</h2>' +
+        altri.map(function (x) {
+          var i = r.risultati.indexOf(x);
+          return '<button class="voce" onclick="S.apertoPezzo=' + i + ';disegna();window.scrollTo(0,0)">' + mini(x.nome, x.foto, x.popolo) + '<span class="corpo"><span class="t1">' + esc(x.nome) + '</span>' +
+            '<span class="t2">' + esc(x.serie) + ' · TOT ' + (x.tot == null ? '–' : x.tot) + ' · Roma ' + (x.roma == null ? '–' : x.roma) + (x.carta != null ? ' · Carte ' + x.carta : '') + '</span></span></button>';
+        }).join('');
+    }
+  }
+  var st = dato('stato', function () { return api('stato'); });
+  h += '<h2 class="sez">Dal magazzino</h2>';
+  h += '<a class="voce" href="#magazzino/roma"><span class="corpo"><span class="t1">Da portare a Roma</span><span class="t2">Personaggi con poche copie a Roma e altre a Prato</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla con due tocchi</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  if (st) h += '<div class="voce"><span class="corpo"><span class="t1">Cesto Mystery Box</span><span class="t2">' + (st.mov.cestoContato ? 'Pezzi nel cesto' : 'Conta i pezzi già nel cesto e scrivi il numero') + '</span></span>' +
+    '<span class="num" style="width:auto">' + st.mov.cesto + '</span><button class="btn2" onclick="correggiCesto()">Correggi</button></div>';
+  return h;
+}
+function scriviCerca(v) {
+  S.cerca = v; S.apertoPezzo = 0;
+  clearTimeout(tCerca);
+  var q = v.trim();
+  if (q.length < 2) { S.cercaRis = null; disegna(); return; }
+  tCerca = setTimeout(function () {
+    api('cerca', { q: q }).then(function (r) { if (S.cerca.trim() === q) { S.cercaRis = r; disegna(); } }).catch(errore);
+  }, 450);
+}
+function schedaPezzo(p) {
+  var n = function (x) { return x == null ? '–' : x; };
+  var h = '<div class="card"><div class="riga">' + mini(p.nome, p.foto, p.popolo, 'xl') + '<div style="flex:1;min-width:0"><div class="tit" style="font-size:20px">' + esc(p.nome) + '</div>' +
+    '<div class="det">' + esc(p.serie) + (p.popolo ? ', ' + esc(p.popolo) : '') + '</div>' + (p.signore ? '<span class="signore">Signore</span>' : '') +
+    (p.note ? '<div class="det" style="color:var(--medio)">Nota: ' + esc(p.note) + '</div>' : '') + '</div></div>' +
+    '<div class="stat"><div><div class="n">' + n(p.tot) + '</div><div class="l">TOT</div></div><div><div class="n">' + n(p.roma) + '</div><div class="l">Roma</div></div>' +
+    '<div><div class="n">' + n(p.prato) + '</div><div class="l">Prato</div></div><div><div class="n">' + n(p.carta) + '</div><div class="l">Carte</div></div></div>';
+  var t = [];
+  if (p.vendibili.pers != null) t.push(p.ebay.pers ? 'Su eBay il personaggio è in vendita, ' + plur(p.ebay.pers, 'copia', 'copie') + '.' :
+    'Su eBay il personaggio non è in vendita' + (p.soglia.pers ? ': ' + p.soglia.pers : '') + '.');
+  if (p.vendibili.carta != null) t.push(p.ebay.carta ? 'La carta è in vendita, ' + plur(p.ebay.carta, 'copia', 'copie') + '.' : 'La carta non è in vendita' + (p.soglia.carta ? ': ' + p.soglia.carta : '') + '.');
+  var pr = [];
+  if (p.prezzo.pers) pr.push(euro(p.prezzo.pers, 0) + ' il personaggio'); if (p.prezzo.carta) pr.push(euro(p.prezzo.carta, 0) + ' la carta');
+  if (pr.length) t.push('Stima ' + pr.join(', ') + '.');
+  if (!p.ebay.annunci) t.push('Nessun annuncio eBay collegato.');
+  return h + (t.length ? '<p class="pezzo-txt">' + esc(t.join(' ')) + '</p>' : '') +
+    '<div class="azioni"><button class="btn2" onclick="apriRegistra(\'vendita\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Venduto</button><button class="btn2" onclick="apriRegistra(\'arrivo\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Arrivato</button></div></div>';
+}
+function correggiCesto() {
+  apriFoglio('<label class="lab" for="nCesto">Pezzi contati nel cesto</label><input class="campo" id="nCesto" type="number" inputmode="numeric" min="0" step="1">' +
+    '<button class="btn largo" style="margin-top:14px" onclick="salvaCesto()">Salva</button>', 'Cesto Mystery Box');
+}
+function salvaCesto() {
+  apiScrivi('cesto', { n: document.getElementById('nCesto').value }).then(function (st) { S.dati.stato = st; S.quando.stato = Date.now(); chiudiFoglio(); disegna(); toast('Cesto aggiornato'); }).catch(errore);
+}
+function vStorico() {
+  var l = dato('storico', function () { return api('storico', { n: 60 }); });
+  var h = testa('Storico', '', true);
+  if (!l) return h + erroreBox('storico', 'Leggo i movimenti…');
+  if (!l.length) return h + '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>';
+  return h + vecchio('storico') + l.map(function (x) {
+    var quanti = x.ignorata ? 'niente scalato' : plur(x.righe.length, 'pezzo', 'pezzi'), az = '';
+    if (x.annullabile) az = '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="annulla(\'' + esc(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
+    if (x.ignorata && x.ripristinabile) az = '<button class="btn2" onclick="ripristina(\'' + esc(x.id) + '\')">Rimetti da confermare</button>';
+    return '<div class="card"' + (x.annullato ? ' style="opacity:.5"' : '') + '><div class="quando">' + esc(x.tipo) + ' · ' + quanti + ' · ' + esc(x.quando) + '</div>' +
+      '<div class="det">' + esc(String(x.origine).replace(/^Registro Registro /, 'Registro ').replace(/^Scritto: /, '')) + '</div>' +
+      (x.righe.length ? '<div style="font-size:14px;margin-top:6px">' + x.righe.slice(0, 6).map(esc).join('<br>') + (x.righe.length > 6 ? '<br><span class="det">e altri ' + (x.righe.length - 6) + '</span>' : '') + '</div>' : '') +
+      (x.annullato ? '<div class="det">' + esc(x.annullato) + '</div>' : '') + (az ? '<div class="azioni">' + az + '</div>' : '') + '</div>';
+  }).join('');
+}
+function annulla(id) {
+  if (S.armato !== id) { S.armato = id; disegna(); setTimeout(function () { if (S.armato === id) { S.armato = null; disegna(); } }, 4000); return; }
+  S.armato = null;
+  apiScrivi('annulla').then(function (r) { dimentica('storico'); dimentica('oggi'); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore);
+}
+function ripristina(id) { apiScrivi('ripristina', { id: id }).then(function (r) { dimentica('storico'); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore); }
+function vPortare() {
+  var l = dato('portare', function () { return api('portare'); });
+  var h = testa('Da portare a Roma', '', true);
+  if (!l) return h + erroreBox('portare', 'Calcolo la lista…');
+  if (!l.length) return h + '<div class="vuoto"><b>Niente da portare</b>A Roma ci sono già le copie che servono.</div>';
+  var tot = l.reduce(function (s, x) { return s + x.porta; }, 0);
+  return h + '<div class="nota">' + plur(l.length, 'personaggio', 'personaggi') + ', ' + plur(tot, 'copia', 'copie') + ' da portare.</div>' + l.map(function (x) {
+    return '<div class="voce">' + mini(x.nome, '', '') + '<span class="corpo"><span class="t1">' + esc(x.nome) + '</span><span class="t2">' + esc(x.serie) + ' · Roma ' + x.roma + ', Prato ' + x.prato + '</span></span>' +
+      '<span class="num ambra" style="width:auto;font-size:26px">+' + x.porta + '</span></div>';
+  }).join('');
+}
+
+// ======================= ANNUNCI =======================
+function vAnnunci() {
+  var sotto = S.sotto || 'programmati';
+  var pr = dato('programmati', function () { return api('programmati'); });
+  var h = testa('Annunci', '<div class="schede"><button class="' + (sotto === 'programmati' ? 'on' : '') + '" onclick="vai(\'annunci\',\'programmati\')">Programmati' + (pr && pr.lista ? '<b>' + pr.lista.length + '</b>' : '') + '</button>' +
+    '<button class="' + (sotto === 'singoli' ? 'on' : '') + '" onclick="vai(\'annunci\',\'singoli\')">Singoli Gormiti</button></div>');
+  return h + (sotto === 'singoli' ? vSingoli() : vProgrammati(pr));
+}
+function vProgrammati(pr) {
+  if (!pr) return erroreBox('programmati', 'Leggo Annunci e Planner…');
+  if (pr.errore) return '<div class="errore-box">' + esc(pr.errore) + '</div>';
+  var h = vecchio('programmati');
+  if (pr.minuti > 130) h += '<div class="nota">Lista scritta da Annunci e Planner ' + Math.round(pr.minuti / 60) + ' ore fa: il controllo orario è fermo?</div>';
+  if (!pr.lista.length) return h + '<div class="vuoto"><b>Nessun annuncio programmato</b>Quelli creati con la spunta "Crea su eBay" compaiono qui fino all\'uscita.</div>';
+  var l = pr.lista.slice().sort(function (a, b) { return (b.provvisoria - a.provvisoria) || (new Date(a.inizio) - new Date(b.inizio)); });
+  return h + l.map(function (x) {
+    var esce = quandoGiorno(x.inizio) + ' alle ' + parti(new Date(x.inizio)).ora, rev = 'https://www.ebay.it/sl/list?mode=ReviseItem&itemId=' + encodeURIComponent(x.id);
+    if (x.provvisoria) {
+      return '<div class="card urgente" style="border-color:var(--spia)"><div class="riga"><span class="mini g foto-da-fare">FOTO<br>DA FARE</span><div style="flex:1;min-width:0">' +
+        '<div class="tit">' + esc(x.titolo) + '</div><div class="det">' + (x.prezzo ? euro(x.prezzo) + ', ' : '') + 'esce ' + esc(esce) + (x.rinviata ? ' (rinviato)' : '') + '</div>' +
+        '<div class="det" style="color:var(--medio)">Ha ancora la foto provvisoria. Se resta così, tre ore prima lo rinvio di 3 giorni.</div></div></div>' +
+        '<div class="azioni"><a class="btn2 pieno" href="' + rev + '" target="_blank" rel="noopener">Cambia foto</a><a class="btn2" href="https://www.ebay.it/sh/lst/scheduled" target="_blank" rel="noopener">Apri su eBay</a></div></div>';
+    }
+    return '<a class="voce" href="' + rev + '" target="_blank" rel="noopener">' + mini(x.titolo, x.foto, '') + '<span class="corpo"><span class="t1">' + esc(x.titolo) + '</span>' +
+      '<span class="t2">' + esc(esce.charAt(0).toUpperCase() + esce.slice(1)) + (x.prezzo ? ', ' + euro(x.prezzo) : '') + ', foto a posto</span></span></a>';
+  }).join('');
+}
+function vSingoli() {
+  var s = dato('singoli', function () { return api('singoli'); });
+  if (!s) return erroreBox('singoli', 'Conto i singoli…');
+  var pc = s.totale ? Math.round(s.online / s.totale * 100) : 0;
+  var h = '<div class="card"><div style="display:flex;align-items:baseline;gap:8px"><span style="flex:1;font-weight:600">Singoli Gormiti online</span><span class="grande-num">' + s.online + '</span><span class="det">su ' + s.totale + '</span></div>' +
+    '<div class="barra-prog"><div style="width:' + pc + '%"></div></div>' +
+    (s.prossimo ? '<div class="det" style="margin-top:10px">Il ' + esc(s.prossimo.nome) + ' va caricato ' + quandoGiorno(s.prossimo.data + 'T12:00:00') + ' (' + esc(s.prossimo.nota || '') + ').</div>' : '') + '</div>';
+  if (s.blocchi && s.blocchi.length) h += '<h2 class="sez">Blocchi da caricare</h2>' + s.blocchi.map(function (b) {
+    var d = b.data.split('-');
+    return '<div class="data-riga"><span>' + esc(b.nome.charAt(0).toUpperCase() + b.nome.slice(1)) + '<br><span class="det">' + esc(b.nota || '') + '</span></span><span class="g">' + d[2] + '/' + d[1] + '</span></div>';
+  }).join('');
+  return h;
+}
+
+// ======================= NUMERI =======================
+function vNumeri() {
+  if (!CFG.conta) return testa('Numeri') + '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
+  var m = dato('numeri', function () { return conta('numeri'); });
+  if (!m) return testa('Numeri') + erroreBox('numeri', 'Leggo il Registro…');
+  if (!S.num) S.num = { a: m.annoOggi, m: m.meseOggi };
+  var a = S.num.a, me = S.num.m, per = m.periodi[a + '-' + me];
+  if (!per) { S.num = { a: m.annoOggi, m: m.meseOggi }; a = S.num.a; me = S.num.m; per = m.periodi[a + '-' + me]; }
+  var s = per.s, nettoV = (s.vend || 0) - (s.feeV || 0), nomeP = me ? m.mesiNomi[me - 1] : 'Tutto il ' + a;
+  var h = '<header class="testa"><span class="strisce"></span><div style="display:flex;align-items:center;gap:8px"><h1>Numeri</h1>' +
+    '<div class="periodo"><button onclick="spostaNum(-1)" aria-label="Prima">' + ICO.sx + '</button><span class="lab">' + esc(nomeP.charAt(0).toUpperCase() + nomeP.slice(1)) + (me ? ' ' + a : '') + '</span>' +
+    '<button onclick="spostaNum(1)" aria-label="Dopo">' + ICO.dx + '</button></div></div>' +
+    '<div class="incassi"><div><div class="grande">' + euroTondo(nettoV) + '</div><div class="di">di netto sulle vendite</div></div>' +
+    '<div class="lato">' + euroTondo(s.vend || 0) + ' incassati<br>' + euroTondo(s.spese || 0) + ' di spese<br>' + plur(s.nVend || 0, 'vendita', 'vendite') + '</div></div>' +
+    '<div class="sotto">' + (a === m.annoOggi && (me === m.meseOggi || !me) && m.ultimaOp ? 'Registro fino al ' + esc(m.ultimaOp.slice(0, 5)) + '. ' : '') + (s.rimb ? 'Rimborsi a parte: ' + euro(s.rimb) : '') + '</div></header>';
+  var mesi = m.mesi[a] || [], val = mesi.map(function (x) { return (x.vend || 0) - (x.feeV || 0); }), max = Math.max.apply(null, val.map(Math.abs).concat([1]));
+  var best = val.indexOf(Math.max.apply(null, val));
+  h += '<h2 class="sez">Netto mese per mese</h2>' + (best >= 0 && val[best] > 0 ? '<div class="nota" style="padding-top:0">Il mese migliore del ' + a + ': ' + esc(String(m.mesiNomi[best]).toLowerCase()) + ', ' + euroTondo(val[best]) + '</div>' : '') +
+    '<div class="mesi-bar">' + mesi.map(function (x, i) {
+      return '<div class="' + (i + 1 === me ? 'on' : '') + (x.futuro ? ' futuro' : '') + '" onclick="S.num.m=' + (i + 1) + ';disegna()"><span class="' + (val[i] < 0 ? 'neg' : '') + '" style="height:' + Math.round(Math.abs(val[i]) / max * 100) + '%"></span></div>';
+    }).join('') + '</div><div class="mesi-lab">' + (m.mesiBrevi || []).map(function (x, i) { return '<span' + (i + 1 === me ? ' style="color:var(--oro);font-weight:600"' : '') + '>' + esc(String(x).charAt(0)) + '</span>'; }).join('') + '</div>';
+  var mks = per.mks.filter(function (x) { return x.s.vend; }), mmax = Math.max.apply(null, mks.map(function (x) { return x.s.vend - (x.s.feeV || 0); }).concat([1]));
+  if (mks.length) h += '<h2 class="sez">Dove hai guadagnato' + (me ? ' a ' + esc(String(m.mesiNomi[me - 1]).toLowerCase()) : ' nel ' + a) + '</h2>' + mks.map(function (x) {
+    var v = x.s.vend - (x.s.feeV || 0);
+    return '<div class="mk"><span>' + esc(x.nome) + '</span><span class="b"><span style="width:' + Math.max(2, Math.round(v / mmax * 100)) + '%"></span></span><span class="v">' + euroTondo(v) + '</span></div>';
+  }).join('');
+  var cats = per.cats.filter(function (x) { return x.s.vend; });
+  if (cats.length) h += '<p class="nota">Per categoria: ' + cats.map(function (x) { return esc(x.nome) + ' ' + euroTondo(x.s.vend - (x.s.feeV || 0)); }).join(', ') + '.</p>';
+  if (!per.n) h += '<div class="vuoto">Nessuna riga nel Registro per questo periodo.</div>';
+  if (m.nAnomalie) h += '<p class="nota">' + plur(m.nAnomalie, 'riga del Registro da controllare', 'righe del Registro da controllare') + ' (dal computer, pagina Analitiche).</p>';
+  return h + vecchio('numeri');
+}
+function spostaNum(d) {
+  var m = S.dati.numeri, a = S.num.a, me = S.num.m + d;
+  if (me < 0) { a--; me = 12; } if (me > 12) { a++; me = 0; }
+  if (!m.periodi[a + '-' + me]) { if (m.periodi[a + '-0'] && me > 0) me = 0; else return; }
+  S.num = { a: a, m: me }; disegna();
+}
+
+// ======================= SISTEMA =======================
+function vSistema() {
+  var x = dato('sistema', function () { return api('sistema'); });
+  if (!x) return testa('Sistema', '', true) + erroreBox('sistema', 'Leggo il Cervello…');
+  if (x.errore) return testa('Sistema', '', true) + '<div class="errore-box">' + esc(x.errore) + '</div>';
+  var fermo = x.minuti > 180;
+  var titolo = fermo ? 'Il Cervello non controlla da ' + (x.minuti < 2880 ? Math.round(x.minuti / 60) + ' ore' : Math.round(x.minuti / 1440) + ' giorni') + '.' :
+    x.critici ? plur(x.critici, 'problema da sistemare', 'problemi da sistemare') + '.' : 'Nessun problema nelle ' + x.controlli.length + ' verifiche del Cervello.' + (x.avvisi ? (x.avvisi === 1 ? ' C\'è un avviso da guardare.' : ' Ci sono ' + x.avvisi + ' avvisi da guardare.') : '');
+  var h = testa('Sistema', '<div class="sotto" style="font-size:15px;color:#fff;margin-top:12px">' + esc(titolo) + '</div><div class="sotto">Ultimo controllo ' + esc(x.quando) + '</div>', true);
+  var brutti = x.controlli.filter(function (c) { return c.stato !== 'ok'; }), buoni = x.controlli.filter(function (c) { return c.stato === 'ok'; });
+  h += brutti.map(function (c) {
+    return '<div class="ctrl"><span class="pallino ' + esc(c.stato) + '"></span><div><div class="n">' + esc(c.nome) + '</div>' +
+      (c.righe.length ? c.righe : [c.info]).map(function (r) { return '<div class="r' + (c.stato === 'critico' ? ' err' : '') + '">' + esc(r) + '</div>'; }).join('') + '</div></div>';
+  }).join('');
+  var mostra = S.tuttiControlli ? buoni : buoni.slice(0, 4);
+  h += mostra.map(function (c) { return '<div class="ctrl"><span class="pallino"></span><div><div class="n">' + esc(c.nome) + '</div>' + (c.info ? '<div class="r">' + esc(c.info) + '</div>' : '') + '</div></div>'; }).join('');
+  if (!S.tuttiControlli && buoni.length > 4) h += '<button class="btn-testo" style="margin:4px 8px" onclick="S.tuttiControlli=true;disegna()">Mostra tutte le ' + x.controlli.length + ' verifiche</button>';
+  var date = (x.prossimi || []).map(function (b) { return { nome: b.nome.charAt(0).toUpperCase() + b.nome.slice(1) + ' da caricare', data: b.data, giorni: b.giorni }; }).concat(x.scadenze || []);
+  if (date.length) h += '<h2 class="sez">Date da ricordare</h2>' + date.map(function (s) {
+    return '<div class="data-riga"><span>' + esc(s.nome) + '</span><span class="g' + (s.giorni <= 30 ? ' vicina' : '') + '">' + esc(s.data) + '</span></div>';
+  }).join('');
+  return h + vecchio('sistema');
+}
+
+// ======================= IMPOSTAZIONI =======================
+function vImpostazioni() {
+  var im = dato('impostazioni', function () { return api('impostazioni'); });
+  var h = testa('Impostazioni', '', true);
+  h += '<h2 class="sez">Aspetto</h2>' +
+    interr('Tema scuro', 'Più riposante per gli occhi e per la batteria', CFG.tema !== 'chiaro' && !CFG.segui, 'cambiaTema()') +
+    interr('Segui il telefono', 'Chiaro di giorno e scuro di sera, come imposti su Android', !!CFG.segui, 'cambiaSegui()');
+  h += '<h2 class="sez">Glory su Telegram</h2>';
+  if (!im) h += erroreBox('impostazioni', 'Leggo le impostazioni…');
+  else {
+    h += interr('Messaggi senza suono la notte', 'Dalle 23 alle 8, anche gli avvisi critici', im.notte, 'cambiaNotte(' + !im.notte + ')');
+    var ore = ''; for (var o = 6; o <= 23; o++) ore += '<option value="' + o + '"' + (o === im.oraSera ? ' selected' : '') + '>' + (o < 10 ? '0' : '') + o + ':00</option>';
+    h += '<div class="imp"><span class="corpo"><span class="t1">Messaggio della sera</span><span class="t2">Ogni giorno alle ' + im.oraSera + ', pacchi da fare per primi</span></span>' +
+      '<select class="sel" onchange="cambiaOra(this.value)" aria-label="Ora del messaggio della sera">' + ore + '</select></div>';
+    h += '<h2 class="sez">Collegamenti</h2><div class="imp"><span class="corpo"><span class="t1">Account Google</span><span class="t2">' + esc(im.account) + ', proprietario di Listone e Contabilità</span></span></div>';
+  }
+  h += '<div class="imp"><span class="corpo"><span class="t1">Contabilità</span><span class="t2">' + (CFG.conta ? 'Collegata: incassi, Numeri, Feedback e Registra' : 'Non collegata. Incolla il link delle Analitiche (quello con p=analitiche&k=)') + '</span></span>' +
+    '<button class="btn2" onclick="apriCollegaConta()">' + (CFG.conta ? 'Ricollega' : 'Collega') + '</button></div>';
+  h += '<div class="imp"><span class="corpo"><span class="t1">Chiave dell\'app</span><span class="t2">Se il telefono finisce in mani sbagliate, cambiala da qui</span></span>' +
+    '<button class="btn2 ' + (S.armato === 'chiave' ? 'armato' : '') + '" onclick="cambiaChiave()">' + (S.armato === 'chiave' ? 'Sicuro? Tocca ancora' : 'Cambia') + '</button></div>';
+  h += '<div class="imp"><span class="corpo"><span class="t1">Listone</span><span class="t2">' + esc(CFG.base) + '</span></span><button class="btn2" onclick="scollega()">Cambia link</button></div>';
+  h += '<p class="nota">Glory HQ versione ' + VERSIONE_APP + '</p>';
+  return h;
+}
+function interr(t1, t2, on, fn) {
+  return '<div class="imp"><span class="corpo"><span class="t1">' + esc(t1) + '</span><span class="t2">' + esc(t2) + '</span></span><button class="interr" role="switch" aria-checked="' + !!on + '" aria-label="' + esc(t1) + '" onclick="' + fn + '"></button></div>';
+}
+function applicaTema() {
+  var chiaro = CFG.segui ? window.matchMedia('(prefers-color-scheme: light)').matches : CFG.tema === 'chiaro';
+  document.documentElement.setAttribute('data-tema', chiaro ? 'chiaro' : 'scuro');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', chiaro ? '#faf9f7' : '#1f1b18');
+}
+function cambiaTema() { CFG.segui = false; CFG.tema = CFG.tema === 'chiaro' ? 'scuro' : 'chiaro'; salvaCfg(); applicaTema(); disegna(); }
+function cambiaSegui() { CFG.segui = !CFG.segui; salvaCfg(); applicaTema(); disegna(); }
+window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function () { if (CFG.segui) applicaTema(); });
+function cambiaNotte(si) {
+  apiScrivi('notte', { si: si }).then(function (r) {
+    S.dati.impostazioni.notte = r.notte; disegna();
+    toast((r.notte ? 'Di notte niente suono' : 'Suono anche di notte') + (r.errori && r.errori.length ? '. Non cambiato in: ' + r.errori.join('; ') : ''), !!(r.errori && r.errori.length));
+  }).catch(errore);
+}
+function cambiaOra(o) {
+  apiScrivi('oraSera', { ora: Number(o) }).then(function (r) { S.dati.impostazioni.oraSera = r.oraSera; disegna(); toast('Messaggio della sera alle ' + r.oraSera); }).catch(errore);
+}
+function cambiaChiave() {
+  if (S.armato !== 'chiave') { S.armato = 'chiave'; disegna(); setTimeout(function () { if (S.armato === 'chiave') { S.armato = null; disegna(); } }, 4000); return; }
+  S.armato = null;
+  apiScrivi('nuovaChiave').then(function (r) { CFG.k = r.k; salvaCfg(); disegna(); toast('Chiave cambiata. Il vecchio link dell\'App telefono non funziona più'); }).catch(errore);
+}
+function apriCollegaConta() {
+  apriFoglio('<p class="aiuto" style="margin-top:0">Di solito basta toccare Collega: il Listone conosce già le Analitiche. Se non le conosce, incolla qui il link delle Analitiche web (dal file Contabilità).</p>' +
+    '<textarea class="campo" id="linkAn" rows="3" placeholder="https://script.google.com/…/exec?p=analitiche&k=…"></textarea>' +
+    '<button class="btn largo" style="margin-top:14px" onclick="collegaContaDa()">Collega</button>', 'Contabilità');
+}
+function collegaContaDa() {
+  var u = (document.getElementById('linkAn').value || '').trim();
+  collegaConta(u || null).then(function (c) {
+    if (!c.url) { toast(c.errore || 'Analitiche non collegate', true); return; }
+    return conta('ping').then(function () { S.dati.contaOggi = null; dimentica('contaOggi'); chiudiFoglio(); disegna(); toast('Contabilità collegata'); });
+  }).catch(errore);
+}
+function scollega() {
+  if (!confirm('Scollegare l\'app dal Listone? Dovrai incollare di nuovo il link.')) return;
+  CFG = { tema: CFG.tema, segui: CFG.segui }; salvaCfg(); S.dati = {}; disegna();
+}
+
+// ======================= REGISTRA =======================
+function apriRegistra(tipo, testo, incasso) {
+  S.reg = { tipo: tipo || 'vendita', mk: S.reg && S.reg.mk || '', testo: testo || '', incasso: incasso != null ? String(incasso).replace('.', ',') : '' };
+  S.registra = null;
+  disegnaRegistra();
+}
+function disegnaRegistra() {
+  var r = S.reg, v = r.tipo === 'vendita';
+  var h = '<div class="seg"><button class="' + (v ? 'on' : '') + '" onclick="S.reg.tipo=\'vendita\';disegnaRegistra()">Vendita</button><button class="' + (!v ? 'on' : '') + '" onclick="S.reg.tipo=\'arrivo\';disegnaRegistra()">Arrivo</button>' +
+    '<button onclick="chiudiFoglio();setTimeout(function(){vai(\'vendite\',\'preventivi\')},50)">Preventivo</button></div>';
+  if (v) {
+    var mks = MARKETPLACE.slice(); if (r.mk && mks.indexOf(r.mk) < 0) mks.push(r.mk);
+    h += '<label class="lab">Dove l\'hai venduta</label><div class="chips">' + mks.map(function (m) {
+      return '<button class="chip' + (r.mk === m ? ' on' : '') + '" onclick="S.reg.mk=\'' + esc(m) + '\';leggiCampiReg();disegnaRegistra()">' + esc(m) + '</button>';
+    }).join('') + '<button class="chip" onclick="altroMk()">Altro…</button></div>';
+  }
+  h += '<label class="lab" for="regTesto">' + (v ? 'Cosa hai venduto, scritto o dettato' : 'Cosa è arrivato, scritto o dettato') + '</label>' +
+    '<div style="display:flex;gap:8px;align-items:flex-start"><textarea class="campo" id="regTesto" placeholder="' + (v ? 'es. gheos 1s, noctis carta' : 'es. Gheos, Trematerra x2, Noctis 1S + carta') + '">' + esc(r.testo) + '</textarea>' +
+    ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window ? '<button class="icona" style="background:var(--campo);color:var(--testo);height:48px;width:48px" onclick="detta()" aria-label="Detta">' + ICO.mic + '</button>' : '') + '</div>';
+  if (v) h += '<label class="lab" for="regIncasso">Incasso, per la riga del Registro</label><input class="campo" id="regIncasso" inputmode="decimal" placeholder="7,50" value="' + esc(r.incasso) + '">' +
+    '<p class="aiuto">Se preferisci scriverla tu nel Registro dal computer, va bene lo stesso: la ritrovi in Vendite, alla voce Da confermare.</p>';
+  else h += '<p class="aiuto">Oltre 13 copie vanno nel cesto; "rotto" accanto al nome va solo nelle Note.</p>';
+  h += '<button class="btn largo" style="margin-top:16px" onclick="leggiRegistra()">Leggi i pezzi</button>';
+  apriFoglio(h, 'Registra');
+}
+function leggiCampiReg() {
+  var t = document.getElementById('regTesto'), i = document.getElementById('regIncasso');
+  if (t) S.reg.testo = t.value; if (i) S.reg.incasso = i.value;
+}
+function altroMk() { leggiCampiReg(); var m = prompt('Dove l\'hai venduta?'); if (m && m.trim()) { S.reg.mk = m.trim(); disegnaRegistra(); } }
+function detta() {
+  var R = window.SpeechRecognition || window.webkitSpeechRecognition, rec = new R(), t = document.getElementById('regTesto');
+  rec.lang = 'it-IT'; rec.interimResults = false;
+  rec.onresult = function (e) { t.value = (t.value ? t.value.trim() + ', ' : '') + e.results[0][0].transcript; };
+  rec.onerror = function (e) { toast('Dettatura non riuscita: ' + e.error, true); };
+  rec.start(); toast('Parla pure…');
+}
+function leggiRegistra() {
+  leggiCampiReg();
+  var r = S.reg, testo = r.testo.trim();
+  if (!testo) { toast('Scrivi prima i pezzi', true); return; }
+  if (r.tipo === 'vendita') {
+    var inc = Math.round(Number(String(r.incasso).replace('€', '').replace(/\s/g, '').replace(',', '.')) * 100) / 100;
+    if (!r.mk) { toast('Scegli dove l\'hai venduta', true); return; }
+    if (!(inc > 0)) { toast('Scrivi l\'incasso per la riga del Registro', true); return; }
+    if (!CFG.conta) { toast('Per scrivere nel Registro collega la Contabilità da Impostazioni', true); return; }
+    S.registra = { marketplace: r.mk, incasso: inc, testo: testo };
+  } else S.registra = null;
+  var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>';
+  api('leggi', { tipo: r.tipo, testo: testo }).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { disegnaRegistra(); errore(e); });
+}
+
+// ======================= AVVIO =======================
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden || !CFG.base || fogloAperto()) return;
+  Object.keys(S.quando).forEach(function (k) { if (Date.now() - S.quando[k] > 60000) dimentica(k); });
+  disegna();
+});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+(function avvio() {
+  applicaTema();
+  // link aperto da Telegram o dal Listone: ...#collega=<link App telefono>
+  var m = location.hash.match(/^#collega=(.+)$/);
+  if (m) { history.replaceState({}, '', '#oggi'); collega(decodeURIComponent(m[1])); }
+  var h = leggiHash();
+  if (h.vista !== 'oggi' && !history.state) { history.replaceState({}, '', '#oggi'); history.pushState({ v: 1 }, '', '#' + h.vista + (h.sotto ? '/' + h.sotto : '')); }
+  instrada(); badge();
+})();

@@ -1,0 +1,23 @@
+{
+  "name": "Glory Headquarters",
+  "short_name": "Glory HQ",
+  "description": "Listone, vendite, annunci e numeri di Rubenglory",
+  "lang": "it",
+  "id": "./",
+  "start_url": "./#oggi",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#12100e",
+  "theme_color": "#1f1b18",
+  "icons": [
+    { "src": "icone/icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icone/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icone/icona-maschera-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Registra", "url": "./#oggi/registra", "icons": [{ "src": "icone/icona-192.png", "sizes": "192x192" }] },
+    { "name": "Da spedire", "url": "./#vendite/spedire", "icons": [{ "src": "icone/icona-192.png", "sizes": "192x192" }] },
+    { "name": "Magazzino", "url": "./#magazzino", "icons": [{ "src": "icone/icona-192.png", "sizes": "192x192" }] }
+  ]
+}
