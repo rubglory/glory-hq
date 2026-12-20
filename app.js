@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-17.1';
+var VERSIONE_APP = '2026-12-20.4';
 var NOME = 'Ruben';
 var MARKETPLACE = ['Vinted', 'Vinted 2', 'Subito', 'Wallapop', 'Mercatino'];
 var POPOLI = [   // colore del riquadro quando non c'è la foto
@@ -14,23 +14,8 @@ var POPOLI = [   // colore del riquadro quando non c'è la foto
   [/luce/i, '#a16207'], [/oscur|tenebr/i, '#4c1d95'], [/metall/i, '#52525b'], [/ghiacc/i, '#0e7490'], [/natur/i, '#4d7c0f']
 ];
 
-// ======================= DENTRO TELEGRAM (dal 17/12/2026) =======================
-/* I tasti 📱 del bot Glory aprono l'app dentro Telegram con ?tg=1&v=<schermata>&b=<link della web app del Listone>.
- * Lì non c'è la chiave: l'app manda alle porte la firma di Telegram (initData), che Glory.gs controlla (è Ruben, ha meno di 24 ore). */
-var TG = leggiTelegram();
-function leggiTelegram() {
-  var q = new URLSearchParams(location.search);
-  if (!q.get('tg')) return null;
-  var init = '';
-  try { init = new URLSearchParams(location.hash.slice(1)).get('tgWebAppData') || ''; } catch (e) {}
-  try { if (init) sessionStorage.setItem('gloryTgInit', init); else init = sessionStorage.getItem('gloryTgInit') || ''; } catch (e) {}
-  return { init: init, base: q.get('b') || '', v: q.get('v') || 'oggi', prev: q.get('prev') || '', q: q.get('q') || '' };
-}
-function tgApp() { return window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData !== undefined ? window.Telegram.WebApp : null; }
-
 // ======================= STATO =======================
 var CFG = leggiCfg();
-if (TG) { CFG.base = TG.base; CFG.tg = TG.init || (tgApp() || {}).initData || ''; CFG.k = ''; }
 var S = {
   vista: 'oggi', sotto: '', dati: {}, quando: {}, carica: {}, inCorso: 0,
   num: null, cerca: '', cercaRis: null, apertoPezzo: 0, tuttiControlli: false, armato: null,
@@ -49,26 +34,19 @@ var ICO = {
   mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>'
 };
 
-function chiaveCfg() { return TG ? 'gloryCfgTg' : 'gloryCfg'; }   // dentro Telegram: impostazioni a parte, mai la chiave
-function leggiCfg() { try { return JSON.parse(localStorage.getItem(chiaveCfg()) || '{}'); } catch (e) { return {}; } }
-function salvaCfg() {
-  var c = CFG;
-  if (TG) { c = {}; Object.keys(CFG).forEach(function (k) { if (k !== 'tg' && k !== 'k' && k !== 'base') c[k] = CFG[k]; }); }
-  localStorage.setItem(chiaveCfg(), JSON.stringify(c));
-}
+function leggiCfg() { try { return JSON.parse(localStorage.getItem('gloryCfg') || '{}'); } catch (e) { return {}; } }
+function salvaCfg() { localStorage.setItem('gloryCfg', JSON.stringify(CFG)); }
 
 // ======================= PORTE DATI =======================
 /** azione sulla porta del Listone ('api') o della Contabilità ('dati'); scritture in POST */
 function porta(quale, azione, d, scrive) {
   var base = quale === 'dati' ? (CFG.conta && CFG.conta.url) : CFG.base, k = quale === 'dati' ? (CFG.conta && CFG.conta.k) : CFG.k;
-  if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : TG ? 'Tasto vecchio: riscrivi a Glory /app' : 'App non collegata al Listone'));
-  var tg = quale !== 'dati' && !k && CFG.tg ? CFG.tg : '';      // dentro Telegram: la firma di Telegram al posto della chiave
+  if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : 'App non collegata al Listone'));
   attesa(1);
   var corpo = { k: k, a: azione, d: d || {} };
-  if (tg) { delete corpo.k; corpo.tg = tg; }
   var r = scrive
     ? fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), redirect: 'follow' })
-    : fetch(base + '?p=' + (quale === 'dati' ? 'dati' : 'api') + (tg ? '&tg=' + encodeURIComponent(tg) : '&k=' + encodeURIComponent(k)) + '&a=' + encodeURIComponent(azione) +
+    : fetch(base + '?p=' + (quale === 'dati' ? 'dati' : 'api') + '&k=' + encodeURIComponent(k) + '&a=' + encodeURIComponent(azione) +
         (d ? '&d=' + encodeURIComponent(JSON.stringify(d)) : ''), { redirect: 'follow' });
   return r.then(function (res) { return res.text(); }, function () {
     throw new Error(navigator.onLine === false ? 'Sei offline: ti mostro i dati dell\'ultima volta' : 'Google non risponde: riprova tra poco');
@@ -79,7 +57,7 @@ function porta(quale, azione, d, scrive) {
     if (!j) throw new Error(quale === 'dati'
       ? 'La porta della Contabilità non risponde: serve la Nuova versione del deployment di Feedback'
       : 'La porta del Listone non risponde: serve la Nuova versione del deployment del Listone');
-    if (j.chiave) { var e = new Error(tg ? 'Telegram non mi conferma che sei tu: chiudi e riapri dal tasto di Glory' : 'Chiave non valida: ricollega l\'app da Impostazioni'); e.chiave = true; throw e; }
+    if (j.chiave) { var e = new Error('Chiave non valida: ricollega l\'app da Impostazioni'); e.chiave = true; throw e; }
     if (!j.ok) throw new Error(j.errore || 'Errore');
     return j.dati;
   }, function (e) { attesa(-1); throw e; });
@@ -197,7 +175,6 @@ function instrada() {
   if (S.vista !== h.vista) { S.armato = null; window.scrollTo(0, 0); }
   S.vista = h.vista; S.sotto = h.sotto;
   disegna();
-  if (TG) setTimeout(aggiornaIndietroTg, 0);
 }
 window.addEventListener('popstate', function () {
   if (fogloAperto()) { chiudiFoglio(true); return; }
@@ -241,7 +218,7 @@ function vBenvenuto() {
   return '<div class="benvenuto"><header class="testa"><span class="strisce"></span><div class="riga-su"><span class="logo"><span>G</span><i></i></span></div>' +
     '<h1 style="font-size:44px">Glory<br>Headquarters</h1></header><div class="dentro">' +
     '<p>Per collegare l\'app al Listone serve il link dell\'App telefono:</p>' +
-    '<ol><li>Sul computer apri il Listone.</li><li>Menu <b>App telefono → Mostra il link dell\'app</b>.</li><li>Copialo e incollalo qui (o mandalo a te stesso su Telegram e copialo dal telefono).</li></ol>' +
+    '<ol><li>Sul computer apri il Listone.</li><li>Menu <b>App telefono → Mostra il link dell\'app</b>.</li><li>Copialo e incollalo qui (o mandalo a te stesso per email e copialo dal telefono).</li></ol>' +
     '<label class="lab" for="link">Link dell\'App telefono</label><textarea class="campo" id="link" rows="3" placeholder="https://script.google.com/macros/s/…/exec?p=app&k=…"></textarea>' +
     '<p class="aiuto">Il link resta solo su questo telefono. Chi lo ha può scalare il magazzino: se perdi il telefono cambia la chiave dal Listone.</p>' +
     '<button class="btn largo" style="margin-top:16px" onclick="collega()">Collega</button></div></div>';
@@ -394,7 +371,6 @@ function apriFoglio(html, titolo) {
   if (!fogloAperto()) {
     history.pushState({ v: 1, foglio: 1 }, '', location.hash);
     document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden';
-    if (TG) setTimeout(aggiornaIndietroTg, 0);
   }
 }
 function indietro() { if (fogloAperto()) history.back(); }
@@ -550,8 +526,6 @@ function vPreventivo() {
   if (p.daChiarire && p.daChiarire.length) h += '<div class="avv" style="margin:10px 18px;width:auto">Da chiarire: ' + p.daChiarire.map(esc).join(' · ') + '</div>';
   h += '<div class="prev-tot"><span>Totale per il cliente' + (p.mancaPrezzo ? ' (manca qualche prezzo)' : '') + '</span><b>' + euro(p.totale) + '</b></div>';
   h += '<div class="imp"><span class="corpo"><span class="t1">Filigrana Rubenglory sull\'immagine</span></span><button class="interr" role="switch" aria-checked="' + !!S.prevFiligrana + '" onclick="S.prevFiligrana=!S.prevFiligrana;disegna()"></button></div>';
-  if (TG) return h + '<div style="padding:16px 18px"><button class="btn largo" onclick="mandaPreventivo(this)"' + (p.righe.length && !S.inviando ? '' : ' disabled') + '>' +
-    (S.inviando ? 'Lo mando in chat…' : S.inviato ? 'Mandata in chat ✓' : 'Manda l\'immagine in chat') + '</button><p class="aiuto">La foto arriva nella chat di Glory: tienila premuta e inoltrala al cliente.</p></div>';
   h += '<div style="display:flex;gap:10px;padding:16px 18px"><button class="btn" style="flex:1" onclick="mandaPreventivo(this)"' + (p.righe.length ? '' : ' disabled') + '>Manda al cliente</button>' +
     '<button class="btn2" style="min-height:48px" onclick="vendutoDaPreventivo()">Venduto, scala</button></div>';
   return h;
@@ -563,7 +537,6 @@ function vendutoDaPreventivo() {
 }
 /** immagine del preventivo (stessa idea del menu Preventivi): JPG condiviso col tasto di Android, copia su Drive e nel telefono */
 function mandaPreventivo(b) {
-  if (TG) return mandaPreventivoChat(b);
   var p = S.prev; b.disabled = true;
   disegnoPreventivo(p).then(function (x) {
     var c = x.c, url = x.url, pp = x.pp, nome = 'Preventivo ' + pp.g + '-' + pp.m + ' ' + pp.ora.replace(':', '.') + '.jpg';
@@ -575,18 +548,7 @@ function mandaPreventivo(b) {
     });
   }).then(function () { b.disabled = false; }, function (e) { b.disabled = false; errore(e); });
 }
-/** dentro Telegram: l'immagine va in chat come foto (e su Drive), poi l'app si chiude da sola */
-function mandaPreventivoChat(b) {
-  var p = S.prev; if (b) b.disabled = true;
-  S.inviando = true; disegna();
-  return disegnoPreventivo(p).then(function (x) {
-    return apiScrivi('tgFoto', { jpg: x.url, prev: TG.prev, filigrana: !!S.prevFiligrana });
-  }).then(function () {
-    S.inviando = false; S.inviato = true; disegna(); toast('Mandata in chat: inoltrala al cliente');
-    setTimeout(function () { var w = tgApp(); if (w) w.close(); }, 900);
-  }, function (e) { S.inviando = false; if (b) b.disabled = false; disegna(); errore(e); });
-}
-/** il disegno del preventivo (JPG 1080 px di larghezza), uguale per il telefono e per Telegram */
+/** il disegno del preventivo (JPG 1080 px di larghezza), per Manda al cliente */
 function disegnoPreventivo(p) {
   var logo = S.filigranaImg || (S.prevFiligrana ? api('logo').then(function (l) { return new Promise(function (ok) { if (!l.logo) return ok(null); var im = new Image(); im.onload = function () { S.filigranaImg = im; ok(im); }; im.onerror = function () { ok(null); }; im.src = l.logo; }); }) : null);
   return Promise.resolve(logo).then(function (im) {
@@ -856,13 +818,12 @@ function vImpostazioni() {
   h += '<h2 class="sez">Aspetto</h2>' +
     interr('Tema scuro', 'Più riposante per gli occhi e per la batteria', CFG.tema !== 'chiaro' && !CFG.segui, 'cambiaTema()') +
     interr('Segui il telefono', 'Chiaro di giorno e scuro di sera, come imposti su Android', !!CFG.segui, 'cambiaSegui()');
-  h += '<h2 class="sez">Glory su Telegram</h2>';
+  h += '<h2 class="sez">Email del Cervello</h2>';
   if (!im) h += erroreBox('impostazioni', 'Leggo le impostazioni…');
   else {
-    h += interr('Messaggi senza suono la notte', 'Dalle 23 alle 8, anche gli avvisi critici', im.notte, 'cambiaNotte(' + !im.notte + ')');
     var ore = ''; for (var o = 6; o <= 23; o++) ore += '<option value="' + o + '"' + (o === im.oraSera ? ' selected' : '') + '>' + (o < 10 ? '0' : '') + o + ':00</option>';
-    h += '<div class="imp"><span class="corpo"><span class="t1">Messaggio della sera</span><span class="t2">Ogni giorno alle ' + im.oraSera + ', pacchi da fare per primi</span></span>' +
-      '<select class="sel" onchange="cambiaOra(this.value)" aria-label="Ora del messaggio della sera">' + ore + '</select></div>';
+    h += '<div class="imp"><span class="corpo"><span class="t1">Email della sera</span><span class="t2">Ogni giorno alle ' + im.oraSera + ', pacchi da fare per primi</span></span>' +
+      '<select class="sel" onchange="cambiaOra(this.value)" aria-label="Ora dell\'email della sera">' + ore + '</select></div>';
     h += '<h2 class="sez">Collegamenti</h2><div class="imp"><span class="corpo"><span class="t1">Account Google</span><span class="t2">' + esc(im.account) + ', proprietario di Listone e Contabilità</span></span></div>';
   }
   h += '<div class="imp"><span class="corpo"><span class="t1">Contabilità</span><span class="t2">' + (CFG.conta ? 'Collegata: incassi, Numeri, Feedback e Registra' : 'Non collegata. Incolla il link delle Analitiche (quello con p=analitiche&k=)') + '</span></span>' +
@@ -884,14 +845,8 @@ function applicaTema() {
 function cambiaTema() { CFG.segui = false; CFG.tema = CFG.tema === 'chiaro' ? 'scuro' : 'chiaro'; salvaCfg(); applicaTema(); disegna(); }
 function cambiaSegui() { CFG.segui = !CFG.segui; salvaCfg(); applicaTema(); disegna(); }
 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function () { if (CFG.segui) applicaTema(); });
-function cambiaNotte(si) {
-  apiScrivi('notte', { si: si }).then(function (r) {
-    S.dati.impostazioni.notte = r.notte; disegna();
-    toast((r.notte ? 'Di notte niente suono' : 'Suono anche di notte') + (r.errori && r.errori.length ? '. Non cambiato in: ' + r.errori.join('; ') : ''), !!(r.errori && r.errori.length));
-  }).catch(errore);
-}
 function cambiaOra(o) {
-  apiScrivi('oraSera', { ora: Number(o) }).then(function (r) { S.dati.impostazioni.oraSera = r.oraSera; disegna(); toast('Messaggio della sera alle ' + r.oraSera); }).catch(errore);
+  apiScrivi('oraSera', { ora: Number(o) }).then(function (r) { S.dati.impostazioni.oraSera = r.oraSera; disegna(); toast('Email della sera alle ' + r.oraSera); }).catch(errore);
 }
 function cambiaChiave() {
   if (S.armato !== 'chiave') { S.armato = 'chiave'; disegna(); setTimeout(function () { if (S.armato === 'chiave') { S.armato = null; disegna(); } }, 4000); return; }
@@ -974,39 +929,9 @@ document.addEventListener('visibilitychange', function () {
   disegna();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
-/** dentro Telegram: SDK di Telegram (chiudi, schermo intero, tasto indietro), schermata del tasto, Contabilità, preventivo */
-function avvioTelegram() {
-  var sc = document.createElement('script'); sc.src = 'https://telegram.org/js/telegram-web-app.js';
-  sc.onload = function () {
-    var w = tgApp(); if (!w) return;
-    if (!CFG.tg && w.initData) CFG.tg = w.initData;
-    try { w.ready(); w.expand(); w.BackButton.onClick(function () { if (fogloAperto() || (history.state && history.state.v)) history.back(); else w.close(); }); } catch (e) {}
-    aggiornaIndietroTg();
-  };
-  document.head.appendChild(sc);
-  var v = TG.v.split('/');
-  history.replaceState({}, '', '#oggi');
-  if (v[0] === 'oggi' && v[1] === 'registra') { setTimeout(function () { apriRegistra(); }, 0); v = ['oggi']; }
-  if (v[0] === 'preventivo' && TG.prev) {
-    api('tgPreventivo', { prev: TG.prev }).then(function (p) {
-      S.prev = p; S.prevFiligrana = p.filigrana; S.prevTesto = p.testo; vai('preventivo');
-      return mandaPreventivoChat(null);
-    }).catch(errore);
-  } else if (v[0] !== 'oggi') history.pushState({ v: 1 }, '', '#' + v.join('/'));
-  if (TG.q) setTimeout(function () { scriviCerca(TG.q); }, 0);
-  if (!CFG.conta) collegaConta().then(function () { disegna(); }).catch(function () {});
-}
-function aggiornaIndietroTg() {
-  var w = tgApp(); if (!w || !w.BackButton) return;
-  try { if (fogloAperto() || (history.state && history.state.v)) w.BackButton.show(); else w.BackButton.hide(); } catch (e) {}
-}
-window.addEventListener('popstate', function () { setTimeout(aggiornaIndietroTg, 0); });
-window.addEventListener('hashchange', function () { setTimeout(aggiornaIndietroTg, 0); });
-
 (function avvio() {
   applicaTema();
-  if (TG) { avvioTelegram(); instrada(); badge(); return; }
-  // link aperto da Telegram o dal Listone: ...#collega=<link App telefono>
+  // link aperto dal Listone o dall'email: ...#collega=<link App telefono>
   var m = location.hash.match(/^#collega=(.+)$/);
   if (m) { history.replaceState({}, '', '#oggi'); collega(decodeURIComponent(m[1])); }
   var h = leggiHash();
