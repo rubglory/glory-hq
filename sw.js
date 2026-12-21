@@ -1,5 +1,5 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-20.4';
+var CACHE = 'glory-2026-12-22.1';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
@@ -18,4 +18,14 @@ self.addEventListener('fetch', function (e) {
       return r || fetch(e.request).then(function (n) { var c = n.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); return n; });
     }));
   }
+});
+// tocco su una notifica di sistema: apre (o riporta davanti) l'app alla schermata indicata. Nessun listener 'push': niente VAPID,
+// non c'è un server che manda; le notifiche arrivano nell'app all'apertura (campanella, dal 22/12/2026).
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var dove = (e.notification.data && e.notification.data.dove) || '#oggi';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (l) {
+    for (var i = 0; i < l.length; i++) if ('focus' in l[i]) { if (l[i].navigate) l[i].navigate('./' + dove); return l[i].focus(); }
+    return self.clients.openWindow('./' + dove);
+  }));
 });

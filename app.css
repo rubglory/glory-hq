@@ -192,6 +192,10 @@ html[data-tema="chiaro"] .errore-box { color: #991b1b; }
 .badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; border-radius: 9px; background: var(--rosso); color: #fff; font-size: 11px; font-weight: 600; display: none; place-items: center; padding: 0 5px; }
 .badge.spia { background: var(--spia); color: #1c1917; }
 .badge.su { display: grid; }
+.campana { position: relative; }
+.campana .badge { top: 2px; left: auto; right: 0; }
+.voce.notifica .t1 { font-weight: 500; white-space: normal; }
+.btn2.largo-n { width: 100%; }
 .fab { position: fixed; right: 16px; bottom: calc(82px + var(--safe-b)); z-index: 21; height: 56px; padding: 0 20px 0 16px; border-radius: 16px; border: 0; background: var(--ambra); color: #fff; display: flex; align-items: center; gap: 8px; font-family: Anton, sans-serif; font-size: 19px; letter-spacing: .6px; text-transform: uppercase; box-shadow: 0 6px 0 var(--ambra-ombra); }
 .fab svg { width: 24px; height: 24px; }
 

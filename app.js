@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-20.4';
+var VERSIONE_APP = '2026-12-22.1';
 var NOME = 'Ruben';
 var MARKETPLACE = ['Vinted', 'Vinted 2', 'Subito', 'Wallapop', 'Mercatino'];
 var POPOLI = [   // colore del riquadro quando non c'è la foto
@@ -19,7 +19,8 @@ var CFG = leggiCfg();
 var S = {
   vista: 'oggi', sotto: '', dati: {}, quando: {}, carica: {}, inCorso: 0,
   num: null, cerca: '', cercaRis: null, apertoPezzo: 0, tuttiControlli: false, armato: null,
-  prop: null, registra: null, prev: null, feedbackScelta: {}, spediti: {}
+  prop: null, registra: null, prev: null, feedbackScelta: {}, spediti: {},
+  notif: { lista: [], quando: 0, carica: false }
 };
 var ICO = {
   ok: '<svg class="i" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -31,7 +32,8 @@ var ICO = {
   imp: '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   agg: '<svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>',
   cerca: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
-  mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>'
+  mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>',
+  camp: '<svg class="i" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>'
 };
 
 function leggiCfg() { try { return JSON.parse(localStorage.getItem('gloryCfg') || '{}'); } catch (e) { return {}; } }
@@ -194,6 +196,9 @@ function badge() {
   var b = document.getElementById('bVendite'); b.textContent = n > 99 ? '99+' : n; b.className = 'badge' + (n ? ' su' : '');
   var f = o && o.fotoProvvisoria ? o.fotoProvvisoria : 0, ba = document.getElementById('bAnnunci');
   ba.textContent = f; ba.className = 'badge spia' + (f ? ' su' : '');
+  var nn = S.notif.lista.length, bn = document.getElementById('bNotifiche');
+  if (bn) { bn.textContent = nn > 99 ? '99+' : nn; bn.className = 'badge' + (nn ? ' su' : ''); }
+  try { if (navigator.setAppBadge) { if (nn) navigator.setAppBadge(nn); else navigator.clearAppBadge(); } } catch (e) {}
 }
 
 function disegna() {
@@ -248,6 +253,7 @@ function collegaConta(urlAnalitiche) {
 // ======================= OGGI =======================
 function saluto() { var h = parti(new Date()).ora.slice(0, 2) * 1; return h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera'; }
 function vOggi() {
+  caricaNotifiche();
   var o = dato('oggi', function () { return api('oggi'); });
   var sp = dato('daSpedire', function () { return api('daSpedire'); });
   var co = CFG.conta ? dato('contaOggi', function () { return conta('oggi'); }) : null;
@@ -256,7 +262,8 @@ function vOggi() {
     si.critici ? plur(si.critici, 'problema da sistemare', 'problemi da sistemare') : si.avvisi ? 'Il sistema gira, ' + plur(si.avvisi, 'avviso', 'avvisi') : 'Il sistema non segnala problemi';
   var h = '<header class="testa"><span class="strisce"></span><div class="riga-su"><span class="logo"><span>G</span><i></i></span>' +
     '<a class="stato-sis' + (male ? ' male' : '') + '" href="#sistema">' + (male ? ICO.att : ICO.ok) + esc(sis) + '</a>' +
-    '<a class="icona dx" href="#impostazioni" aria-label="Impostazioni">' + ICO.imp + '</a></div>' +
+    '<button class="icona dx campana" type="button" onclick="apriNotifiche()" aria-label="Notifiche">' + ICO.camp + '<span class="badge' + (S.notif.lista.length ? ' su' : '') + '" id="bNotifiche">' + (S.notif.lista.length > 99 ? '99+' : S.notif.lista.length || '') + '</span></button>' +
+    '<a class="icona" href="#impostazioni" aria-label="Impostazioni">' + ICO.imp + '</a></div>' +
     '<h1 class="saluto">' + saluto() + ', ' + NOME + '</h1>';
   if (co) {
     h += '<div class="incassi"><div><div class="grande">' + euroTondo(co.incassi) + '</div><div class="di">incassati a ' + esc(String(co.meseNome).toLowerCase()) + (co.finoAl ? ', fino al ' + Number(co.finoAl.split('/')[0]) : '') + '</div></div>' +
@@ -922,10 +929,56 @@ function leggiRegistra() {
   api('leggi', { tipo: r.tipo, testo: testo }).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { disegnaRegistra(); errore(e); });
 }
 
+// ======================= NOTIFICHE (dal 22/12/2026) =======================
+/* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
+ * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
+var NOTIF_DOVE = { pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+function caricaNotifiche(forza) {
+  var N = S.notif;
+  if (!CFG.base || N.carica || (!forza && Date.now() - N.quando < 45000)) return;
+  N.carica = true;
+  var prendi = function (quale) {
+    return porta(quale, 'notifiche').then(function (d) { return (d.lista || []).map(function (x) { x.porta = quale; return x; }); }, function () { return null; });
+  };
+  Promise.all([prendi('api'), CFG.conta ? prendi('dati') : Promise.resolve([])]).then(function (r) {
+    var vecchie = function (quale) { return N.lista.filter(function (x) { return x.porta === quale; }); };
+    var tutte = (r[0] || vecchie('api')).concat(r[1] || vecchie('dati')), visti = {};
+    N.lista = tutte.filter(function (x) { var k = x.porta + x.ts; if (visti[k]) return false; visti[k] = 1; return true; })
+      .sort(function (a, b) { return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0; });
+    N.quando = Date.now(); N.carica = false;
+    badge(); if (fogloAperto() && document.getElementById('listaNotifiche')) apriNotifiche(); else if (!fogloAperto()) disegna();
+  });
+}
+function apriNotifiche() {
+  var l = S.notif.lista;
+  apriFoglio('<div id="listaNotifiche">' + (l.length ? l.map(function (x, i) {
+    return '<button class="voce notifica" type="button" onclick="leggiNotifica(' + i + ')"><span class="corpo"><span class="t1">' + esc(x.testo) + '</span>' +
+      '<span class="t2">' + esc(x.fonte) + ' · ' + quandoGiorno(x.ts) + ' alle ' + parti(new Date(x.ts)).ora + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
+  }).join('') + '<button class="btn2 largo-n" type="button" style="margin-top:14px" onclick="leggiTutte()">Segna tutte come lette</button>'
+    : '<div class="vuoto"><b>Nessuna notifica</b>Qui arrivano recap, pacchi da fare, feedback e foto provvisorie.</div>') + '</div>', 'Notifiche');
+}
+function segnaLetta(x) {
+  S.notif.lista = S.notif.lista.filter(function (y) { return y !== x; }); badge();
+  return porta(x.porta, 'notificaLetta', { ts: x.ts }, true).catch(function (e) { S.notif.lista.push(x); S.notif.quando = 0; badge(); throw e; });
+}
+function leggiNotifica(i) {
+  var x = S.notif.lista[i]; if (!x) return;
+  segnaLetta(x).catch(errore);
+  var d = NOTIF_DOVE[x.tipo] || ['oggi', ''];
+  var foglio = history.state && history.state.foglio;
+  chiudiFoglio(true);   // chiude senza history.back (asincrono): la voce del foglio diventa la schermata di arrivo
+  if (foglio) { history.replaceState({ v: 1 }, '', '#' + d[0] + (d[1] ? '/' + d[1] : '')); instrada(); } else vai(d[0], d[1]);
+}
+function leggiTutte() {
+  var l = S.notif.lista.slice();
+  Promise.all(l.map(function (x) { return segnaLetta(x).catch(function () { return null; }); })).then(function () { chiudiFoglio(); disegna(); });
+}
+
 // ======================= AVVIO =======================
 document.addEventListener('visibilitychange', function () {
   if (document.hidden || !CFG.base || fogloAperto()) return;
   Object.keys(S.quando).forEach(function (k) { if (Date.now() - S.quando[k] > 60000) dimentica(k); });
+  S.notif.quando = 0;
   disegna();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
