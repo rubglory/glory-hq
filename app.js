@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-22.1';
+var VERSIONE_APP = '2026-12-22.2';
 var NOME = 'Ruben';
 var MARKETPLACE = ['Vinted', 'Vinted 2', 'Subito', 'Wallapop', 'Mercatino'];
 var POPOLI = [   // colore del riquadro quando non c'è la foto
@@ -28,6 +28,9 @@ var ICO = {
   chev: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
   sx: '<svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
   dx: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  piu: '<svg class="i" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>',
+  meno: '<svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg>',
+  pers: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.5"/><path d="M5.5 19.5a6.5 6.5 0 0 1 13 0"/></svg>',
   att: '<svg class="i" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>',
   imp: '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
   agg: '<svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>',
@@ -271,7 +274,7 @@ function vOggi() {
   } else if (!CFG.conta) h += '<div class="sotto">Incassi del mese: collega la Contabilità da Impostazioni</div>';
   h += '</header>';
   if (!o) return h + erroreBox('oggi', 'Leggo il Listone…');
-  h += vecchio('oggi') + '<h2 class="sez">Da fare adesso</h2>';
+  h += vecchio('oggi');
   var righe = '';
   if (sp && sp.lista.length) {
     var p = sp.lista[0], urg = p.urgente || p.inRitardo;
@@ -290,13 +293,27 @@ function vOggi() {
   }
   if (co && co.feedback) righe += riga('#vendite/feedback', co.feedback, '', 'Feedback da ricambiare', 'Li lasci con un tocco ciascuno');
   if (o.erroreRegistro) righe += '<div class="errore-box">Registro: ' + esc(o.erroreRegistro) + '</div>';
-  h += righe || '<div class="tutto-ok">Niente che aspetti te. ' + (sp ? 'Nessun pacco da spedire.' : '') + '</div>';
+  var nFare = (righe.match(/class="voce"/g) || []).length;
+  h += blocco('Da fare adesso', nFare ? '<span class="conta">' + nFare + '</span>' : '', '',
+    righe || '<div class="tutto-ok">Niente che aspetti te. ' + (sp ? 'Nessun pacco da spedire.' : '') + '</div>');
   if (o.eventi && o.eventi.length) {
-    h += '<h2 class="sez">Successo da poco</h2>' + o.eventi.map(function (e) {
-      return '<div class="evento">' + mini(e.testo, '', '') + '<span class="t">' + esc(e.testo) + '</span><span class="ora">' + oraDi(e.t) + '</span></div>';
-    }).join('');
+    h += blocco('Successo da poco', '', 'calmo', o.eventi.map(function (e) {
+      return '<div class="evento">' + iconaEvento(e) + '<span class="t">' + esc(e.testo) + '</span><span class="ora">' + oraDi(e.t) + '</span></div>';
+    }).join(''));
   }
   return h;
+}
+/** sotto-sezione di Oggi: titolo ben visibile + riquadro */
+function blocco(titolo, extra, cls, corpo) {
+  return '<section class="blocco' + (cls ? ' ' + cls : '') + '"><h2 class="blocco-t">' + esc(titolo) + (extra || '') + '</h2><div class="blocco-c">' + corpo + '</div></section>';
+}
+/** Successo da poco: vendita eBay = foto del personaggio (quella che la Contabilità ha preso da eBay), mai una lettera;
+ *  arrivo = "+" verde, vendita scalata = "−" rossa, in un cerchio: forma e segno diversi dalla foto, impossibili da confondere */
+function iconaEvento(e) {
+  if (e.tipo === 'arrivo') return '<span class="segno piu" role="img" aria-label="Arrivo">' + ICO.piu + '</span>';
+  if (e.tipo === 'vendita') return '<span class="segno meno" role="img" aria-label="Vendita">' + ICO.meno + '</span>';
+  return '<span class="mini pers" role="img" aria-label="' + esc(e.nome || 'Personaggio') + '">' + ICO.pers +
+    (e.foto ? '<img src="' + esc(e.foto) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '') + '</span>';
 }
 function riga(href, n, col, t1, t2, rosso) {
   return '<a class="voce" href="' + href + '"><span class="num ' + col + '">' + n + '</span><span class="corpo"><span class="t1">' + esc(t1) + '</span>' +
