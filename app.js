@@ -6,7 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-22.6';
+var VERSIONE_APP = '2026-12-23.1';
+// versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
+// deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
+var PORTA_MIN = { api: '2026-12-23.1', dati: '2026-12-22.1' };   // api 23.1: listoneTutto (ricerca istantanea)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -28,7 +31,8 @@ var S = {
   vista: 'oggi', sotto: '', dati: {}, quando: {}, carica: {}, inCorso: 0,
   num: null, cerca: '', cercaRis: null, apertoPezzo: 0, tuttiControlli: false, armato: null,
   prop: null, registra: null, prev: null, feedbackScelta: {}, spediti: {},
-  notif: { lista: [], quando: 0, carica: false }
+  notif: { lista: [], quando: 0, carica: false },
+  vPorta: {}   // versione con cui ha risposto ogni porta ('api', 'dati')
 };
 var ICO = {
   ok: '<svg class="i" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -71,6 +75,12 @@ function porta(quale, azione, d, scrive) {
       ? 'La porta della Contabilità non risponde: serve la Nuova versione del deployment di Feedback'
       : 'La porta del Listone non risponde: serve la Nuova versione del deployment del Listone');
     if (j.chiave) { var e = new Error('Chiave non valida: ricollega l\'app da Impostazioni'); e.chiave = true; throw e; }
+    if (j.v && S.vPorta[quale] !== j.v) {
+      S.vPorta[quale] = String(j.v);
+      if (confrontaVersioni(j.v, PORTA_MIN[quale]) < 0) setTimeout(disegna, 0);   // ridisegna solo per mostrare l'avviso
+    }
+    if (!j.ok && /^Azione sconosciuta/.test(j.errore || '')) throw new Error((quale === 'dati' ? 'La porta della Contabilità' : 'La porta del Listone') +
+      ' non conosce ancora questa funzione: serve la Nuova versione del deployment' + (quale === 'dati' ? ' di Feedback' : ' del Listone'));
     if (!j.ok) throw new Error(j.errore || 'Errore');
     return j.dati;
   }, function (e) { attesa(-1); throw e; });
@@ -105,6 +115,20 @@ function attesa(d) {
 }
 
 // ======================= UTILITÀ =======================
+/** confronto di versioni AAAA-MM-GG.N (anche con N di due cifre): negativo se a è più vecchia di b */
+function confrontaVersioni(a, b) {
+  var x = String(a || '').split(/[-.]/).map(Number), y = String(b || '').split(/[-.]/).map(Number);
+  for (var i = 0; i < Math.max(x.length, y.length); i++) { var d = (x[i] || 0) - (y[i] || 0); if (d) return d; }
+  return 0;
+}
+/** riquadro in cima a Oggi e Sistema quando una porta risponde con una versione più vecchia di quella che serve all'app */
+function avvisoPorte() {
+  return ['api', 'dati'].filter(function (q) { return S.vPorta[q] && confrontaVersioni(S.vPorta[q], PORTA_MIN[q]) < 0; }).map(function (q) {
+    var chi = q === 'dati' ? 'della Contabilità' : 'del Listone', dove = q === 'dati' ? 'Contabilità → Estensioni → Apps Script' : 'Listone → Estensioni → Apps Script';
+    return '<div class="errore-box avviso-porta">La porta ' + chi + ' risponde con la versione ' + esc(S.vPorta[q]) + ', l\'app ha bisogno almeno della ' + esc(PORTA_MIN[q]) +
+      '. Va aggiornato il deployment: ' + dove + ' → Esegui il deployment → Gestisci deployment → matita → Versione: Nuova versione.</div>';
+  }).join('');
+}
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function euro(n, dec) {
   if (n == null || n === '' || isNaN(n)) return '–';
@@ -214,9 +238,10 @@ function badge() {
 
 function disegna() {
   var v = document.getElementById('vista');
-  if (!CFG.base) { document.body.className = 'senza-barra'; v.innerHTML = vBenvenuto(); return; }
+  if (!CFG.base) { document.body.className = 'senza-barra non-collegato'; v.className = 'v-benvenuto'; v.innerHTML = vBenvenuto(); return; }
   var viste = { oggi: vOggi, vendite: vVendite, magazzino: vMagazzino, annunci: vAnnunci, numeri: vNumeri, sistema: vSistema, impostazioni: vImpostazioni, preventivo: vPreventivo };
   var f = viste[S.vista] || vOggi;
+  v.className = 'v-' + (viste[S.vista] ? S.vista : 'oggi');   // su PC il CSS usa la vista (es. Oggi su due colonne)
   document.body.className = TAB.indexOf(S.vista) >= 0 ? '' : 'senza-barra';
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
@@ -282,7 +307,7 @@ function vOggi() {
   } else if (!CFG.conta) h += '<div class="sotto">Incassi del mese: collega la Contabilità da Impostazioni</div>';
   h += '</header>';
   if (!o) return h + erroreBox('oggi', 'Leggo il Listone…');
-  h += vecchio('oggi');
+  h += avvisoPorte() + vecchio('oggi');
   var righe = '';
   if (sp && sp.lista.length) {
     var p = sp.lista[0], urg = p.urgente || p.inRitardo;
@@ -506,7 +531,7 @@ function applica() {
     if (!r.ok) { mostraProp(r.proposta); if (R && R.fatto) toast('Riga scritta nel Registro: controlla i pezzi e conferma', true); return; }
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
-    dimentica('oggi'); dimentica('contaOggi');
+    dimentica('oggi'); dimentica('contaOggi'); listoneCambiato();
     chiudiFoglio(); disegna();
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
   }).catch(function (e) { if (b) b.disabled = false; errore(e); });
@@ -648,8 +673,10 @@ function vMagazzino() {
   if (S.sotto === 'roma') return vPortare();
   var h = '<header class="testa"><span class="strisce"></span><h1 style="margin-bottom:14px">Magazzino</h1>' +
     '<label class="cerca">' + ICO.cerca + '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Cerca nel Listone" value="' + esc(S.cerca) + '" oninput="scriviCerca(this.value)" aria-label="Cerca nel Listone"></label></header>';
+  var L = listoneLocale();
+  if (L) h += '<div id="risMag">' + risultatiLocali() + '</div>';   // dalla 2026-12-23.1: ricerca istantanea sul Listone in memoria
   var r = S.cercaRis;
-  if (S.cerca.trim().length >= 2) {
+  if (!L && S.cerca.trim().length >= 2) {
     if (!r || r.q !== S.cerca.trim()) h += '<div class="caricamento">Cerco…</div>';
     else if (!r.risultati.length) h += '<div class="vuoto"><b>Niente nel Listone</b>Prova con meno lettere o con la serie (es. "noctis 1s").</div>';
     else {
@@ -675,12 +702,132 @@ function vMagazzino() {
 function scriviCerca(v) {
   S.cerca = v; S.apertoPezzo = 0;
   clearTimeout(tCerca);
+  var box = document.getElementById('risMag');
+  if (S.listone && box) { box.innerHTML = risultatiLocali(); return; }   // Listone in memoria: risultati subito, senza chiedere a Google
   var q = v.trim();
   if (q.length < 2) { S.cercaRis = null; disegna(); return; }
   tCerca = setTimeout(function () {
     api('cerca', { q: q }).then(function (r) { if (S.cerca.trim() === q) { S.cercaRis = r; disegna(); } }).catch(errore);
   }, 450);
 }
+// ======================= LISTONE IN MEMORIA (ricerca istantanea, dalla 2026-12-23.1) =======================
+/* L'app scarica tutto il Listone una volta (azione listoneTutto, ~1.100 pezzi) e lo tiene sul telefono/PC: la ricerca è immediata a ogni
+ * lettera, con le stesse regole della ricerca del Listone (tel_cerca_: parole dell'indice, sigle delle serie, una lettera sbagliata),
+ * senza limite di risultati e con i filtri. Si rilegge in sottofondo dopo LISTONE_MIN minuti o dopo una scrittura dell'app.
+ * Se la porta è vecchia (senza listoneTutto) resta la ricerca di prima, chiesta a Google. */
+var LISTONE_MIN = 10, LISTONE_MAX_RIGHE = 200;
+var FILTRI_MAG = [['tutti', 'Tutti'], ['disp', 'Disponibili'], ['roma', 'Roma sotto 5'], ['noebay', 'Non su eBay'], ['carte', 'Con carte']];
+function preparaListone(v) {
+  var c = {}; v.colonne.forEach(function (n, i) { c[n] = i; });
+  var stop = {}; (v.stop || []).forEach(function (w) { stop[w] = 1; });
+  return { quando: v.quando, stop: stop, serie: v.serie || [], pezzi: v.righe.map(function (r) {
+    return { scheda: r[c.scheda], row: r[c.row], nome: r[c.nome], serie: r[c.serie], popolo: r[c.popolo], signore: !!r[c.signore],
+      tot: r[c.tot], roma: r[c.roma], prato: r[c.prato], carta: r[c.carta], note: r[c.note] || '',
+      prezzo: { pers: r[c.prezzoPers], carta: r[c.prezzoCarta] }, vendibili: { pers: r[c.vendPers], carta: r[c.vendCarta] },
+      soglia: { pers: r[c.sogliaPers] || '', carta: r[c.sogliaCarta] || '' }, ebay: { pers: r[c.ebayPers], carta: r[c.ebayCarta], annunci: r[c.annunci] || 0 },
+      foto: '', w: String(r[c.w] || '').split(' ').filter(Boolean), ordine: r[c.ordine] };
+  }) };
+}
+/** il Listone in memoria (o null finché non arriva); lo rilegge in sottofondo se è vecchio */
+function listoneLocale(forza) {
+  if (!S.listone) {
+    try { var c = JSON.parse(localStorage.getItem('gd:listone') || 'null'); if (c && c.v && c.v.righe) { S.listone = preparaListone(c.v); S.listone.t = c.t; } } catch (e) {}
+  }
+  var vecchio = !S.listone || Date.now() - S.listone.t > LISTONE_MIN * 60000;
+  if ((forza || vecchio) && !S.listoneCarica && !(S.listoneErr && !forza && Date.now() - S.listoneErr.t < 60000)) {
+    S.listoneCarica = api('listoneTutto').then(function (v) {
+      S.listone = preparaListone(v); S.listone.t = Date.now(); S.listoneErr = null;
+      try { localStorage.setItem('gd:listone', JSON.stringify({ v: v, t: S.listone.t })); } catch (e) {}
+    }, function (e) { S.listoneErr = { e: e, t: Date.now() }; })
+      .then(function () { S.listoneCarica = null; if (S.vista === 'magazzino' && !fogloAperto()) disegna(); });
+  }
+  return S.listone;
+}
+/** dopo una scrittura dell'app (movimento, annulla, cesto): alla prossima apertura il Listone si rilegge */
+function listoneCambiato() { if (S.listone) S.listone.t = 0; }
+function normParole(s, stop) {
+  return String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(function (w) { return w && !stop[w]; });
+}
+function serieDaSigla(p, L) {
+  if (!/^(\d+s|[ivx]+s)$/.test(p) && p.length < 4) return null;   // come tel_serieDaSigla_: le sigle corte sono anche pezzi di nomi
+  for (var i = 0; i < L.serie.length; i++) if (L.serie[i].alias.indexOf(p) >= 0) return L.serie[i];
+  return null;
+}
+/** distanza tra parole con le lettere scambiate contate come un errore (come prev_lev_ dei Preventivi) */
+function distanza(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  var pp = null, prev = [], cur, minPrec = 0, j, i, k;
+  for (j = 0; j <= b.length; j++) prev[j] = j;
+  for (i = 1; i <= a.length; i++) {
+    cur = [i]; var minRiga = i;
+    for (k = 1; k <= b.length; k++) {
+      var v = Math.min(prev[k] + 1, cur[k - 1] + 1, prev[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1));
+      if (pp && i > 1 && k > 1 && a[i - 1] === b[k - 2] && a[i - 2] === b[k - 1]) v = Math.min(v, pp[k - 2] + 1);
+      cur[k] = v; if (v < minRiga) minRiga = v;
+    }
+    if (minRiga > max && minPrec > max) return max + 1;
+    minPrec = minRiga; pp = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+/** ricerca sul Listone in memoria, stesse regole e stesso ordine di tel_cerca_; una sigla da sola ("1s", "mythos") dà tutta la serie */
+function cercaLocale(q, L) {
+  var w = normParole(q, L.stop), sigla = null;
+  w = w.filter(function (x) { var s = serieDaSigla(x, L); if (s && !sigla) { sigla = s; return false; } return true; });
+  if (!w.length && !sigla) return [];
+  var schede = sigla ? (sigla.multi || [sigla.sh]) : null, trovati = [];
+  L.pezzi.forEach(function (p) {
+    if (schede && schede.indexOf(p.scheda) < 0) return;
+    var punti = 0;
+    for (var i = 0; i < w.length; i++) {
+      var x = w[i], ok = false, j;
+      for (j = 0; j < p.w.length && !ok; j++) { if (p.w[j] === x) { ok = true; punti += 3; } else if (p.w[j].indexOf(x) === 0) { ok = true; punti += 2; } }
+      if (!ok && x.length >= 4) for (j = 0; j < p.w.length && !ok; j++) if (p.w[j].length >= 4 && distanza(x, p.w[j], 1) <= 1) { ok = true; punti += 1; }
+      if (!ok) return;
+    }
+    if (w.length && p.w.length === w.length) punti += 1;
+    trovati.push({ p: p, punti: punti });
+  });
+  trovati.sort(function (a, b) { return b.punti - a.punti || a.p.ordine - b.p.ordine || a.p.row - b.p.row; });
+  return trovati.map(function (t) { return t.p; });
+}
+function filtraMag(p, f) {
+  if (f === 'disp') return (p.tot || 0) > 0 || (p.carta || 0) > 0;
+  if (f === 'roma') return p.roma != null && p.roma < 5 && (p.tot || 0) > 0;
+  if (f === 'noebay') return ((p.vendibili.pers || 0) > 0 && !p.ebay.pers) || ((p.vendibili.carta || 0) > 0 && !p.ebay.carta);
+  if (f === 'carte') return (p.carta || 0) > 0;
+  return true;
+}
+/** risultati della ricerca locale, raggruppati per serie come le schede del foglio */
+function risultatiLocali() {
+  var L = S.listone, q = S.cerca.trim(), f = S.filtroMag || 'tutti';
+  var info = '<div class="mag-info">' + L.pezzi.length.toLocaleString('it-IT') + ' pezzi · Listone delle ' + parti(new Date(L.t || Date.now())).ora +
+    (S.listoneCarica ? ' · aggiorno…' : '') + '<button class="btn-testo" onclick="listoneLocale(true);disegna()">Aggiorna</button></div>';
+  var chips = '<div class="chips filtri-mag">' + FILTRI_MAG.map(function (x) {
+    return '<button class="chip' + (f === x[0] ? ' on' : '') + '" onclick="S.filtroMag=\'' + x[0] + '\';document.getElementById(\'risMag\').innerHTML=risultatiLocali()">' + x[1] + '</button>';
+  }).join('') + '</div>';
+  if (q.length < 2 && !serieDaSigla(normParole(q, L.stop)[0] || '', L)) return info + chips + '<p class="nota">Scrivi un nome (es. "noctis"), una serie ("1s", "mythos") o tutti e due ("gheos 1s").</p>';
+  var tutti = cercaLocale(q, L), ris = tutti.filter(function (p) { return filtraMag(p, f); });
+  if (!ris.length) return info + chips + '<div class="vuoto"><b>' + (tutti.length ? 'Nessun pezzo con questo filtro' : 'Niente nel Listone') + '</b>' +
+    (tutti.length ? plur(tutti.length, 'risultato', 'risultati') + ' senza filtro.' : 'Prova con meno lettere o con la serie (es. "noctis 1s").') + '</div>';
+  S.risMag = ris.slice(0, LISTONE_MAX_RIGHE);
+  var h = info + chips + '<p class="nota conta-mag">' + plur(ris.length, 'risultato', 'risultati') + (f !== 'tutti' ? ' (su ' + tutti.length + ')' : '') + '</p>', serie = null;
+  S.risMag.forEach(function (p, i) {
+    if (p.serie !== serie) {
+      serie = p.serie;
+      var nSerie = ris.filter(function (x) { return x.serie === serie; }).length;
+      h += '<h2 class="sez">' + esc(serie) + '<span class="dx">' + nSerie + '</span></h2>';
+    }
+    var n = function (x) { return x == null ? '–' : x; };
+    var eb = p.ebay.pers || p.ebay.carta ? '<span class="eb si">eBay</span>' : p.ebay.annunci ? '<span class="eb">eBay 0</span>' : '';
+    h += '<button class="voce pz-riga" onclick="apriPezzo(' + i + ')">' + mini(p.nome, '', p.popolo) + '<span class="corpo"><span class="t1">' + esc(p.nome) +
+      (p.signore ? ' <span class="signore">S</span>' : '') + '</span><span class="t2">' + esc(p.popolo || '') + (p.note ? ' · ' + esc(p.note) : '') + '</span></span>' + eb +
+      '<span class="n4"><span><b>' + n(p.tot) + '</b>TOT</span><span><b>' + n(p.roma) + '</b>Roma</span><span><b>' + n(p.prato) + '</b>Prato</span><span><b>' + n(p.carta) + '</b>Carte</span></span></button>';
+  });
+  if (ris.length > S.risMag.length) h += '<p class="nota">E altri ' + (ris.length - S.risMag.length) + ': aggiungi una parola o la serie per restringere.</p>';
+  return h;
+}
+function apriPezzo(i) { var p = S.risMag && S.risMag[i]; if (p) apriFoglio(schedaPezzo(p), p.nome); }
 function schedaPezzo(p) {
   var n = function (x) { return x == null ? '–' : x; };
   var h = '<div class="card"><div class="riga">' + mini(p.nome, p.foto, p.popolo, 'xl') + '<div style="flex:1;min-width:0"><div class="tit" style="font-size:20px">' + esc(p.nome) + '</div>' +
@@ -704,7 +851,7 @@ function correggiCesto() {
     '<button class="btn largo" style="margin-top:14px" onclick="salvaCesto()">Salva</button>', 'Cesto Mystery Box');
 }
 function salvaCesto() {
-  apiScrivi('cesto', { n: document.getElementById('nCesto').value }).then(function (st) { S.dati.stato = st; S.quando.stato = Date.now(); chiudiFoglio(); disegna(); toast('Cesto aggiornato'); }).catch(errore);
+  apiScrivi('cesto', { n: document.getElementById('nCesto').value }).then(function (st) { listoneCambiato(); S.dati.stato = st; S.quando.stato = Date.now(); chiudiFoglio(); disegna(); toast('Cesto aggiornato'); }).catch(errore);
 }
 function vStorico() {
   var l = dato('storico', function () { return api('storico', { n: 60 }); });
@@ -724,7 +871,7 @@ function vStorico() {
 function annulla(id) {
   if (S.armato !== id) { S.armato = id; disegna(); setTimeout(function () { if (S.armato === id) { S.armato = null; disegna(); } }, 4000); return; }
   S.armato = null;
-  apiScrivi('annulla').then(function (r) { dimentica('storico'); dimentica('oggi'); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore);
+  apiScrivi('annulla').then(function (r) { dimentica('storico'); dimentica('oggi'); listoneCambiato(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore);
 }
 function ripristina(id) { apiScrivi('ripristina', { id: id }).then(function (r) { dimentica('storico'); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore); }
 function vPortare() {
@@ -828,6 +975,7 @@ function vSistema() {
   var titolo = fermo ? 'Il Cervello non controlla da ' + (x.minuti < 2880 ? Math.round(x.minuti / 60) + ' ore' : Math.round(x.minuti / 1440) + ' giorni') + '.' :
     x.critici ? plur(x.critici, 'problema da sistemare', 'problemi da sistemare') + '.' : 'Nessun problema nelle ' + x.controlli.length + ' verifiche del Cervello.' + (x.avvisi ? (x.avvisi === 1 ? ' C\'è un avviso da guardare.' : ' Ci sono ' + x.avvisi + ' avvisi da guardare.') : '');
   var h = testa('Sistema', '<div class="sotto" style="font-size:15px;color:#fff;margin-top:12px">' + esc(titolo) + '</div><div class="sotto">Ultimo controllo ' + esc(x.quando) + '</div>', true);
+  h += avvisoPorte();   // porta con un deployment vecchio (A7)
   var brutti = x.controlli.filter(function (c) { return c.stato !== 'ok'; }), buoni = x.controlli.filter(function (c) { return c.stato === 'ok'; });
   h += brutti.map(function (c) {
     return '<div class="ctrl"><span class="pallino ' + esc(c.stato) + '"></span><div><div class="n">' + esc(c.nome) + '</div>' +
@@ -955,6 +1103,28 @@ function leggiRegistra() {
   api('leggi', { tipo: r.tipo, testo: testo }).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { disegnaRegistra(); errore(e); });
 }
 
+// ======================= TASTIERA (PC, dalla 2026-12-23.1) =======================
+/* Ctrl+K o / = cerca nel Listone · N = Registra · 1–5 = Oggi, Vendite, Magazzino, Annunci, Numeri · Esc = chiude il pannello.
+ * Le lettere e i numeri non fanno niente mentre scrivi in un campo. */
+function tastiera(e) {
+  if (!CFG.base) return;
+  var t = e.target, scrive = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); vaiACerca(); return; }
+  if (e.key === 'Escape') { if (fogloAperto()) { e.preventDefault(); indietro(); } else if (scrive) t.blur(); return; }
+  if (scrive || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '/') { e.preventDefault(); vaiACerca(); return; }
+  if (fogloAperto()) return;
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); apriRegistra(); return; }
+  var i = '12345'.indexOf(e.key);
+  if (i >= 0) { e.preventDefault(); vai(TAB[i]); }
+}
+function vaiACerca() {
+  if (fogloAperto()) chiudiFoglio();
+  if (S.vista !== 'magazzino' || S.sotto) vai('magazzino');
+  setTimeout(function () { var q = document.getElementById('q'); if (q) { q.focus(); q.select(); } }, 30);
+}
+document.addEventListener('keydown', tastiera);
+
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
@@ -964,8 +1134,9 @@ var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta
   sera: 'Cervello', recap: 'Recap del lunedì', feedback: 'Feedback eBay', foto: 'Annunci' };
 function caricaNotifiche(forza) {
   var N = S.notif;
-  if (!CFG.base || N.carica || (!forza && Date.now() - N.quando < 45000)) return;
-  N.carica = true;
+  // dalla 2026-12-23.1: se l'ultima lettura è stata fatta prima di collegare la Contabilità, rilegge subito (prima aspettava 45 secondi)
+  if (!CFG.base || N.carica || (!forza && Date.now() - N.quando < 45000 && (N.conDati || !CFG.conta))) return;
+  N.carica = true; N.conDati = !!CFG.conta;
   var prendi = function (quale) {
     return porta(quale, 'notifiche').then(function (d) { return (d.lista || []).map(function (x) { x.porta = quale; return x; }); }, function () { return null; });
   };

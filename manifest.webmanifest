@@ -7,7 +7,7 @@
   "start_url": "./#oggi",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#12100e",
   "theme_color": "#1f1b18",
   "icons": [

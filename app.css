@@ -300,3 +300,57 @@ html[data-tema="chiaro"] .foglio { background: #fff; }
 .benvenuto .testa { padding-top: calc(40px + env(safe-area-inset-top, 0px)); padding-bottom: 30px; }
 .benvenuto .dentro { padding: 20px 18px; }
 .benvenuto ol { padding-left: 20px; color: var(--medio); font-size: 14px; line-height: 1.6; }
+
+/* Magazzino: ricerca istantanea sul Listone in memoria (dalla 2026-12-23.1) */
+.mag-info { display: flex; align-items: center; gap: 8px; padding: 10px 18px 0; font-size: 13px; color: var(--tenue); }
+.mag-info .btn-testo { margin-left: auto; }
+.filtri-mag { padding: 10px 16px 2px; }
+.filtri-mag .chip { height: 34px; padding: 0 12px; font-size: 13.5px; }
+.filtri-mag .chip:not(.on) { color: inherit; }
+.pz-riga .t2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.conta-mag { padding-top: 8px; }
+.pz-riga { gap: 10px; }
+.pz-riga .t1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pz-riga .signore { font-size: 10px; padding: 1px 5px; vertical-align: 2px; }
+.n4 { display: grid; grid-template-columns: repeat(4, 40px); gap: 2px; flex: none; text-align: center; }
+.n4 span { display: flex; flex-direction: column; font-size: 10px; color: var(--tenue); line-height: 1.15; }
+.n4 b { font-size: 17px; font-weight: 600; color: var(--testo); font-variant-numeric: tabular-nums; }
+.eb { flex: none; font-size: 11px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--riga); color: var(--tenue); }
+.eb.si { border-color: rgba(34,197,94,.5); color: #4ade80; }
+html[data-tema="chiaro"] .eb.si { color: #15803d; }
+@media (max-width: 380px) { .n4 { grid-template-columns: repeat(4, 34px); } .n4 b { font-size: 15px; } }
+
+/* ===================== PC (dalla 2026-12-23.1) =====================
+   Da 900 px in su: barra laterale a sinistra al posto della barra in basso, "Registra" in cima alla barra, contenuto centrato e più largo,
+   i fogli si aprono come pannello a destra. Sotto i 900 px l'app resta quella del telefono. */
+@media (min-width: 900px) {
+  body { padding-left: 232px; }
+  main { padding-bottom: 48px; max-width: 1180px; margin: 0 auto; }
+  body.non-collegato { padding-left: 0; }
+  body.senza-barra:not(.non-collegato) .tabbar, body.senza-barra:not(.non-collegato) .fab { display: flex; }   /* su PC la barra resta anche in Sistema e Impostazioni */
+  .tabbar { top: 0; bottom: 0; right: auto; width: 232px; flex-direction: column; justify-content: flex-start; gap: 2px; padding: 96px 12px 16px; border-top: 0; border-right: 1px solid var(--riga); }
+  .tabbar a { flex: none; height: 46px; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 10px; border-radius: 12px; font-size: 15px; }
+  .tabbar a:hover { background: rgba(255,255,255,.05); }
+  html[data-tema="chiaro"] .tabbar a:hover { background: rgba(0,0,0,.05); }
+  .tabbar a .pill { width: 40px; height: 32px; }
+  .tabbar .badge { position: static; margin-left: auto; }
+  .tabbar::after { content: 'Ctrl+K cerca · N registra · 1–5 sezioni'; margin-top: auto; padding: 8px 10px; font-size: 11.5px; color: var(--tenue); }
+  .fab { left: 16px; right: auto; top: 22px; bottom: auto; width: 200px; justify-content: center; }
+  .toast { left: auto; right: 24px; bottom: 24px; width: 380px; }
+  .foglio { left: auto; top: 0; bottom: 0; width: min(520px, 46vw); max-height: none; border-radius: 0; transform: translateX(105%); border-left: 1px solid var(--riga); }
+  .foglio.aperto { transform: none; }
+  .foglio .maniglia { display: none; }
+  .testa { border-radius: 0 0 18px 18px; padding-left: 26px; padding-right: 26px; }
+  /* Oggi su due colonne: "Da fare adesso" a sinistra, "Successo da poco" a destra */
+  #vista.v-oggi { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 18px; align-items: start; }
+  #vista.v-oggi > :not(.blocco) { grid-column: 1 / -1; }
+  #vista.v-oggi > .blocco { margin-left: 14px; margin-right: 14px; }
+  #vista.v-oggi > .blocco + .blocco { margin-top: 22px; }
+  /* Magazzino: risultati più ariosi */
+  .n4 { grid-template-columns: repeat(4, 58px); }
+  .pz-riga:hover, .voce:hover { background: rgba(255,255,255,.03); }
+  .mag-info, .filtri-mag { padding-left: 22px; padding-right: 22px; }
+}
+@media (min-width: 1400px) {
+  main { max-width: 1280px; }
+}
