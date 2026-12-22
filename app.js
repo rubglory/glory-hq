@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-22.5';
+var VERSIONE_APP = '2026-12-22.6';
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -958,7 +958,10 @@ function leggiRegistra() {
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
-var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['vendite', 'spedire'], pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+// titolo come nella push (Push.gs, PUSH_CFG.TITOLI): nella lista sta sopra all'ora, al posto della fonte
+var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare',
+  sera: 'Cervello', recap: 'Recap del lunedì', feedback: 'Feedback eBay', foto: 'Annunci' };
 function caricaNotifiche(forza) {
   var N = S.notif;
   if (!CFG.base || N.carica || (!forza && Date.now() - N.quando < 45000)) return;
@@ -979,7 +982,7 @@ function apriNotifiche() {
   var l = S.notif.lista;
   apriFoglio('<div id="listaNotifiche">' + (l.length ? l.map(function (x, i) {
     return '<button class="voce notifica" type="button" onclick="leggiNotifica(' + i + ')"><span class="corpo"><span class="t1">' + esc(x.testo) + '</span>' +
-      '<span class="t2">' + esc(x.fonte) + ' · ' + quandoGiorno(x.ts) + ' alle ' + parti(new Date(x.ts)).ora + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
+      '<span class="t2">' + esc(NOTIF_TITOLI[x.tipo] || x.fonte) + ' · ' + quandoGiorno(x.ts) + ' alle ' + parti(new Date(x.ts)).ora + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
   }).join('') + '<button class="btn2 largo-n" type="button" style="margin-top:14px" onclick="leggiTutte()">Segna tutte come lette</button>'
     : '<div class="vuoto"><b>Nessuna notifica</b>Qui arrivano vendite eBay, recap, pacchi da fare, feedback e foto provvisorie.</div>') + '</div>', 'Notifiche');
 }
