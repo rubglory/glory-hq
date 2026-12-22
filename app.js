@@ -6,8 +6,16 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-22.2';
+var VERSIONE_APP = '2026-12-22.5';
 var NOME = 'Ruben';
+// notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
+// la chiave che manda le push sta solo nel Listone (Push.gs).
+var FIREBASE = {
+  config: { apiKey: 'AIzaSyDrKEPmwLL-2ZeY7Z4RC5hSWBqN0eM9ugY', authDomain: 'glory-hq.firebaseapp.com', projectId: 'glory-hq',
+    storageBucket: 'glory-hq.firebasestorage.app', messagingSenderId: '245654130584', appId: '1:245654130584:web:f561c0f792fc12645ea5ed' },
+  vapid: 'BLJ-F1lMsID1-mFAjEXRhNuf2tKQrBT5tP8uXyQSbRkiA9QvjSLi7-97Xh0J98Bk-iRES4fVe8IUI1TrAeQxy6o',
+  sdk: 'https://www.gstatic.com/firebasejs/10.12.2/'
+};
 var MARKETPLACE = ['Vinted', 'Vinted 2', 'Subito', 'Wallapop', 'Mercatino'];
 var POPOLI = [   // colore del riquadro quando non c'è la foto
   [/terra/i, '#7c4a1e'], [/mare|acqua/i, '#1d4ed8'], [/aria/i, '#475569'], [/forest|bosc/i, '#15803d'], [/vulcan|fuoco/i, '#b91c1c'],
@@ -848,6 +856,7 @@ function vImpostazioni() {
     var ore = ''; for (var o = 6; o <= 23; o++) ore += '<option value="' + o + '"' + (o === im.oraSera ? ' selected' : '') + '>' + (o < 10 ? '0' : '') + o + ':00</option>';
     h += '<div class="imp"><span class="corpo"><span class="t1">Email della sera</span><span class="t2">Ogni giorno alle ' + im.oraSera + ', pacchi da fare per primi</span></span>' +
       '<select class="sel" onchange="cambiaOra(this.value)" aria-label="Ora dell\'email della sera">' + ore + '</select></div>';
+    h += vPush(im.push);
     h += '<h2 class="sez">Collegamenti</h2><div class="imp"><span class="corpo"><span class="t1">Account Google</span><span class="t2">' + esc(im.account) + ', proprietario di Listone e Contabilità</span></span></div>';
   }
   h += '<div class="imp"><span class="corpo"><span class="t1">Contabilità</span><span class="t2">' + (CFG.conta ? 'Collegata: incassi, Numeri, Feedback e Registra' : 'Non collegata. Incolla il link delle Analitiche (quello con p=analitiche&k=)') + '</span></span>' +
@@ -949,7 +958,7 @@ function leggiRegistra() {
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
-var NOTIF_DOVE = { pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
 function caricaNotifiche(forza) {
   var N = S.notif;
   if (!CFG.base || N.carica || (!forza && Date.now() - N.quando < 45000)) return;
@@ -972,7 +981,7 @@ function apriNotifiche() {
     return '<button class="voce notifica" type="button" onclick="leggiNotifica(' + i + ')"><span class="corpo"><span class="t1">' + esc(x.testo) + '</span>' +
       '<span class="t2">' + esc(x.fonte) + ' · ' + quandoGiorno(x.ts) + ' alle ' + parti(new Date(x.ts)).ora + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
   }).join('') + '<button class="btn2 largo-n" type="button" style="margin-top:14px" onclick="leggiTutte()">Segna tutte come lette</button>'
-    : '<div class="vuoto"><b>Nessuna notifica</b>Qui arrivano recap, pacchi da fare, feedback e foto provvisorie.</div>') + '</div>', 'Notifiche');
+    : '<div class="vuoto"><b>Nessuna notifica</b>Qui arrivano vendite eBay, recap, pacchi da fare, feedback e foto provvisorie.</div>') + '</div>', 'Notifiche');
 }
 function segnaLetta(x) {
   S.notif.lista = S.notif.lista.filter(function (y) { return y !== x; }); badge();
@@ -991,6 +1000,66 @@ function leggiTutte() {
   Promise.all(l.map(function (x) { return segnaLetta(x).catch(function () { return null; }); })).then(function () { chiudiFoglio(); disegna(); });
 }
 
+// ======================= NOTIFICHE PUSH (dalla 2026-12-22.5) =======================
+/* Firebase Cloud Messaging: l'app chiede il permesso ad Android, Firebase dà il codice di questo telefono (token) e l'app lo manda
+ * al Listone (pushToken). Le push le manda il Listone (Push.gs, ogni 5 minuti) e le mostra sw.js, anche ad app chiusa.
+ * La libreria di Firebase si carica solo qui, quando serve. Il token è in CFG.push = { token, quando }. */
+function pushSupportata() { return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window && location.protocol === 'https:'; }
+function pushAttiva() { return !!(CFG.push && CFG.push.token) && pushSupportata() && Notification.permission === 'granted'; }
+function vPush(st) {
+  var h = '<h2 class="sez">Notifiche push</h2>';
+  if (!pushSupportata()) return h + '<div class="imp"><span class="corpo"><span class="t1">Notifiche push</span><span class="t2">Questo browser non le supporta: apri Glory HQ da Chrome, installata sulla schermata Home</span></span></div>';
+  if (Notification.permission === 'denied') return h + '<div class="imp"><span class="corpo"><span class="t1">Notifiche push</span><span class="t2">Bloccate per Glory HQ: Impostazioni di Android → App → Glory HQ (o Chrome) → Notifiche, poi torna qui</span></span></div>';
+  var on = pushAttiva(), t2 = S.pushInCorso ? 'Un momento…'
+    : on ? (st && !st.chiave ? 'Attive su questo telefono, ma nel Listone manca la chiave Firebase: App telefono → Notifiche push' : 'Arrivano anche ad app chiusa: vendite eBay, pacchi, feedback, recap, foto provvisorie')
+    : 'Spente: le notifiche le vedi solo nella campanella quando apri l\'app';
+  h += interr('Notifiche push', t2, on, 'cambiaPush()');
+  if (on) h += '<div class="imp"><span class="corpo"><span class="t1">Prova</span><span class="t2">Il Listone manda subito una notifica a questo telefono</span></span><button class="btn2" onclick="provaPush()">Manda</button></div>';
+  return h;
+}
+function firebaseToken() {
+  return Promise.all([import(FIREBASE.sdk + 'firebase-app.js'), import(FIREBASE.sdk + 'firebase-messaging.js'), navigator.serviceWorker.ready]).then(function (m) {
+    return m[1].isSupported().then(function (si) {
+      if (!si) throw new Error('Questo browser non supporta le notifiche push');
+      var app = m[0].getApps().length ? m[0].getApp() : m[0].initializeApp(FIREBASE.config);
+      return m[1].getToken(m[1].getMessaging(app), { vapidKey: FIREBASE.vapid, serviceWorkerRegistration: m[2] });
+    });
+  }).then(function (t) { if (!t) throw new Error('Firebase non ha dato il codice del telefono: riprova'); return t; });
+}
+function cambiaPush() {
+  if (S.pushInCorso) return;
+  if (pushAttiva()) {
+    var vecchio = CFG.push.token; CFG.push = null; salvaCfg(); disegna();
+    apiScrivi('pushTogli', { token: vecchio }).then(function () { toast('Notifiche push spente su questo telefono'); }).catch(errore);
+    return;
+  }
+  S.pushInCorso = true; disegna();
+  Notification.requestPermission().then(function (perm) {
+    if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Permesso negato: riattivalo dalle impostazioni di Android' : 'Permesso non dato');
+    return firebaseToken();
+  }).then(function (t) {
+    return apiScrivi('pushToken', { token: t, nome: 'Telefono' }).then(function (st) {
+      CFG.push = { token: t, quando: Date.now() }; salvaCfg();
+      if (S.dati.impostazioni) S.dati.impostazioni.push = st;
+      toast(st.chiave ? 'Notifiche push attive' : 'Telefono collegato. Manca ancora la chiave Firebase nel Listone');
+    });
+  }).catch(errore).then(function () { S.pushInCorso = false; disegna(); });
+}
+function provaPush() {
+  apiScrivi('pushProva', { token: CFG.push.token }).then(function () { toast('Prova mandata: arriva tra qualche secondo'); }).catch(errore);
+}
+/** all'apertura, una volta a settimana: Firebase può cambiare il codice del telefono, il Listone deve avere quello giusto */
+function rinnovaPush() {
+  if (!pushAttiva() || !CFG.base || Date.now() - (CFG.push.quando || 0) < 7 * 86400e3) return;
+  firebaseToken().then(function (t) {
+    var vecchio = CFG.push.token;
+    return apiScrivi('pushToken', { token: t, nome: 'Telefono' }).then(function () {
+      CFG.push = { token: t, quando: Date.now() }; salvaCfg();
+      if (vecchio !== t) return apiScrivi('pushTogli', { token: vecchio });
+    });
+  }).catch(function () {});
+}
+
 // ======================= AVVIO =======================
 document.addEventListener('visibilitychange', function () {
   if (document.hidden || !CFG.base || fogloAperto()) return;
@@ -998,7 +1067,11 @@ document.addEventListener('visibilitychange', function () {
   S.notif.quando = 0;
   disegna();
 });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(function () {});
+  // è arrivata una push ad app aperta: la campanella si aggiorna subito
+  navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.tipo === 'push') { S.notif.quando = 0; caricaNotifiche(true); } });
+}
 (function avvio() {
   applicaTema();
   // link aperto dal Listone o dall'email: ...#collega=<link App telefono>
@@ -1007,4 +1080,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
   var h = leggiHash();
   if (h.vista !== 'oggi' && !history.state) { history.replaceState({}, '', '#oggi'); history.pushState({ v: 1 }, '', '#' + h.vista + (h.sotto ? '/' + h.sotto : '')); }
   instrada(); badge();
+  setTimeout(rinnovaPush, 4000);
 })();
