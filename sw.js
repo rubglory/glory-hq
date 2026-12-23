@@ -1,5 +1,5 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-23.2';
+var CACHE = 'glory-2026-12-23.3';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
@@ -10,7 +10,9 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   if (u.origin === location.origin) {
     // file dell'app: prima la rete (così un aggiornamento arriva subito), la cache se sei offline
-    e.respondWith(fetch(e.request).then(function (r) {
+    // dalla 2026-12-23.3 senza la cache del browser (GitHub la tiene 10 minuti): chiede sempre a GitHub se il file è cambiato
+    // (le navigazioni restano come prima: una risposta con redirect non si può dare a una navigazione)
+    e.respondWith((e.request.mode === 'navigate' ? fetch(e.request) : fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })).then(function (r) {
       var c = r.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); return r;
     }).catch(function () { return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); }); }));
   } else if (/fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) {

@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-23.2';
+var VERSIONE_APP = '2026-12-23.3';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-23.2', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi · dati 23.2: Conti (categorie, riga, registro…)
@@ -1391,7 +1391,7 @@ function leggiTutte() {
 
 // ======================= NOTIFICHE PUSH (dalla 2026-12-22.5) =======================
 /* Firebase Cloud Messaging: l'app chiede il permesso ad Android, Firebase dà il codice di questo telefono (token) e l'app lo manda
- * al Listone (pushToken). Le push le manda il Listone (Push.gs: vendite eBay subito, il resto entro 15 minuti) e le mostra sw.js, anche ad app chiusa.
+ * al Listone (pushToken). Le push le manda il Listone (Push.gs: vendite eBay subito, il resto entro un'ora) e le mostra sw.js, anche ad app chiusa.
  * La libreria di Firebase si carica solo qui, quando serve. Il token è in CFG.push = { token, quando }. */
 function pushSupportata() { return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window && location.protocol === 'https:'; }
 function pushAttiva() { return !!(CFG.push && CFG.push.token) && pushSupportata() && Notification.permission === 'granted'; }
@@ -1458,6 +1458,22 @@ document.addEventListener('visibilitychange', function () {
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(function () {});
+  // dalla 2026-12-23.3: l'app aperta (o tenuta in memoria dal telefono) si aggiorna da sola. Quando torna in primo piano chiede a Google
+  // se c'è una versione nuova; se il service worker nuovo prende il controllo, la pagina si ricarica appena non stai scrivendo
+  // e non c'è un pannello aperto.
+  var c0 = !!navigator.serviceWorker.controller, ricaricata = false;
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update(); }).catch(function () {});
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!c0) { c0 = true; return; }   // primo avvio: niente da ricaricare
+    (function prova() {
+      if (ricaricata) return;
+      var a = document.activeElement, scrive = a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable);
+      if (fogloAperto() || scrive) { setTimeout(prova, 5000); return; }
+      ricaricata = true; location.reload();
+    })();
+  });
   // è arrivata una push ad app aperta: la campanella si aggiorna subito
   navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.tipo === 'push') { S.notif.quando = 0; caricaNotifiche(true); } });
 }
