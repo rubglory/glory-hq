@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-23.3';
+var VERSIONE_APP = '2026-12-23.4';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-23.2', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-23.4', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -1092,11 +1092,43 @@ function vPortare() {
   var h = testa('Da portare a Roma', '', true);
   if (!l) return h + erroreBox('portare', 'Calcolo la lista…');
   if (!l.length) return h + '<div class="vuoto"><b>Niente da portare</b>A Roma ci sono già le copie che servono.</div>';
-  var tot = l.reduce(function (s, x) { return s + x.porta; }, 0);
-  return h + '<div class="nota">' + plur(l.length, 'personaggio', 'personaggi') + ', ' + plur(tot, 'copia', 'copie') + ' da portare.</div>' + l.map(function (x) {
-    return '<div class="voce">' + mini(x.nome, '', '') + '<span class="corpo"><span class="t1">' + esc(x.nome) + '</span><span class="t2">' + esc(x.serie) + ' · Roma ' + x.roma + ', Prato ' + x.prato + '</span></span>' +
-      '<span class="num ambra" style="width:auto;font-size:26px">+' + x.porta + '</span></div>';
+  // H4 (dalla 2026-12-23.4): numeri spiegati e caselle da spuntare. "Portati a Roma" (con conferma) aggiunge le copie a ROMA, nello Storico
+  S.portati = S.portati || {};
+  var tot = l.reduce(function (s, x) { return s + x.porta; }, 0), sel = portatiScelti(l), nSel = sel.reduce(function (s, x) { return s + x.n; }, 0);
+  h += '<p class="nota">Un personaggio va portato quando a Roma ne hai meno di 5 (6 per i Signori) e a Prato, oltre alla copia della collezione, ne resta almeno una. ' +
+    '<b>Da portare</b> = le copie che servono a Roma, senza toccare quella della collezione.</p>' +
+    '<p class="nota conta-mag">' + plur(l.length, 'personaggio', 'personaggi') + ', ' + plur(tot, 'copia', 'copie') + ' da portare. Spunta quelli che porti davvero, poi «Portati a Roma».</p>';
+  h += l.map(function (x) {
+    var k = x.scheda + '|' + x.row, n = S.portati[k], on = n > 0, max = Math.max(1, x.tot - x.roma);
+    return '<div class="voce portare' + (on ? ' on' : '') + '"><button class="spunta' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" aria-label="Portato ' + esc(x.nome) + '" onclick="spuntaPortato(\'' + esc(k) + '\',' + x.porta + ')">' + ICO.ok + '</button>' +
+      mini(x.nome, '', '') + '<span class="corpo" onclick="spuntaPortato(\'' + esc(k) + '\',' + x.porta + ')"><span class="t1">' + esc(x.nome) + '</span><span class="t2">' + esc(x.serie) +
+      ' · a Roma <b>' + x.roma + '</b> di ' + x.cap + (x.signore ? ' (Signore)' : '') + ' · in tutto <b>' + x.tot + '</b>, 1 in collezione</span></span>' +
+      (on ? '<span class="passo-mini"><button onclick="passoPortato(\'' + esc(k) + '\',-1,' + max + ')" aria-label="Una in meno">−</button><b>' + n + '</b><button onclick="passoPortato(\'' + esc(k) + '\',1,' + max + ')" aria-label="Una in più">+</button></span>'
+        : '<span class="da-portare"><b>' + x.porta + '</b>da portare</span>') + '</div>';
   }).join('');
+  if (nSel) h += '<div class="barra-portati"><button class="btn largo" onclick="confermaPortati()">Portati a Roma · ' + plur(nSel, 'copia', 'copie') + '</button></div>';
+  return h;
+}
+function portatiScelti(l) {
+  return (l || []).filter(function (x) { return S.portati[x.scheda + '|' + x.row] > 0; }).map(function (x) { return { x: x, n: S.portati[x.scheda + '|' + x.row] }; });
+}
+function spuntaPortato(k, porta) { S.portati[k] = S.portati[k] ? 0 : porta; disegna(); }
+function passoPortato(k, d, max) { S.portati[k] = Math.max(0, Math.min(max, (S.portati[k] || 0) + d)); disegna(); }
+function confermaPortati() {
+  var sel = portatiScelti(S.dati.portare);
+  if (!sel.length) return;
+  var n = sel.reduce(function (s, x) { return s + x.n; }, 0);
+  apriFoglio('<p class="aiuto" style="margin-top:0">Aggiungo a ROMA nel Listone:</p><div class="card" style="margin:8px 0 0">' + sel.map(function (s) {
+    return '<div class="art"><b>+' + s.n + '</b>&nbsp;' + esc(s.x.nome) + ' <span class="det">· ' + esc(s.x.serie) + ' · Roma ' + s.x.roma + ' → ' + (s.x.roma + s.n) + '</span></div>';
+  }).join('') + '</div><p class="aiuto">Va nello Storico come «A Roma»: se ti sei sbagliato, lo annulli da lì con un tocco. Ti arriva anche una notifica di riepilogo.</p>' +
+    '<button class="btn largo" style="margin-top:14px" id="okPortati" onclick="salvaPortati()">Sì, li ho portati (' + plur(n, 'copia', 'copie') + ')</button>', 'Portati a Roma');
+}
+function salvaPortati() {
+  var sel = portatiScelti(S.dati.portare), b = document.getElementById('okPortati'); if (b) b.disabled = true;
+  apiScrivi('portati', { pezzi: sel.map(function (s) { return { scheda: s.x.scheda, riga: s.x.row, n: s.n, roma: s.x.roma }; }) }).then(function (r) {
+    S.portati = {}; if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
+    dimentica('portare'); dimentica('storico'); listoneCambiato(); chiudiFoglio(); disegna(); toast(r.messaggio);
+  }).catch(function (e) { if (b) b.disabled = false; errore(e); });
 }
 
 // ======================= ANNUNCI =======================
