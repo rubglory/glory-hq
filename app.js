@@ -302,8 +302,8 @@ function vOggi() {
     '<a class="icona" href="#impostazioni" aria-label="Impostazioni">' + ICO.imp + '</a></div>' +
     '<h1 class="saluto">' + saluto() + ', ' + NOME + '</h1>';
   if (co) {
-    h += '<div class="incassi"><div><div class="grande">' + euroTondo(co.incassi) + '</div><div class="di">incassati a ' + esc(String(co.meseNome).toLowerCase()) + (co.finoAl ? ', fino al ' + Number(co.finoAl.split('/')[0]) : '') + '</div></div>' +
-      '<div class="lato">' + plur(co.vendite, 'vendita', 'vendite') + '<br>' + euroTondo(co.nettoVendite) + ' di netto</div></div>';
+    h += '<div class="incassi"><div><div class="grande">' + euroTondo((co.incassi || 0) + (co.rimborsi || 0)) + '</div><div class="di">incassati a ' + esc(String(co.meseNome).toLowerCase()) + (co.finoAl ? ', fino al ' + Number(co.finoAl.split('/')[0]) : '') + '</div></div>' +
+      '<div class="lato">' + plur(co.vendite, 'vendita', 'vendite') + '<br>' + euroTondo(co.netto != null ? co.netto : co.nettoVendite) + ' di netto</div></div>';   // dalla 2026-12-23.3: NETTO del Registro (prima vendite − commissioni, senza acquisti)
   } else if (!CFG.conta) h += '<div class="sotto">Incassi del mese: collega la Contabilità da Impostazioni</div>';
   h += '</header>';
   if (!o) return h + erroreBox('oggi', 'Leggo il Listone…');
@@ -1149,27 +1149,29 @@ function vNumeri() {
   if (!S.num) S.num = { a: m.annoOggi, m: m.meseOggi };
   var a = S.num.a, me = S.num.m, per = m.periodi[a + '-' + me];
   if (!per) { S.num = { a: m.annoOggi, m: m.meseOggi }; a = S.num.a; me = S.num.m; per = m.periodi[a + '-' + me]; }
-  var s = per.s, nettoV = (s.vend || 0) - (s.feeV || 0), nomeP = me ? m.mesiNomi[me - 1] : 'Tutto il ' + a;
+  // dalla 2026-12-23.3 gli stessi numeri del Registro (riga dei subtotali col mese filtrato): NETTO = INCASSI − COSTI − SPESE di tutte le righe,
+  // acquisti compresi. Prima qui c'era «vendite − commissioni», che non toglieva gli acquisti e gonfiava il netto.
+  var s = per.s, nettoV = s.prof || 0, incTot = (s.vend || 0) + (s.rimb || 0), nomeP = me ? m.mesiNomi[me - 1] : 'Tutto il ' + a;
   var h = '<header class="testa"><span class="strisce"></span><div style="display:flex;align-items:center;gap:8px"><h1>Numeri</h1>' +
     '<div class="periodo"><button onclick="spostaNum(-1)" aria-label="Prima">' + ICO.sx + '</button><span class="lab">' + esc(nomeP.charAt(0).toUpperCase() + nomeP.slice(1)) + (me ? ' ' + a : '') + '</span>' +
     '<button onclick="spostaNum(1)" aria-label="Dopo">' + ICO.dx + '</button></div></div>' +
-    '<div class="incassi"><div><div class="grande">' + euroTondo(nettoV) + '</div><div class="di">di netto sulle vendite</div></div>' +
-    '<div class="lato">' + euroTondo(s.vend || 0) + ' incassati<br>' + euroTondo(s.spese || 0) + ' di spese<br>' + plur(s.nVend || 0, 'vendita', 'vendite') + '</div></div>' +
-    '<div class="sotto">' + (a === m.annoOggi && (me === m.meseOggi || !me) && m.ultimaOp ? 'Registro fino al ' + esc(m.ultimaOp.slice(0, 5)) + '. ' : '') + (s.rimb ? 'Rimborsi a parte: ' + euro(s.rimb) : '') + '</div></header>';
+    '<div class="incassi"><div><div class="grande">' + euroTondo(nettoV) + '</div><div class="di">di netto (colonna NETTO del Registro)</div></div>' +
+    '<div class="lato">' + euroTondo(incTot) + ' incassati<br>' + euroTondo(s.acq || 0) + ' di acquisti<br>' + euroTondo(s.spese || 0) + ' di spese<br>' + plur(s.nVend || 0, 'vendita', 'vendite') + '</div></div>' +
+    '<div class="sotto">' + (a === m.annoOggi && (me === m.meseOggi || !me) && m.ultimaOp ? 'Registro fino al ' + esc(m.ultimaOp.slice(0, 5)) + '. ' : '') + (s.rimb ? 'Negli incassati anche ' + euro(s.rimb) + ' di rimborsi ricevuti.' : '') + '</div></header>';
   h += '<a class="voce" href="#numeri/conti"><span class="corpo"><span class="t1">Registro e conti</span><span class="t2">Righe di ogni tipo e categoria, rimborsi, note, correzioni</span></span><span class="chev">' + ICO.chev + '</span></a>';
-  var mesi = m.mesi[a] || [], val = mesi.map(function (x) { return (x.vend || 0) - (x.feeV || 0); }), max = Math.max.apply(null, val.map(Math.abs).concat([1]));
+  var mesi = m.mesi[a] || [], val = mesi.map(function (x) { return x.prof || 0; }), max = Math.max.apply(null, val.map(Math.abs).concat([1]));
   var best = val.indexOf(Math.max.apply(null, val));
   h += '<h2 class="sez">Netto mese per mese</h2>' + (best >= 0 && val[best] > 0 ? '<div class="nota" style="padding-top:0">Il mese migliore del ' + a + ': ' + esc(String(m.mesiNomi[best]).toLowerCase()) + ', ' + euroTondo(val[best]) + '</div>' : '') +
     '<div class="mesi-bar">' + mesi.map(function (x, i) {
       return '<div class="' + (i + 1 === me ? 'on' : '') + (x.futuro ? ' futuro' : '') + '" onclick="S.num.m=' + (i + 1) + ';disegna()"><span class="' + (val[i] < 0 ? 'neg' : '') + '" style="height:' + Math.round(Math.abs(val[i]) / max * 100) + '%"></span></div>';
     }).join('') + '</div><div class="mesi-lab">' + (m.mesiBrevi || []).map(function (x, i) { return '<span' + (i + 1 === me ? ' style="color:var(--oro);font-weight:600"' : '') + '>' + esc(String(x).charAt(0)) + '</span>'; }).join('') + '</div>';
   var mks = per.mks.filter(function (x) { return x.s.vend; }), mmax = Math.max.apply(null, mks.map(function (x) { return x.s.vend - (x.s.feeV || 0); }).concat([1]));
-  if (mks.length) h += '<h2 class="sez">Dove hai guadagnato' + (me ? ' a ' + esc(String(m.mesiNomi[me - 1]).toLowerCase()) : ' nel ' + a) + '</h2>' + mks.map(function (x) {
+  if (mks.length) h += '<h2 class="sez">Dove hai venduto (incassi meno commissioni)' + (me ? ' a ' + esc(String(m.mesiNomi[me - 1]).toLowerCase()) : ' nel ' + a) + '</h2>' + mks.map(function (x) {
     var v = x.s.vend - (x.s.feeV || 0);
     return '<div class="mk"><span>' + esc(x.nome) + '</span><span class="b"><span style="width:' + Math.max(2, Math.round(v / mmax * 100)) + '%"></span></span><span class="v">' + euroTondo(v) + '</span></div>';
   }).join('');
   var cats = per.cats.filter(function (x) { return x.s.vend; });
-  if (cats.length) h += '<p class="nota">Per categoria: ' + cats.map(function (x) { return esc(x.nome) + ' ' + euroTondo(x.s.vend - (x.s.feeV || 0)); }).join(', ') + '.</p>';
+  if (cats.length) h += '<p class="nota">Netto per categoria (vendite − acquisti − spese): ' + cats.map(function (x) { return esc(x.nome) + ' ' + euroTondo(x.s.prof || 0); }).join(', ') + '.</p>';
   if (!per.n) h += '<div class="vuoto">Nessuna riga nel Registro per questo periodo.</div>';
   if (m.nAnomalie) h += '<p class="nota">' + plur(m.nAnomalie, 'riga del Registro da controllare', 'righe del Registro da controllare') + ' (dal computer, pagina Analitiche; correggile da Registro e conti).</p>';
   return h + vecchio('numeri');
