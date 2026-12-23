@@ -417,3 +417,24 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 .reg-tab .cella-pz .eb { margin-left: 4px; }
 .righe-pz { font-size: 14px; margin-top: 8px; }
 .pz-testa { display: flex; align-items: center; gap: 8px; }
+
+/* ---------- C2 (dalla 2026-12-23.9): annunci dall'app ---------- */
+.pastiglia { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; line-height: 18px; }
+.pastiglia.verde { background: rgba(34,197,94,.16); color: #4ade80; }
+.pastiglia.ambra { background: rgba(245,158,11,.18); color: #fbbf24; }
+.pastiglia.rosso { background: rgba(239,68,68,.16); color: #f87171; }
+.pastiglia.blu { background: rgba(59,130,246,.16); color: #60a5fa; }
+.pastiglia.grigio { background: rgba(120,113,108,.2); color: var(--tenue); }
+html[data-tema="chiaro"] .pastiglia.verde { color: #15803d; }
+html[data-tema="chiaro"] .pastiglia.ambra { color: #b45309; }
+html[data-tema="chiaro"] .pastiglia.rosso { color: #b91c1c; }
+html[data-tema="chiaro"] .pastiglia.blu { color: #1d4ed8; }
+.campi-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.piu-campi { margin: 12px 0 4px; }
+.piu-campi summary { cursor: pointer; color: var(--tenue); font-size: 14px; padding: 6px 0; }
+.riga-spunta { display: flex; align-items: center; gap: 10px; margin: 14px 0 4px; font-size: 15px; }
+.riga-spunta input { width: 20px; height: 20px; }
+select.campo { appearance: auto; }
+textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
+.anteprima-ebay { width: 100%; height: 420px; border: 1px solid var(--riga); border-radius: 12px; background: #fff; margin-top: 4px; }
+.ann-tab td:nth-child(2) { max-width: 520px; }

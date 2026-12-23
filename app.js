@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-23.8';
+var VERSIONE_APP = '2026-12-23.9';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-23.8', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-23.9', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -57,13 +57,14 @@ function salvaCfg() { localStorage.setItem('gloryCfg', JSON.stringify(CFG)); }
 // ======================= PORTE DATI =======================
 /** azione sulla porta del Listone ('api') o della Contabilità ('dati'); scritture in POST */
 function porta(quale, azione, d, scrive) {
-  var base = quale === 'dati' ? (CFG.conta && CFG.conta.url) : CFG.base, k = quale === 'dati' ? (CFG.conta && CFG.conta.k) : CFG.k;
-  if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : 'App non collegata al Listone'));
+  var base = quale === 'dati' ? (CFG.conta && CFG.conta.url) : quale === 'ann' ? (CFG.ann && CFG.ann.url) : CFG.base, k = quale === 'dati' ? (CFG.conta && CFG.conta.k) : quale === 'ann' ? (CFG.ann && CFG.ann.k) : CFG.k;
+  var nomePorta = quale === 'dati' ? 'La porta della Contabilità' : quale === 'ann' ? 'La porta di Annunci e Planner' : 'La porta del Listone';   // 'ann' dalla 2026-12-23.9 (C2)
+  if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : quale === 'ann' ? 'Annunci e Planner non collegato' : 'App non collegata al Listone'));
   attesa(1);
   var corpo = { k: k, a: azione, d: d || {} };
   var r = scrive
     ? fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), redirect: 'follow' })
-    : fetch(base + '?p=' + (quale === 'dati' ? 'dati' : 'api') + '&k=' + encodeURIComponent(k) + '&a=' + encodeURIComponent(azione) +
+    : fetch(base + '?p=' + (quale === 'dati' ? 'dati' : quale === 'ann' ? 'annunci' : 'api') + '&k=' + encodeURIComponent(k) + '&a=' + encodeURIComponent(azione) +
         (d ? '&d=' + encodeURIComponent(JSON.stringify(d)) : ''), { redirect: 'follow' });
   return r.then(function (res) { return res.text(); }, function () {
     throw new Error(navigator.onLine === false ? 'Sei offline: ti mostro i dati dell\'ultima volta' : 'Google non risponde: riprova tra poco');
@@ -71,16 +72,17 @@ function porta(quale, azione, d, scrive) {
     attesa(-1);
     var j = null;
     try { j = JSON.parse(t); } catch (e) {}
-    if (!j) throw new Error(quale === 'dati'
+    if (!j) { var ev = new Error(quale === 'dati'
       ? 'La porta della Contabilità non risponde: serve la Nuova versione del deployment di Feedback'
-      : 'La porta del Listone non risponde: serve la Nuova versione del deployment del Listone');
+      : quale === 'ann' ? 'La porta di Annunci e Planner non risponde: serve la Nuova versione del deployment di Annunci'
+      : 'La porta del Listone non risponde: serve la Nuova versione del deployment del Listone'); ev.vecchioLink = quale === 'ann'; throw ev; }
     if (j.chiave) { var e = new Error('Chiave non valida: ricollega l\'app da Impostazioni'); e.chiave = true; throw e; }
     if (j.v && S.vPorta[quale] !== j.v) {
       S.vPorta[quale] = String(j.v);
       if (confrontaVersioni(j.v, PORTA_MIN[quale]) < 0) setTimeout(disegna, 0);   // ridisegna solo per mostrare l'avviso
     }
-    if (!j.ok && /^Azione sconosciuta/.test(j.errore || '')) throw new Error((quale === 'dati' ? 'La porta della Contabilità' : 'La porta del Listone') +
-      ' non conosce ancora questa funzione: serve la Nuova versione del deployment' + (quale === 'dati' ? ' di Feedback' : ' del Listone'));
+    if (!j.ok && /^Azione sconosciuta/.test(j.errore || '')) throw new Error(nomePorta +
+      ' non conosce ancora questa funzione: serve la Nuova versione del deployment' + (quale === 'dati' ? ' di Feedback' : quale === 'ann' ? ' di Annunci' : ' del Listone'));
     if (!j.ok) throw new Error(j.errore || 'Errore');
     return j.dati;
   }, function (e) { attesa(-1); throw e; });
@@ -1283,8 +1285,162 @@ function vAnnunci() {
   var sotto = S.sotto || 'programmati';
   var pr = dato('programmati', function () { return api('programmati'); });
   var h = testa('Annunci', '<div class="schede"><button class="' + (sotto === 'programmati' ? 'on' : '') + '" onclick="vai(\'annunci\',\'programmati\')">Programmati' + (pr && pr.lista ? '<b>' + pr.lista.length + '</b>' : '') + '</button>' +
+    '<button class="' + (sotto === 'nuovi' ? 'on' : '') + '" onclick="vai(\'annunci\',\'nuovi\')">Nuovi</button>' +
     '<button class="' + (sotto === 'singoli' ? 'on' : '') + '" onclick="vai(\'annunci\',\'singoli\')">Singoli Gormiti</button></div>');
-  return h + (sotto === 'singoli' ? vSingoli() : vProgrammati(pr));
+  return h + (sotto === 'singoli' ? vSingoli() : sotto === 'nuovi' ? vNuoviAnnunci() : vProgrammati(pr));   // Nuovi: C2 (dalla 2026-12-23.9)
+}
+// ======================= C2 (dalla 2026-12-23.9): ANNUNCI DALL'APP =======================
+/** porta di Annunci e Planner: link e chiave li dà il Listone (azione "annunci"), l'app li tiene in CFG.ann */
+function collegaAnn(forza) {
+  if (CFG.ann && CFG.ann.url && !forza) return Promise.resolve(CFG.ann);
+  return api('annunci').then(function (x) {
+    if (!x || x.errore) throw new Error((x && x.errore) || 'Porta di Annunci non trovata');
+    CFG.ann = { url: x.url, k: x.k }; salvaCfg(); return CFG.ann;
+  });
+}
+function annP(azione, d, scrive) {
+  var giro = function (forza) { return collegaAnn(forza).then(function () { return porta('ann', azione, d, scrive); }); };
+  return giro(false).catch(function (e) { if (e.chiave || e.vecchioLink) { delete CFG.ann; salvaCfg(); return giro(true); } throw e; });
+}
+var ANN_STATO = function (o) {
+  if (o.genera) return ['ambra', 'Genero i testi…'];
+  if (o.crea) return ['ambra', 'Creo su eBay…'];
+  if (/^❌|errore/i.test(o.esito)) return ['rosso', 'Da sistemare'];
+  if (o.idEbay) return ['verde', o.statoEbay || 'Su eBay'];
+  if (o.titoloE) return ['blu', 'Testi pronti'];
+  return ['grigio', 'Da generare'];
+};
+/** prezzo del Master: numero, oppure testo come "€ 15,00" */
+function prezzoAnn(v) { if (typeof v === 'number') return v; var t = String(v || '').replace(/[€\s]/g, ''); if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.'); var x = parseFloat(t); return isNaN(x) ? null : x; }
+function annRighe(x) { return (x && x.righe || []).map(function (r) { var o = {}; x.colonne.forEach(function (c, j) { o[c] = r[j]; }); return o; }); }
+function vNuoviAnnunci() {
+  var x = dato('annMaster', function () { return annP('master'); });
+  var h = '<div class="nota">Scrivi gli appunti e il prezzo: Annunci e Planner genera i testi (come la spunta «Genera» del Master), poi li controlli e crei l\'annuncio programmato su eBay.</div>' +
+    '<div class="azioni" style="padding:0 16px 8px"><button class="btn largo" onclick="formNuovoAnnuncio()">' + ICO.piu + 'Nuovo annuncio</button></div>';
+  if (!x) return h + erroreBox('annMaster', 'Leggo il Master di Annunci e Planner…');
+  var l = annRighe(x);
+  S.annRighe = l; S.annOpz = x.opzioni;
+  h += vecchio('annMaster') + '<h2 class="sez">In lavorazione' + (l.length ? '<span class="dx">' + l.length + '</span>' : '') + '</h2>';
+  if (!l.length) return h + '<div class="vuoto"><b>Nessun annuncio in lavorazione</b>Quelli nuovi compaiono qui fino a «Sposta in Pubblicati».</div>';
+  if (l.some(function (o) { return o.genera || o.crea; })) setTimeout(seguiAnnunci, 15000);
+  if (suPC()) {
+    return h + '<div class="tab-wrap"><table class="reg-tab ann-tab"><thead><tr><th>SKU</th><th>Titolo</th><th class="n">Prezzo</th><th>Stato</th><th>Esito</th></tr></thead><tbody>' +
+      l.map(function (o, i) {
+        var st = ANN_STATO(o);
+        return '<tr onclick="apriAnnuncio(' + i + ')" tabindex="0" onkeydown="if(event.key===\'Enter\')apriAnnuncio(' + i + ')"><td class="nw">' + esc(o.sku) + '</td><td>' + esc(o.titoloE || o.titoloV) +
+          '</td><td class="n">' + (o.prezzo !== '' ? euro(prezzoAnn(o.prezzo)) : '') + '</td><td class="nw"><span class="pastiglia ' + st[0] + '">' + esc(st[1]) + '</span></td><td class="nt">' + esc(o.esito) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  return h + l.map(function (o, i) {
+    var st = ANN_STATO(o);
+    return '<button class="voce" onclick="apriAnnuncio(' + i + ')"><span class="corpo"><span class="t1">' + esc(o.titoloE || o.titoloV) + '</span>' +
+      '<span class="t2">' + esc(o.sku) + (o.prezzo !== '' ? ' · ' + euro(prezzoAnn(o.prezzo)) : '') + ' · <span class="pastiglia ' + st[0] + '">' + esc(st[1]) + '</span></span>' +
+      (o.esito ? '<span class="t2' + (st[0] === 'rosso' ? ' rosso' : '') + '">' + esc(o.esito) + '</span>' : '') + '</span></button>';
+  }).join('');
+}
+/** finché una riga sta generando o creando, il Master si rilegge ogni 15 secondi (al massimo per 8 minuti) */
+function seguiAnnunci() {
+  S.annSegui = S.annSegui || Date.now();
+  if (Date.now() - S.annSegui > 8 * 60000) { S.annSegui = 0; return; }
+  if (S.vista !== 'annunci' || S.sotto !== 'nuovi') return;
+  dimentica('annMaster'); disegna();
+}
+function opzioni(lista, scelto, vuoto) {
+  return (vuoto ? '<option value="">' + esc(vuoto) + '</option>' : '') + (lista || []).map(function (x) { return '<option' + (x === scelto ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+}
+function formNuovoAnnuncio() {
+  var op = S.annOpz || { categorie: [], condizioni: ['Usato', 'Nuovo', 'Nuovo altro'], spedizioni: [] };
+  apriFoglio('<p class="aiuto">Come gli appunti nella colonna del titolo Vinted del Master: cosa è, serie, condizioni, cosa c\'è (es. «gormiti gheos prima serie con carta, ottime condizioni»).</p>' +
+    '<label class="lab" for="naAppunti">Appunti</label><textarea class="campo" id="naAppunti" rows="4" placeholder="es. Ben 10 Quattrobraccia Bandai 2006 loose"></textarea>' +
+    '<label class="lab" for="naPrezzo">Prezzo (€)</label><input class="campo" id="naPrezzo" inputmode="decimal" placeholder="es. 15">' +
+    '<details class="piu-campi"><summary>Categoria, condizione, spedizione (di solito le sceglie Genera)</summary>' +
+    '<label class="lab" for="naCat">Categoria</label><select class="campo" id="naCat">' + opzioni(op.categorie, '', 'La riconosce da sola') + '</select>' +
+    '<label class="lab" for="naCond">Condizione</label><select class="campo" id="naCond">' + opzioni(op.condizioni, '', 'La sceglie da sola') + '</select>' +
+    '<label class="lab" for="naSped">Spedizione</label><select class="campo" id="naSped">' + opzioni(op.spedizioni, '', 'La sceglie da sola') + '</select></details>' +
+    '<label class="riga-spunta"><input type="checkbox" id="naGenera" checked> Genera subito i testi (fino a 1–2 minuti)</label>' +
+    '<div class="azioni"><button class="btn largo" id="naSalva" onclick="salvaNuovoAnnuncio()">Scrivi nel Master</button></div>', 'Nuovo annuncio');
+  setTimeout(function () { var t = document.getElementById('naAppunti'); if (t) t.focus(); }, 50);
+}
+function salvaNuovoAnnuncio() {
+  var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; };
+  var d = { appunti: v('naAppunti'), prezzo: v('naPrezzo'), categoria: v('naCat'), condizione: v('naCond'), spedizione: v('naSped'), genera: document.getElementById('naGenera').checked };
+  if (d.appunti.length < 3) return toast('Scrivi gli appunti', true);
+  if (!/^\d+([.,]\d{1,2})?$/.test(d.prezzo)) return toast('Scrivi il prezzo, es. 15 o 12,50', true);
+  var b = document.getElementById('naSalva'); b.disabled = true; b.textContent = d.genera ? 'Genero i testi…' : 'Scrivo…';
+  annP('nuovo', d, true).then(function (o) {
+    dimentica('annMaster'); S.annAperta = o;
+    toast(o.sku + (d.genera ? (o.titoloE ? ': testi pronti' : ': genero i testi, ti avviso quando sono pronti') : ': scritto nel Master'));
+    disegnaAnnuncio(o);
+  }).catch(function (e) { b.disabled = false; b.textContent = 'Scrivi nel Master'; errore(e); });
+}
+function apriAnnuncio(i) {
+  var o = S.annRighe && S.annRighe[i]; if (!o) return;
+  S.annAperta = o;
+  apriFoglio('<div class="caricamento">Leggo i testi di ' + esc(o.sku) + '…</div>', o.sku);
+  annP('riga', { r: o.r, sku: o.sku }).then(disegnaAnnuncio).catch(function (e) { chiudiFoglio(); errore(e); });
+}
+function disegnaAnnuncio(o) {
+  S.annAperta = o;
+  var op = S.annOpz || { categorie: [], condizioni: [], spedizioni: [] }, st = ANN_STATO(o), suEbay = !!o.idEbay, lavora = o.genera || o.crea;
+  var dis = suEbay ? ' disabled' : '';
+  var h = '<div class="card"><div class="riga" style="align-items:center"><span class="pastiglia ' + st[0] + '">' + esc(st[1]) + '</span><span class="det" style="margin-left:8px">' + esc(o.sku) +
+    (o.partenza ? ' · parte ' + esc(o.partenza) : '') + '</span></div>' + (o.esito ? '<div class="det" style="margin-top:6px">' + esc(o.esito) + '</div>' : '') +
+    (o.appunti ? '<div class="det" style="margin-top:6px"><b>Appunti</b>: ' + esc(o.appunti) + '</div>' : '') + '</div>';
+  if (lavora) h += '<div class="caricamento">' + (o.genera ? 'Gemini sta scrivendo i testi' : 'Sto creando l\'annuncio su eBay') + ': rileggo da solo tra pochi secondi…</div>';
+  h += '<h2 class="sez">Vinted, Subito, Wallapop</h2>' +
+    '<label class="lab" for="aTitV">Titolo</label><input class="campo" id="aTitV" value="' + esc(o.titoloV) + '">' +
+    '<label class="lab" for="aDescV">Descrizione</label><textarea class="campo" id="aDescV" rows="8">' + esc(o.descV || '') + '</textarea>' +
+    (o.descV ? '<div class="azioni"><button class="btn2" onclick="copiaVinted()">Copia testo Vinted</button></div>' : '');
+  h += '<h2 class="sez">eBay</h2>' +
+    '<label class="lab" for="aTitE">Titolo <span id="aTitEn" class="det">' + String(o.titoloE || '').length + '/80</span></label><input class="campo" id="aTitE" maxlength="80" value="' + esc(o.titoloE) + '"' + dis +
+    ' oninput="document.getElementById(\'aTitEn\').textContent=this.value.length+\'/80\'">' +
+    '<div class="campi-2"><div><label class="lab" for="aPrezzo">Prezzo (€)</label><input class="campo" id="aPrezzo" inputmode="decimal" value="' + esc(o.prezzo === '' ? '' : String(o.prezzo).replace('.', ',')) + '"' + dis + '></div>' +
+    '<div><label class="lab" for="aSped">Spedizione</label><select class="campo" id="aSped">' + opzioni(op.spedizioni, o.spedizione, 'Da scegliere') + '</select></div></div>' +
+    '<div class="campi-2"><div><label class="lab" for="aCat">Categoria</label><select class="campo" id="aCat">' + opzioni(op.categorie.indexOf(o.categoria) < 0 && o.categoria ? op.categorie.concat([o.categoria]) : op.categorie, o.categoria, 'Da riconoscere') + '</select></div>' +
+    '<div><label class="lab" for="aCond">Condizione</label><select class="campo" id="aCond">' + opzioni(op.condizioni, o.condizione, 'Da scegliere') + '</select></div></div>';
+  if (o.descE) h += '<label class="lab">Descrizione (anteprima)</label><iframe class="anteprima-ebay" sandbox="" srcdoc="' + esc(String(o.descE).replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+=("[^"]*"|'[^']*')/gi, '')) + '"></iframe>' +
+    '<details class="piu-campi"><summary>Modifica l\'HTML della descrizione</summary><textarea class="campo mono" id="aDescE" rows="10"' + dis + '>' + esc(o.descE) + '</textarea></details>';
+  h += '<div class="azioni">';
+  if (!lavora) {
+    h += '<button class="btn2 pieno" onclick="salvaAnnuncio()">Salva</button>';
+    if (!suEbay) h += '<button class="btn2" onclick="spuntaAnnuncio(\'genera\')">' + (o.titoloE ? 'Rigenera i testi' : 'Genera i testi') + '</button>';
+    if (!suEbay && o.titoloE) h += '<button class="btn2 pieno" onclick="spuntaAnnuncio(\'crea\')">Crea su eBay (programmato)</button>';
+    if (suEbay) h += '<a class="btn2" href="https://www.ebay.it/sl/list?mode=ReviseItem&itemId=' + encodeURIComponent(o.idEbay) + '" target="_blank" rel="noopener">Apri su eBay</a>' +
+      '<button class="btn2" onclick="spuntaAnnuncio(\'sposta\')">Sposta in Pubblicati</button>';
+  }
+  h += '</div>' + (suEbay ? '<p class="aiuto">Già su eBay: titolo, descrizione e prezzo si cambiano da eBay. «Sposta in Pubblicati» quando l\'hai caricato anche su Vinted.</p>' :
+    o.titoloE ? '<p class="aiuto">«Crea su eBay» lo programma tra 7 giorni con la foto provvisoria, come la spunta del Master: le foto vere le metti poi da eBay.</p>' : '');
+  apriFoglio(h, o.sku + ' · ' + (o.titoloE || o.titoloV || 'Annuncio').slice(0, 40));
+  if (lavora) setTimeout(function () { if (S.annAperta && S.annAperta.sku === o.sku && fogloAperto()) annP('riga', { r: o.r, sku: o.sku }).then(function (n) { dimentica('annMaster'); if (fogloAperto()) disegnaAnnuncio(n); }).catch(errore); }, 12000);
+}
+function copiaVinted() {
+  var t = document.getElementById('aTitV').value.trim() + '\n\n' + document.getElementById('aDescV').value.trim();
+  var ok = function () { toast('Testo Vinted copiato: incollalo nell\'app di Vinted'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, function () { document.getElementById('aDescV').select(); toast('Seleziona e copia a mano', true); });
+  else { document.getElementById('aDescV').select(); toast('Seleziona e copia a mano', true); }
+}
+function salvaAnnuncio() {
+  var o = S.annAperta, v = function (id) { var e = document.getElementById(id); return e ? e.value : null; }, campi = {};
+  var mappa = { aTitV: ['titoloV', o.titoloV], aDescV: ['descV', o.descV || ''], aTitE: ['titoloE', o.titoloE], aDescE: ['descE', o.descE || ''], aCat: ['categoria', o.categoria],
+    aCond: ['condizione', o.condizione], aSped: ['spedizione', o.spedizione] };
+  Object.keys(mappa).forEach(function (id) { var x = v(id), e = document.getElementById(id); if (x !== null && !(e && e.disabled) && x !== String(mappa[id][1])) campi[mappa[id][0]] = x; });
+  var pz = v('aPrezzo');
+  if (pz !== null && !document.getElementById('aPrezzo').disabled && pz.trim() !== (o.prezzo === '' ? '' : String(o.prezzo).replace('.', ','))) campi.prezzo = pz.trim();
+  if (!Object.keys(campi).length) return toast('Niente da salvare');
+  annP('salva', { r: o.r, sku: o.sku, campi: campi }, true).then(function (n) { dimentica('annMaster'); toast('Salvato nel Master'); disegnaAnnuncio(n); }).catch(errore);
+}
+function spuntaAnnuncio(cosa) {
+  var o = S.annAperta;
+  if (cosa === 'crea' && S.annConferma !== o.sku) { S.annConferma = o.sku; toast('Tocca di nuovo «Crea su eBay» per confermare: lo programmo tra 7 giorni'); return; }
+  S.annConferma = null;
+  var testi = { genera: 'Genero i testi (fino a 1–2 minuti)…', crea: 'Creo l\'annuncio su eBay…', sposta: 'Sposto in Pubblicati…' };
+  toast(testi[cosa]);
+  disegnaAnnuncio(Object.assign({}, o, cosa === 'genera' ? { genera: true } : cosa === 'crea' ? { crea: true } : {}));
+  annP(cosa, { r: o.r, sku: o.sku }, true).then(function (n) {
+    dimentica('annMaster'); dimentica('programmati');
+    if (n && n.spostato) { chiudiFoglio(); toast(o.sku + ' spostato in Pubblicati'); disegna(); return; }
+    toast(n.esito ? n.esito.slice(0, 140) : 'Fatto'); disegnaAnnuncio(n);
+  }).catch(function (e) { errore(e); disegnaAnnuncio(o); });
 }
 function vProgrammati(pr) {
   if (!pr) return erroreBox('programmati', 'Leggo Annunci e Planner…');
