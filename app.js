@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-23.1';
+var VERSIONE_APP = '2026-12-23.2';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-23.1', dati: '2026-12-22.1' };   // api 23.1: listoneTutto (ricerca istantanea)
+var PORTA_MIN = { api: '2026-12-23.2', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -246,7 +246,7 @@ function disegna() {
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   v.innerHTML = f();
-  if (foc && document.getElementById(foc) && /^(q|testoPrev)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+  if (foc && document.getElementById(foc) && /^(q|testoPrev|qConti)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
 function testa(titolo, extra, conIndietro) {
   return '<header class="testa"><span class="strisce"></span>' +
@@ -844,8 +844,221 @@ function schedaPezzo(p) {
   if (pr.length) t.push('Stima ' + pr.join(', ') + '.');
   if (!p.ebay.annunci) t.push('Nessun annuncio eBay collegato.');
   return h + (t.length ? '<p class="pezzo-txt">' + esc(t.join(' ')) + '</p>' : '') +
-    '<div class="azioni"><button class="btn2" onclick="apriRegistra(\'vendita\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Venduto</button><button class="btn2" onclick="apriRegistra(\'arrivo\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Arrivato</button></div></div>';
+    '<div class="azioni"><button class="btn2" onclick="apriCorreggi(\'' + esc(registraPezzo(p)) + '\')">Correggi</button><button class="btn2" onclick="apriRegistra(\'vendita\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Venduto</button><button class="btn2" onclick="apriRegistra(\'arrivo\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Arrivato</button></div></div>';
 }
+// ======================= C1 · CORREGGI UN PEZZO (dalla 2026-12-23.2) =======================
+/* TOT, ROMA, Carte e Note di un pezzo, per le cose che non sono una vendita o un arrivo (conteggio sbagliato, carta ritrovata…).
+ * Ogni campo cambiato è una "Correzione" nello Storico e si annulla da lì. Se il Listone è cambiato nel frattempo, la porta rifiuta. */
+var PEZZI = {};
+function registraPezzo(p) { var k = p.scheda + '|' + p.row; PEZZI[k] = p; return k; }
+function apriCorreggi(k) {
+  var p = PEZZI[k]; if (!p) return;
+  var num = function (id, lab, v, c) {
+    if (v == null) return '';
+    return '<label class="lab" for="' + id + '">' + lab + '</label><div class="passo"><button class="btn2" onclick="passo(\'' + id + '\',-1)">−</button>' +
+      '<input class="campo" id="' + id + '" type="number" inputmode="numeric" min="0" step="1" value="' + v + '" data-da="' + v + '"><button class="btn2" onclick="passo(\'' + id + '\',1)">+</button></div>';
+  };
+  var h = '<p class="aiuto" style="margin-top:0">' + esc(p.nome) + ' · ' + esc(p.serie) + '. Per una vendita o un arrivo usa Registra: qui si corregge un conteggio.</p>' +
+    num('cTot', 'TOT', p.tot) + num('cRoma', 'Roma', p.roma) + num('cCarta', 'Carte', p.carta) +
+    '<label class="lab" for="cNote">Note</label><input class="campo" id="cNote" value="' + esc(p.note || '') + '" data-da="' + esc(p.note || '') + '">' +
+    '<label class="lab" for="cMotivo">Perché (facoltativo, va nello Storico)</label><input class="campo" id="cMotivo" placeholder="es. ricontati, carta ritrovata">' +
+    '<button class="btn largo" style="margin-top:16px" id="cSalva" onclick="salvaCorreggi(\'' + esc(k) + '\')">Salva</button>';
+  apriFoglio(h, 'Correggi');
+}
+function passo(id, d) { var el = document.getElementById(id); el.value = Math.max(0, (Number(el.value) || 0) + d); }
+function salvaCorreggi(k) {
+  var p = PEZZI[k], motivo = document.getElementById('cMotivo').value, campi = [];
+  [['tot', 'cTot'], ['roma', 'cRoma'], ['carta', 'cCarta'], ['note', 'cNote']].forEach(function (x) {
+    var el = document.getElementById(x[1]); if (!el) return;
+    var da = el.getAttribute('data-da'), a = el.value;
+    if (x[0] === 'note' ? a.trim() !== da.trim() : Number(a) !== Number(da)) campi.push({ campo: x[0], da: x[0] === 'note' ? da : Number(da), a: x[0] === 'note' ? a : Number(a) });
+  });
+  if (!campi.length) { toast('Niente da cambiare', true); return; }
+  if (campi.some(function (c) { return c.campo !== 'note' && !(c.a >= 0 && c.a === Math.floor(c.a)); })) { toast('Scrivi numeri interi da 0 in su', true); return; }
+  var b = document.getElementById('cSalva'); b.disabled = true;
+  var msg = [], catena = Promise.resolve();
+  campi.forEach(function (c) {
+    catena = catena.then(function () { return apiScrivi('correggi', { scheda: p.scheda, riga: p.row, campo: c.campo, da: c.da, a: c.a, motivo: motivo }); })
+      .then(function (r) { msg.push(r.messaggio); if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); } p[c.campo] = c.a; });
+  });
+  catena.then(function () {
+    listoneCambiato(); dimentica('storico'); chiudiFoglio(); S.cercaRis = null; disegna(); toast(msg.join(' · '));
+  }).catch(function (e) { b.disabled = false; listoneCambiato(); if (msg.length) toast(msg.join(' · ') + ' — poi: ' + e.message, true); else errore(e); });
+}
+
+// ======================= CONTI (dalla 2026-12-23.2): righe del Registro di ogni tipo, note, rimborsi, correzioni =======================
+/* Numeri → Registro e conti. Le righe le dà la porta della Contabilità (azione registro): le ultime 50, una ricerca, o un mese intero
+ * (su PC in tabella). Tocco su una riga → nota, rimborso dato (in SPESE come somma, come fa Ruben), rimborso ricevuto (riga Rimborso),
+ * correggi, cancella. Le righe di eBay (ContabilitaSync) si correggono solo nelle note. */
+var TIPI_RIGA = ['Vendita', 'Acquisto', 'Rimborso'];
+function contiChiave() { var c = S.conti || {}; return 'registro:' + (c.mese || '') + ':' + (c.q || ''); }
+function vConti() {
+  if (!CFG.conta) return testa('Registro e conti', '', true) + '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
+  S.conti = S.conti || { q: '', mese: '' };
+  var c = S.conti, k = contiChiave();
+  var x = dato(k, function () { return conta('registro', { q: c.q, mese: c.mese, n: c.mese ? 500 : 50 }); });
+  var oggi = parti(new Date()), meseOra = oggi.a + '-' + String(oggi.m).padStart(2, '0');
+  var h = testa('Registro e conti', '<div class="sotto" style="margin-top:10px"><button class="btn2 pieno" onclick="apriNuovaRiga()">Nuova riga</button></div>' +
+    '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qConti" type="search" autocomplete="off" placeholder="Cerca nel Registro (es. rimborso, vinted 2, altare)" value="' + esc(c.q) + '" oninput="cercaConti(this.value)"></label>', true);
+  var m = c.mese, nomeMese = function (ym) { var d = new Date(ym + '-15T12:00:00'); return d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); };
+  h += '<div class="chips filtri-mag"><button class="chip' + (!m ? ' on' : '') + '" onclick="S.conti.mese=\'\';disegna()">Ultime</button>' +
+    '<button class="chip' + (m ? ' on' : '') + '" onclick="S.conti.mese=S.conti.mese||\'' + meseOra + '\';disegna()">Mese</button>' +
+    (m ? '<span class="periodo-mini"><button onclick="spostaMeseConti(-1)" aria-label="Mese prima">' + ICO.sx + '</button><b>' + esc(nomeMese(m)) + '</b><button onclick="spostaMeseConti(1)" aria-label="Mese dopo">' + ICO.dx + '</button></span>' : '') + '</div>';
+  if (!x) return h + erroreBox(k, 'Leggo il Registro…');
+  S.righeConti = x.righe;
+  if (!x.righe.length) return h + '<div class="vuoto"><b>Nessuna riga</b>' + (c.q ? 'Prova con altre parole.' : 'Il Registro di questo periodo è vuoto.') + '</div>';
+  var tot = { inc: 0, cos: 0, sp: 0 }; x.righe.forEach(function (r) { tot.inc += r.incassi || 0; tot.cos += r.costi || 0; tot.sp += r.spese || 0; });
+  h += '<p class="nota conta-mag">' + plur(x.totale, 'riga', 'righe') + (x.totale > x.righe.length ? ', le ultime ' + x.righe.length : '') +
+    (m ? ' · incassi ' + euro(tot.inc) + ' · costi ' + euro(tot.cos) + ' · spese ' + euro(tot.sp) : '') + '</p>';
+  if (window.matchMedia && window.matchMedia('(min-width: 900px)').matches) {   // PC: tabella (B3)
+    h += '<div class="tab-wrap"><table class="reg-tab"><thead><tr><th>Data</th><th>Tipo</th><th>Descrizione</th><th>Dove</th><th>Categoria</th><th class="n">Incassi</th><th class="n">Costi</th><th class="n">Spese</th><th class="n">Netto</th><th>Note</th></tr></thead><tbody>' +
+      x.righe.map(function (r, i) {
+        var e = function (v) { return v == null || v === 0 ? '' : euro(v); };
+        return '<tr class="t-' + esc(r.tipo.toLowerCase()) + '" onclick="apriRigaConti(' + i + ')"><td>' + esc(r.data.slice(8, 10) + '/' + r.data.slice(5, 7)) + '</td><td>' + esc(r.tipo) + (r.ebay ? ' <span class="eb si">eBay</span>' : '') + '</td><td>' + esc(r.descrizione) + '</td><td>' + esc(r.marketplace) + '</td><td>' + esc(r.categoria) +
+          '</td><td class="n">' + e(r.incassi) + '</td><td class="n">' + e(r.costi) + '</td><td class="n">' + e(r.spese) + (r.speseFormula ? '<sup title="' + esc(r.speseFormula) + '">∑</sup>' : '') + '</td><td class="n">' + e(r.netto) + '</td><td class="nt">' + esc(r.note) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  } else {
+    h += x.righe.map(function (r, i) {
+      var imp = r.tipo === 'Acquisto' ? -(r.costi || r.spese || 0) : (r.incassi || 0);
+      return '<button class="voce riga-conti t-' + esc(r.tipo.toLowerCase()) + '" onclick="apriRigaConti(' + i + ')"><span class="corpo"><span class="t1">' + esc(r.descrizione) + '</span>' +
+        '<span class="t2">' + esc(r.data.slice(8, 10) + '/' + r.data.slice(5, 7)) + ' · ' + esc(r.tipo) + ' · ' + esc(r.marketplace) + ' · ' + esc(r.categoria) + (r.ebay ? ' · eBay' : '') + (r.note ? ' · ' + esc(r.note) : '') + '</span></span>' +
+        '<span class="imp' + (imp < 0 ? ' neg' : '') + '">' + euro(imp) + '</span></button>';
+    }).join('');
+  }
+  return h + vecchio(k);
+}
+var tConti = null;
+function cercaConti(v) {
+  clearTimeout(tConti);
+  tConti = setTimeout(function () { S.conti.q = v.trim(); if (S.conti.q) S.conti.mese = ''; disegna(); }, 450);
+}
+function spostaMeseConti(d) {
+  var p = S.conti.mese.split('-').map(Number), x = new Date(p[0], p[1] - 1 + d, 15);
+  S.conti.mese = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); disegna();
+}
+function contiCambiati() { Object.keys(S.quando).forEach(function (k) { if (/^registro:/.test(k)) dimentica(k); }); dimentica('numeri'); dimentica('oggi'); dimentica('categorie'); }
+/** scheda di una riga del Registro, con le azioni */
+function apriRigaConti(i) {
+  var r = S.righeConti[i]; if (!r) return;
+  S.rigaConti = r; S.armato = null;
+  var e = function (v) { return v == null ? '–' : euro(v); };
+  var h = '<div class="card"><div class="tit">' + esc(r.descrizione) + '</div><div class="det">' + esc(r.data.split('-').reverse().join('/')) + ' · ' + esc(r.tipo) + ' · ' + esc(r.marketplace) + ' · ' + esc(r.categoria) + (r.ebay ? ' · <b>riga di eBay</b>' : '') + '</div>' +
+    '<div class="stat stat-conti">' + [['Incassi', r.incassi], ['Costi', r.costi], ['Spese' + (r.speseFormula ? ' ' + r.speseFormula : ''), r.spese], ['Netto', r.netto]].map(function (x) { return '<div><div class="n">' + e(x[1]) + '</div><div class="l">' + esc(x[0]) + '</div></div>'; }).join('') + '</div>' +
+    (r.note ? '<div class="det" style="margin-top:8px">Note: ' + esc(r.note) + '</div>' : '') + '</div>';
+  h += '<label class="lab" for="rcNota">Nota da aggiungere</label><input class="campo" id="rcNota" placeholder="es. rimborsati 5,25 € dell\'altare">';
+  if (r.tipo === 'Vendita' && !r.ebay) h += '<label class="lab" for="rcRimb">Rimborso dato al compratore (si somma in SPESE)</label><input class="campo" id="rcRimb" inputmode="decimal" placeholder="5,25" oninput="anteprimaRimborso()"><p class="aiuto" id="rcAnte"></p>';
+  h += '<div class="azioni"><button class="btn2 pieno" onclick="salvaNotaConti()">Salva nota' + (r.tipo === 'Vendita' && !r.ebay ? ' / rimborso' : '') + '</button>' +
+    (r.tipo === 'Acquisto' ? '<button class="btn2" onclick="rimborsoRicevuto()">Rimborso ricevuto…</button>' : '') +
+    '<button class="btn2" onclick="apriCorreggiRiga()">Correggi</button>' +
+    (r.ebay ? '' : '<button class="btn2 pericolo" id="rcElimina" onclick="eliminaRigaConti()">Cancella la riga</button>') + '</div>' +
+    (r.ebay ? '<p class="aiuto">Riga scritta da eBay (ContabilitaSync): dall\'app si cambiano solo le note.</p>' : '');
+  apriFoglio(h, r.scheda + ', riga ' + r.riga);
+}
+function numIt(s) { return Math.round(Number(String(s || '').replace('€', '').replace(/\s/g, '').replace(',', '.')) * 100) / 100; }
+function anteprimaRimborso() {
+  var r = S.rigaConti, v = numIt(document.getElementById('rcRimb').value), el = document.getElementById('rcAnte');
+  el.textContent = v > 0 ? 'SPESE: ' + euro(r.spese || 0) + ' → ' + euro((r.spese || 0) + v) : '';
+}
+function salvaNotaConti() {
+  var r = S.rigaConti, nota = document.getElementById('rcNota').value.trim(), ri = document.getElementById('rcRimb'), rimborso = ri ? numIt(ri.value) : 0;
+  if (ri && ri.value.trim() && !(rimborso > 0)) { toast('Importo del rimborso non valido', true); return; }
+  if (!nota && !rimborso) { toast('Scrivi la nota o l\'importo', true); return; }
+  contaScrivi('registroNota', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, nota: nota, rimborso: rimborso || '' }).then(function (x) {
+    contiCambiati(); chiudiFoglio(); disegna();
+    toast(rimborso ? 'Rimborso aggiunto: SPESE ' + euro(x.prima.spese || 0) + ' → ' + euro(x.dopo.spese || 0) : 'Nota aggiunta');
+  }).catch(errore);
+}
+function rimborsoRicevuto() {
+  var r = S.rigaConti;
+  apriNuovaRiga({ tipo: 'Rimborso', categoria: r.categoria, marketplace: r.marketplace, importo: r.costi || '', descrizione: 'Rimborso: ' + r.descrizione + ' (' + r.data.slice(8, 10) + '/' + r.data.slice(5, 7) + ')' });
+}
+function apriCorreggiRiga() {
+  var r = S.rigaConti, imp = r.tipo === 'Acquisto' ? r.costi : r.incassi, it = function (v) { return v == null ? '' : String(v).replace('.', ','); };
+  var h = r.ebay ? '<label class="lab" for="rkNote">Note</label><input class="campo" id="rkNote" value="' + esc(r.note) + '">' :
+    '<label class="lab" for="rkDesc">Descrizione</label><input class="campo" id="rkDesc" value="' + esc(r.descrizione) + '">' +
+    '<label class="lab" for="rkMk">Dove</label><input class="campo" id="rkMk" value="' + esc(r.marketplace) + '">' +
+    '<label class="lab" for="rkCat">Categoria</label><input class="campo" id="rkCat" value="' + esc(r.categoria) + '">' +
+    '<label class="lab" for="rkImp">' + (r.tipo === 'Acquisto' ? 'Costo' : 'Incasso') + '</label><input class="campo" id="rkImp" inputmode="decimal" value="' + it(imp) + '">' +
+    (r.speseFormula ? '<p class="aiuto">SPESE è una somma (' + esc(r.speseFormula) + '): si cambia dal foglio o con un rimborso.</p>' : '<label class="lab" for="rkSp">Spese</label><input class="campo" id="rkSp" inputmode="decimal" value="' + it(r.spese) + '">') +
+    '<label class="lab" for="rkNote">Note</label><input class="campo" id="rkNote" value="' + esc(r.note) + '">';
+  apriFoglio(h + '<button class="btn largo" style="margin-top:16px" onclick="salvaCorreggiRiga()">Salva</button>', 'Correggi la riga');
+}
+function salvaCorreggiRiga() {
+  var r = S.rigaConti, campi = {}, val = function (id) { var el = document.getElementById(id); return el ? el.value : null; };
+  var cambia = function (k, id, prima) { var v = val(id); if (v !== null && v.trim() !== String(prima == null ? '' : prima).trim()) campi[k] = v; };
+  cambia('note', 'rkNote', r.note);
+  if (!r.ebay) {
+    cambia('descrizione', 'rkDesc', r.descrizione); cambia('marketplace', 'rkMk', r.marketplace); cambia('categoria', 'rkCat', r.categoria);
+    var imp = r.tipo === 'Acquisto' ? r.costi : r.incassi, vi = val('rkImp'); if (vi !== null && numIt(vi) !== (imp || 0)) campi.importo = vi;
+    var vs = val('rkSp'); if (vs !== null && numIt(vs) !== (r.spese || 0)) campi.spese = vs.trim();
+  }
+  if (!Object.keys(campi).length) { toast('Niente da cambiare', true); return; }
+  contaScrivi('registroCorreggi', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, campi: campi }).then(function () {
+    contiCambiati(); chiudiFoglio(); disegna(); toast('Riga corretta');
+  }).catch(errore);
+}
+function eliminaRigaConti() {
+  var r = S.rigaConti, b = document.getElementById('rcElimina');
+  if (S.armato !== 'riga') {
+    S.armato = 'riga'; b.className = 'btn2 armato'; b.textContent = 'Tocca di nuovo per cancellare';
+    setTimeout(function () { if (S.armato === 'riga' && b) { S.armato = null; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga'; } }, 4000);
+    return;
+  }
+  S.armato = null;
+  contaScrivi('registroElimina', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, data: r.data }).then(function () {
+    contiCambiati(); chiudiFoglio(); disegna();
+    toast('Riga cancellata.' + (/gormit/i.test(r.categoria) && r.tipo === 'Vendita' ? ' Se aveva già scalato dei pezzi, rimettili con Annulla nello Storico o con Arrivato.' : ''));
+  }).catch(errore);
+}
+/** nuova riga del Registro di qualsiasi tipo e categoria (F4) */
+function apriNuovaRiga(pref) {
+  if (!CFG.conta) { toast('Collega prima la Contabilità da Impostazioni', true); return; }
+  var oggi = parti(new Date());
+  S.nr = Object.assign({ tipo: 'Vendita', categoria: 'Gormiti', marketplace: '', importo: '', spese: '', descrizione: '', note: '',
+    data: oggi.a + '-' + String(oggi.m).padStart(2, '0') + '-' + String(oggi.g).padStart(2, '0') }, pref || {});
+  disegnaNuovaRiga();
+}
+function leggiNuovaRiga() {
+  ['importo', 'spese', 'descrizione', 'note', 'data'].forEach(function (k) { var el = document.getElementById('nr_' + k); if (el) S.nr[k] = el.value; });
+}
+function sceltaNr(campo, v) { leggiNuovaRiga(); S.nr[campo] = v; disegnaNuovaRiga(); }
+function altroNr(campo, domanda) { leggiNuovaRiga(); var v = prompt(domanda); if (v && v.trim()) { S.nr[campo] = v.trim(); disegnaNuovaRiga(); } }
+function disegnaNuovaRiga() {
+  var n = S.nr, ca = dato('categorie', function () { return conta('categorie'); });
+  var cats = (ca ? ca.categorie.map(function (x) { return x[0]; }) : ['Gormiti']).slice(0, 10), mks = (ca ? ca.marketplace.map(function (x) { return x[0]; }) : MARKETPLACE).slice(0, 9);
+  if (cats.indexOf(n.categoria) < 0) cats.push(n.categoria); if (n.marketplace && mks.indexOf(n.marketplace) < 0) mks.push(n.marketplace);
+  var chips = function (campo, lista, domanda) {
+    return '<div class="chips">' + lista.map(function (x) { return '<button class="chip' + (n[campo] === x ? ' on' : '') + '" onclick="sceltaNr(\'' + campo + '\',\'' + esc(x).replace(/\\/g, '') + '\')">' + esc(x) + '</button>'; }).join('') +
+      '<button class="chip" onclick="altroNr(\'' + campo + '\',\'' + domanda + '\')">Altro…</button></div>';
+  };
+  var acq = n.tipo === 'Acquisto';
+  var h = '<div class="seg">' + TIPI_RIGA.map(function (t) { return '<button class="' + (n.tipo === t ? 'on' : '') + '" onclick="sceltaNr(\'tipo\',\'' + t + '\')">' + t + '</button>'; }).join('') + '</div>' +
+    '<label class="lab">Categoria</label>' + chips('categoria', cats, 'Categoria nuova?') +
+    '<label class="lab">Dove</label>' + chips('marketplace', mks, 'Dove?') +
+    '<label class="lab" for="nr_descrizione">Descrizione</label><input class="campo" id="nr_descrizione" value="' + esc(n.descrizione) + '" placeholder="' + (acq ? 'es. lotto Ben 10' : n.tipo === 'Rimborso' ? 'es. Rimborso: lotto Bakugan (16/08)' : 'es. Omnitrix Ben 10') + '">' +
+    '<div class="due"><div><label class="lab" for="nr_importo">' + (acq ? 'Costo' : n.tipo === 'Rimborso' ? 'Rimborsato' : 'Incasso') + '</label><input class="campo" id="nr_importo" inputmode="decimal" placeholder="0,00" value="' + esc(n.importo) + '"></div>' +
+    '<div><label class="lab" for="nr_spese">Spese (fee, spedizione)</label><input class="campo" id="nr_spese" inputmode="decimal" placeholder="facoltative" value="' + esc(n.spese) + '"></div></div>' +
+    '<label class="lab" for="nr_data">Data</label><input class="campo" id="nr_data" type="date" value="' + esc(n.data) + '">' +
+    '<label class="lab" for="nr_note">Note</label><input class="campo" id="nr_note" value="' + esc(n.note) + '">';
+  if (/^gormiti$/i.test(n.categoria) && n.tipo === 'Vendita') h += '<p class="aiuto">Vendita di Gormiti: se vuoi scalare anche il Listone usa <a href="#" onclick="chiudiFoglio();setTimeout(function(){apriRegistra(\'vendita\')},50);return false">Registra → Vendita</a>. Da qui scrivi solo la riga (la ritrovi in Vendite, Da confermare).</p>';
+  else if (!/^gormiti$/i.test(n.categoria)) h += '<p class="aiuto">Solo la riga del Registro: il Listone non cambia.</p>';
+  h += '<button class="btn largo" style="margin-top:16px" id="nrSalva" onclick="salvaNuovaRiga()">Scrivi nel Registro</button>';
+  apriFoglio(h, 'Nuova riga del Registro');
+}
+function salvaNuovaRiga() {
+  leggiNuovaRiga();
+  var n = S.nr, imp = numIt(n.importo), sp = n.spese.trim() ? numIt(n.spese) : 0;
+  if (!n.descrizione.trim()) { toast('Scrivi la descrizione', true); return; }
+  if (!n.marketplace) { toast('Scegli dove', true); return; }
+  if (!(imp > 0)) { toast('Scrivi l\'importo', true); return; }
+  if (!(sp >= 0)) { toast('Spese non valide', true); return; }
+  var b = document.getElementById('nrSalva'); b.disabled = true;
+  contaScrivi('riga', { tipo: n.tipo, categoria: n.categoria, marketplace: n.marketplace, descrizione: n.descrizione, importo: imp, spese: sp || '', data: n.data, note: n.note }).then(function (x) {
+    contiCambiati(); chiudiFoglio(); disegna();
+    toast(x.tipo + ' scritta nel Registro (' + x.scheda + ', riga ' + x.riga + ')');
+  }).catch(function (e) { b.disabled = false; errore(e); });
+}
+
 function correggiCesto() {
   apriFoglio('<label class="lab" for="nCesto">Pezzi contati nel cesto</label><input class="campo" id="nCesto" type="number" inputmode="numeric" min="0" step="1">' +
     '<button class="btn largo" style="margin-top:14px" onclick="salvaCesto()">Salva</button>', 'Cesto Mystery Box');
@@ -859,7 +1072,7 @@ function vStorico() {
   if (!l) return h + erroreBox('storico', 'Leggo i movimenti…');
   if (!l.length) return h + '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>';
   return h + vecchio('storico') + l.map(function (x) {
-    var quanti = x.ignorata ? 'niente scalato' : plur(x.righe.length, 'pezzo', 'pezzi'), az = '';
+    var quanti = x.ignorata ? 'niente scalato' : x.celle ? 'incolla nel foglio' : plur(x.righe.length, 'pezzo', 'pezzi'), az = '';
     if (x.annullabile) az = '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="annulla(\'' + esc(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
     if (x.ignorata && x.ripristinabile) az = '<button class="btn2" onclick="ripristina(\'' + esc(x.id) + '\')">Rimetti da confermare</button>';
     return '<div class="card"' + (x.annullato ? ' style="opacity:.5"' : '') + '><div class="quando">' + esc(x.tipo) + ' · ' + quanti + ' · ' + esc(x.quando) + '</div>' +
@@ -929,6 +1142,7 @@ function vSingoli() {
 
 // ======================= NUMERI =======================
 function vNumeri() {
+  if (S.sotto === 'conti') return vConti();   // dalla 2026-12-23.2
   if (!CFG.conta) return testa('Numeri') + '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
   var m = dato('numeri', function () { return conta('numeri'); });
   if (!m) return testa('Numeri') + erroreBox('numeri', 'Leggo il Registro…');
@@ -942,6 +1156,7 @@ function vNumeri() {
     '<div class="incassi"><div><div class="grande">' + euroTondo(nettoV) + '</div><div class="di">di netto sulle vendite</div></div>' +
     '<div class="lato">' + euroTondo(s.vend || 0) + ' incassati<br>' + euroTondo(s.spese || 0) + ' di spese<br>' + plur(s.nVend || 0, 'vendita', 'vendite') + '</div></div>' +
     '<div class="sotto">' + (a === m.annoOggi && (me === m.meseOggi || !me) && m.ultimaOp ? 'Registro fino al ' + esc(m.ultimaOp.slice(0, 5)) + '. ' : '') + (s.rimb ? 'Rimborsi a parte: ' + euro(s.rimb) : '') + '</div></header>';
+  h += '<a class="voce" href="#numeri/conti"><span class="corpo"><span class="t1">Registro e conti</span><span class="t2">Righe di ogni tipo e categoria, rimborsi, note, correzioni</span></span><span class="chev">' + ICO.chev + '</span></a>';
   var mesi = m.mesi[a] || [], val = mesi.map(function (x) { return (x.vend || 0) - (x.feeV || 0); }), max = Math.max.apply(null, val.map(Math.abs).concat([1]));
   var best = val.indexOf(Math.max.apply(null, val));
   h += '<h2 class="sez">Netto mese per mese</h2>' + (best >= 0 && val[best] > 0 ? '<div class="nota" style="padding-top:0">Il mese migliore del ' + a + ': ' + esc(String(m.mesiNomi[best]).toLowerCase()) + ', ' + euroTondo(val[best]) + '</div>' : '') +
@@ -956,7 +1171,7 @@ function vNumeri() {
   var cats = per.cats.filter(function (x) { return x.s.vend; });
   if (cats.length) h += '<p class="nota">Per categoria: ' + cats.map(function (x) { return esc(x.nome) + ' ' + euroTondo(x.s.vend - (x.s.feeV || 0)); }).join(', ') + '.</p>';
   if (!per.n) h += '<div class="vuoto">Nessuna riga nel Registro per questo periodo.</div>';
-  if (m.nAnomalie) h += '<p class="nota">' + plur(m.nAnomalie, 'riga del Registro da controllare', 'righe del Registro da controllare') + ' (dal computer, pagina Analitiche).</p>';
+  if (m.nAnomalie) h += '<p class="nota">' + plur(m.nAnomalie, 'riga del Registro da controllare', 'righe del Registro da controllare') + ' (dal computer, pagina Analitiche; correggile da Registro e conti).</p>';
   return h + vecchio('numeri');
 }
 function spostaNum(d) {
@@ -1060,7 +1275,7 @@ function apriRegistra(tipo, testo, incasso) {
 function disegnaRegistra() {
   var r = S.reg, v = r.tipo === 'vendita';
   var h = '<div class="seg"><button class="' + (v ? 'on' : '') + '" onclick="S.reg.tipo=\'vendita\';disegnaRegistra()">Vendita</button><button class="' + (!v ? 'on' : '') + '" onclick="S.reg.tipo=\'arrivo\';disegnaRegistra()">Arrivo</button>' +
-    '<button onclick="chiudiFoglio();setTimeout(function(){vai(\'vendite\',\'preventivi\')},50)">Preventivo</button></div>';
+    '<button onclick="chiudiFoglio();setTimeout(function(){vai(\'vendite\',\'preventivi\')},50)">Preventivo</button><button onclick="apriNuovaRiga()">Altro</button></div>';
   if (v) {
     var mks = MARKETPLACE.slice(); if (r.mk && mks.indexOf(r.mk) < 0) mks.push(r.mk);
     h += '<label class="lab">Dove l\'hai venduta</label><div class="chips">' + mks.map(function (m) {
@@ -1176,7 +1391,7 @@ function leggiTutte() {
 
 // ======================= NOTIFICHE PUSH (dalla 2026-12-22.5) =======================
 /* Firebase Cloud Messaging: l'app chiede il permesso ad Android, Firebase dà il codice di questo telefono (token) e l'app lo manda
- * al Listone (pushToken). Le push le manda il Listone (Push.gs, ogni 5 minuti) e le mostra sw.js, anche ad app chiusa.
+ * al Listone (pushToken). Le push le manda il Listone (Push.gs: vendite eBay subito, il resto entro 15 minuti) e le mostra sw.js, anche ad app chiusa.
  * La libreria di Firebase si carica solo qui, quando serve. Il token è in CFG.push = { token, quando }. */
 function pushSupportata() { return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window && location.protocol === 'https:'; }
 function pushAttiva() { return !!(CFG.push && CFG.push.token) && pushSupportata() && Notification.permission === 'granted'; }
