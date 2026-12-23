@@ -404,3 +404,16 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 .stor-tab .btn2 { white-space: nowrap; }
 .voce.riga-controlla { box-shadow: inset 3px 0 0 var(--urgente); }
 .periodo-mini button[disabled], .chip[disabled] { opacity: .35; cursor: default; }
+
+/* ---------- Foto dei pezzi (dalla 2026-12-23.8): miniature in tabelle e liste, bollo "C" per la carta ---------- */
+.mini.pic { width: 30px; height: 30px; border-radius: 7px; font-size: 14px; }
+.con-carta { position: relative; display: inline-flex; flex: none; }
+.mini-pila .con-carta + .mini, .mini-pila .mini + .con-carta, .mini-pila .con-carta + .con-carta { margin-left: -14px; }
+.mini-pila .con-carta .mini { border: 2px solid var(--pannello); }
+.bollo-carta { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: #7c3aed; color: #fff;
+  font: 700 10px/16px system-ui, sans-serif; font-style: normal; text-align: center; border: 2px solid var(--pannello); }
+.cella-pz { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.cella-pz + .cella-pz { margin-top: 4px; }
+.reg-tab .cella-pz .eb { margin-left: 4px; }
+.righe-pz { font-size: 14px; margin-top: 8px; }
+.pz-testa { display: flex; align-items: center; gap: 8px; }
