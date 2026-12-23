@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-23.9';
+var VERSIONE_APP = '2026-12-23.10';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-23.9', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-23.10', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -1528,10 +1528,12 @@ function vSistema() {
     x.critici ? plur(x.critici, 'problema da sistemare', 'problemi da sistemare') + '.' : 'Nessun problema nelle ' + x.controlli.length + ' verifiche del Cervello.' + (x.avvisi ? (x.avvisi === 1 ? ' C\'è un avviso da guardare.' : ' Ci sono ' + x.avvisi + ' avvisi da guardare.') : '');
   var h = testa('Sistema', '<div class="sotto" style="font-size:15px;color:#fff;margin-top:12px">' + esc(titolo) + '</div><div class="sotto">Ultimo controllo ' + esc(x.quando) + '</div>', true);
   h += avvisoPorte();   // porta con un deployment vecchio (A7)
+  h += '<div class="azioni" style="padding:4px 16px 8px"><button class="btn2" id="ricontrolla" onclick="ricontrolla(this)">Ricontrolla ora</button></div>';   // C4 (dalla 2026-12-23.10)
   var brutti = x.controlli.filter(function (c) { return c.stato !== 'ok'; }), buoni = x.controlli.filter(function (c) { return c.stato === 'ok'; });
   h += brutti.map(function (c) {
     return '<div class="ctrl"><span class="pallino ' + esc(c.stato) + '"></span><div><div class="n">' + esc(c.nome) + '</div>' +
-      (c.righe.length ? c.righe : [c.info]).map(function (r) { return '<div class="r' + (c.stato === 'critico' ? ' err' : '') + '">' + esc(r) + '</div>'; }).join('') + '</div></div>';
+      (c.righe.length ? c.righe : [c.info]).map(function (r) { return '<div class="r' + (c.stato === 'critico' ? ' err' : '') + '">' + esc(r) + '</div>'; }).join('') +
+      (c.azioni && c.azioni.length ? '<div class="azioni ripara">' + c.azioni.map(function (a) { return '<button class="btn2 pieno" onclick="ripara(\'' + esc(a.az) + '\', this)">' + esc(a.testo) + '</button>'; }).join('') + '</div>' : '') + '</div></div>';
   }).join('');
   var mostra = S.tuttiControlli ? buoni : buoni.slice(0, 4);
   h += mostra.map(function (c) { return '<div class="ctrl"><span class="pallino"></span><div><div class="n">' + esc(c.nome) + '</div>' + (c.info ? '<div class="r">' + esc(c.info) + '</div>' : '') + '</div></div>'; }).join('');
@@ -1541,6 +1543,21 @@ function vSistema() {
     return '<div class="data-riga"><span>' + esc(s.nome) + '</span><span class="g' + (s.giorni <= 30 ? ' vicina' : '') + '">' + esc(s.data) + '</span></div>';
   }).join('');
   return h + vecchio('sistema');
+}
+
+/** C4 (dalla 2026-12-23.10): bottoni di Sistema. La porta ripara solo quello che il Cervello propone, poi rifà il giro e ridà lo stato */
+function ripara(az, b) {
+  document.querySelectorAll('.ripara button, #ricontrolla').forEach(function (x) { x.disabled = true; });
+  b.textContent = 'Un momento…';
+  apiScrivi('ripara', { az: az }).then(function (r) {
+    S.dati.sistema = r.sistema; S.quando.sistema = Date.now(); toast(r.messaggio); disegna(); badge();
+  }).catch(function (e) { errore(e); dimentica('sistema'); disegna(); });
+}
+function ricontrolla(b) {
+  b.disabled = true; b.textContent = 'Il Cervello sta controllando…';
+  apiScrivi('ricontrolla').then(function (x) {
+    S.dati.sistema = x; S.quando.sistema = Date.now(); toast(x.critici ? plur(x.critici, 'problema', 'problemi') + ' da sistemare' : 'Nessun problema'); disegna(); badge();
+  }).catch(function (e) { b.disabled = false; b.textContent = 'Ricontrolla ora'; errore(e); });
 }
 
 // ======================= IMPOSTAZIONI =======================
