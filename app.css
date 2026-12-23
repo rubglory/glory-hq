@@ -392,3 +392,15 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 .passo-mini button { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--riga); background: var(--pannello); color: var(--testo); font-size: 18px; }
 .barra-portati { position: sticky; bottom: calc(76px + var(--safe-b)); padding: 12px 16px; z-index: 5; }
 @media (min-width: 900px) { .barra-portati { bottom: 0; } }
+
+/* ---------- B3 (dalla 2026-12-23.7): Vendite eBay e Storico in tabella su PC ---------- */
+.reg-tab td.nw { white-space: nowrap; }
+.reg-tab .det { color: var(--tenue); font-size: 12.5px; }
+.veb-tab tr.t-controlla td:first-child { box-shadow: inset 3px 0 0 var(--urgente); }
+.veb-tab tr.t-controlla td.nt:last-child { color: var(--urgente); }
+.veb-tab tbody tr:focus-visible { outline: 2px solid var(--spia); outline-offset: -2px; }
+.stor-tab tbody tr { cursor: default; }
+.stor-tab tr.t-annullato td { opacity: .5; }
+.stor-tab .btn2 { white-space: nowrap; }
+.voce.riga-controlla { box-shadow: inset 3px 0 0 var(--urgente); }
+.periodo-mini button[disabled], .chip[disabled] { opacity: .35; cursor: default; }

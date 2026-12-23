@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-23.4';
+var VERSIONE_APP = '2026-12-23.7';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-23.4', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-23.7', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -394,7 +394,7 @@ function aggiornaPacchi() {
 function spedito(linea, b) {
   b.disabled = true;
   apiScrivi('spedito', { linea: linea }).then(function (r) {
-    if (r.ok) { S.spediti[linea] = 1; toast(r.messaggio); disegna(); } else { b.disabled = false; toast(r.messaggio, true); }
+    if (r.ok) { S.spediti[linea] = 1; vebCambiate(); if (S.vebAperta && S.vebAperta.linea === linea) chiudiFoglio(); toast(r.messaggio); disegna(); } else { b.disabled = false; toast(r.messaggio, true); }
   }).catch(function (e) { b.disabled = false; errore(e); });
 }
 
@@ -670,6 +670,7 @@ function lasciaFb(i, b) {
 var tCerca = null;
 function vMagazzino() {
   if (S.sotto === 'storico') return vStorico();
+  if (S.sotto === 'ebay') return vVenditeEbay();   // B3 (dalla 2026-12-23.7)
   if (S.sotto === 'roma') return vPortare();
   var h = '<header class="testa"><span class="strisce"></span><h1 style="margin-bottom:14px">Magazzino</h1>' +
     '<label class="cerca">' + ICO.cerca + '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Cerca nel Listone" value="' + esc(S.cerca) + '" oninput="scriviCerca(this.value)" aria-label="Cerca nel Listone"></label></header>';
@@ -694,6 +695,7 @@ function vMagazzino() {
   var st = dato('stato', function () { return api('stato'); });
   h += '<h2 class="sez">Dal magazzino</h2>';
   h += '<a class="voce" href="#magazzino/roma"><span class="corpo"><span class="t1">Da portare a Roma</span><span class="t2">Personaggi con poche copie a Roma e altre a Prato</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  h += '<a class="voce" href="#magazzino/ebay"><span class="corpo"><span class="t1">Vendite eBay</span><span class="t2">Il registro delle vendite scalate dal Listone' + (suPC() ? ', in tabella' : '') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla con due tocchi</span></span><span class="chev">' + ICO.chev + '</span></a>';
   if (st) h += '<div class="voce"><span class="corpo"><span class="t1">Cesto Mystery Box</span><span class="t2">' + (st.mov.cestoContato ? 'Pezzi nel cesto' : 'Conta i pezzi già nel cesto e scrivi il numero') + '</span></span>' +
     '<span class="num" style="width:auto">' + st.mov.cesto + '</span><button class="btn2" onclick="correggiCesto()">Correggi</button></div>';
@@ -882,7 +884,7 @@ function salvaCorreggi(k) {
       .then(function (r) { msg.push(r.messaggio); if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); } p[c.campo] = c.a; });
   });
   catena.then(function () {
-    listoneCambiato(); dimentica('storico'); chiudiFoglio(); S.cercaRis = null; disegna(); toast(msg.join(' · '));
+    listoneCambiato(); dimenticaStorico(); chiudiFoglio(); S.cercaRis = null; disegna(); toast(msg.join(' · '));
   }).catch(function (e) { b.disabled = false; listoneCambiato(); if (msg.length) toast(msg.join(' · ') + ' — poi: ' + e.message, true); else errore(e); });
 }
 
@@ -1066,17 +1068,106 @@ function correggiCesto() {
 function salvaCesto() {
   apiScrivi('cesto', { n: document.getElementById('nCesto').value }).then(function (st) { listoneCambiato(); S.dati.stato = st; S.quando.stato = Date.now(); chiudiFoglio(); disegna(); toast('Cesto aggiornato'); }).catch(errore);
 }
+// ======================= B3 (dalla 2026-12-23.7): Vendite eBay e Storico in tabella su PC =======================
+function suPC() { return !!(window.matchMedia && window.matchMedia('(min-width: 900px)').matches); }
+function giornoOra(t) { return t ? t.slice(8, 10) + '/' + t.slice(5, 7) + ' ' + t.slice(11, 16) : ''; }
+function nomeMeseIt(ym) { return new Date(ym + '-15T12:00:00').toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); }
+var tCercaB3 = null;
+function cercaB3(stato, v) {   // ricerca con un attimo di pausa (la porta cerca in tutto il foglio)
+  clearTimeout(tCercaB3);
+  tCercaB3 = setTimeout(function () { S[stato].q = v.trim(); if (stato === 'veb' && S.veb.q) S.veb.mese = ''; disegna(); }, 450);
+}
+function dimenticaStorico() { Object.keys(S.quando).forEach(function (k) { if (k === 'storico' || /^storico:/.test(k)) dimentica(k); }); }
+
+// ---------- Vendite eBay (registro "Vendite eBay" del Listone) ----------
+/** note che vogliono un'occhiata: pezzo non trovato o da scalare a mano, celle con formula, già a 0, lotti da controllare */
+function vebDaControllare(o) { return !o.riga || /a mano|non trovat|formula|già a 0|controlla|non collegat/i.test(o.note); }
+function vVenditeEbay() {
+  S.veb = S.veb || { q: '', mese: '', solo: false };
+  var c = S.veb, k = 'veb:' + c.mese + ':' + c.q;
+  var x = dato(k, function () { return api('venditeEbay', { mese: c.mese, q: c.q, n: c.mese ? 1000 : 150 }); });
+  var h = testa('Vendite eBay', '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qVeb" type="search" autocomplete="off" placeholder="Cerca (pezzo, annuncio, ordine, note)" value="' +
+    esc(c.q) + '" oninput="cercaB3(\'veb\', this.value)" aria-label="Cerca nelle vendite eBay"></label>', true);
+  var mesi = x && x.mesi || [], m = c.mese, i = mesi.map(function (y) { return y.m; }).indexOf(m);
+  h += '<div class="chips filtri-mag"><button class="chip' + (!m ? ' on' : '') + '" onclick="S.veb.mese=\'\';disegna()">Ultime</button>' +
+    '<button class="chip' + (m ? ' on' : '') + '" onclick="S.veb.mese=S.veb.mese||\'' + esc(mesi.length ? mesi[0].m : '') + '\';S.veb.q=\'\';disegna()"' + (mesi.length ? '' : ' disabled') + '>Mese</button>' +
+    (m ? '<span class="periodo-mini"><button onclick="spostaMeseVeb(1)" aria-label="Mese prima"' + (i < mesi.length - 1 ? '' : ' disabled') + '>' + ICO.sx + '</button><b>' + esc(nomeMeseIt(m)) +
+      '</b><button onclick="spostaMeseVeb(-1)" aria-label="Mese dopo"' + (i > 0 ? '' : ' disabled') + '>' + ICO.dx + '</button></span>' : '') +
+    '<button class="chip' + (c.solo ? ' on' : '') + '" onclick="S.veb.solo=!S.veb.solo;disegna()">Da controllare</button></div>';
+  if (!x) return h + erroreBox(k, 'Leggo il registro Vendite eBay…');
+  var tutte = x.righe.map(function (r) { var o = {}; x.colonne.forEach(function (col, j) { o[col] = r[j]; }); return o; });
+  var righe = c.solo ? tutte.filter(vebDaControllare) : tutte;
+  S.righeVeb = righe;
+  var pezzi = righe.reduce(function (s, o) { return s + (Number(o.qta) || 1); }, 0), casa = righe.filter(function (o) { return o.spedito === 'Casa'; }).length;
+  h += '<p class="nota conta-mag">' + plur(x.totale, 'vendita', 'vendite') + (x.totale > x.righe.length ? ', le ultime ' + x.righe.length : '') +
+    (c.solo ? ' · ' + plur(righe.length, 'da controllare', 'da controllare') : ' · ' + plur(pezzi, 'pezzo', 'pezzi') + (casa ? ' · ' + casa + ' spediti da casa' : '')) + '</p>';
+  if (!righe.length) return h + vecchio(k) + '<div class="vuoto"><b>Nessuna vendita</b>' + (c.q ? 'Prova con altre parole.' : c.solo ? 'Niente da controllare in queste vendite.' : 'Il registro è vuoto in questo periodo.') + '</div>';
+  var pezzo = function (o) { return esc(o.riga || o.variante || 'Pezzo') + (o.tipo === 'carta' ? ' <span class="eb">carta</span>' : o.tipo === 'lotto' ? ' <span class="eb">lotto</span>' : ''); };
+  if (suPC()) {
+    h += '<div class="tab-wrap"><table class="reg-tab veb-tab"><thead><tr><th>Data</th><th>Pezzo</th><th>Scheda</th><th>Annuncio</th><th>Ordine</th><th class="n">Q.tà</th><th>TOT</th><th>Roma</th><th>Spedito</th><th>Applicato</th><th>Note</th></tr></thead><tbody>' +
+      righe.map(function (o, j) {
+        return '<tr class="' + (vebDaControllare(o) ? 't-controlla' : '') + '" onclick="apriVeb(' + j + ')" tabindex="0" onkeydown="if(event.key===\'Enter\')apriVeb(' + j + ')"><td class="nw">' + esc(giornoOra(o.data)) + '</td><td>' + pezzo(o) + '</td><td>' + esc(o.scheda) +
+          '</td><td class="nt">' + esc(o.titolo) + (o.variante && o.variante !== o.riga ? '<br><span class="det">' + esc(o.variante) + '</span>' : '') + '</td><td class="nw">' + esc(o.ordine) +
+          '</td><td class="n">' + esc(o.qta) + '</td><td class="nw">' + esc(o.tot) + '</td><td class="nw">' + esc(o.roma) + '</td><td>' + esc(o.spedito) + '</td><td>' + esc(o.applicato) + '</td><td class="nt">' + esc(o.note) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  } else {
+    h += righe.map(function (o, j) {
+      return '<button class="voce' + (vebDaControllare(o) ? ' riga-controlla' : '') + '" onclick="apriVeb(' + j + ')"><span class="corpo"><span class="t1">' + pezzo(o) + (o.qta > 1 ? ' ×' + esc(o.qta) : '') + '</span>' +
+        '<span class="t2">' + esc(giornoOra(o.data)) + ' · ' + esc(o.scheda || o.titolo) + (o.roma ? ' · Roma ' + esc(o.roma) : '') + (o.spedito ? ' · ' + esc(o.spedito) : '') + '</span>' +
+        (o.note ? '<span class="t2' + (vebDaControllare(o) ? ' rosso' : '') + '">' + esc(o.note) + '</span>' : '') + '</span></button>';
+    }).join('');
+  }
+  return h + vecchio(k);
+}
+function spostaMeseVeb(d) {
+  var mesi = (S.dati['veb:' + S.veb.mese + ':' + S.veb.q] || {}).mesi || [], i = mesi.map(function (y) { return y.m; }).indexOf(S.veb.mese) + d;
+  if (mesi[i]) { S.veb.mese = mesi[i].m; disegna(); }
+}
+function apriVeb(i) {
+  var o = S.righeVeb && S.righeVeb[i]; if (!o) return;
+  S.vebAperta = o;
+  var det = [['Data', giornoOra(o.data)], ['Ordine', o.ordine], ['Annuncio', o.titolo], ['Variante', o.variante], ['Pezzo', [o.riga, o.scheda].filter(String).join(' · ')], ['Tipo', o.tipo],
+    ['Quantità', o.qta], ['TOT', o.tot], ['Roma', o.roma], ['Spedito da', o.spedito], ['Applicato', o.applicato], ['Note', o.note]].filter(function (d) { return d[1] !== '' && d[1] != null; });
+  var h = '<div class="card"><div class="tit">' + esc(o.riga || o.variante || o.titolo) + '</div>' +
+    det.map(function (d) { return '<div class="det"><b>' + esc(d[0]) + '</b>: ' + esc(d[1]) + '</div>'; }).join('') + '</div><div class="azioni">';
+  if (o.spedito === 'Roma' && o.linea && o.tipo !== 'carta' && o.tipo !== 'lotto') h += '<button class="btn2 pieno" onclick="spedito(S.vebAperta.linea, this)">Spedito da casa (+1 su Roma)</button>';
+  if (o.ordine) h += '<a class="btn2" href="https://www.ebay.it/sh/ord/details?orderid=' + encodeURIComponent(o.ordine) + '" target="_blank" rel="noopener">Apri l\'ordine su eBay</a>';
+  if (o.riga) h += '<button class="btn2" onclick="cercaPezzoVeb()">Cerca nel Listone</button>';
+  h += '</div>' + (o.spedito === 'Roma' && o.tipo !== 'carta' && o.tipo !== 'lotto' ? '<p class="aiuto">«Spedito da casa» rimette +1 su ROMA, come il bottone dell\'email.</p>' : '');
+  apriFoglio(h, 'Vendita eBay · riga ' + o.r);
+}
+function cercaPezzoVeb() { var o = S.vebAperta; chiudiFoglio(); S.cerca = o.riga; S.cercaRis = null; vai('magazzino'); }
+function vebCambiate() { Object.keys(S.quando).forEach(function (k) { if (/^veb:/.test(k)) dimentica(k); }); }
+
+// ---------- Storico (con la ricerca; su PC in tabella) ----------
 function vStorico() {
-  var l = dato('storico', function () { return api('storico', { n: 60 }); });
-  var h = testa('Storico', '', true);
-  if (!l) return h + erroreBox('storico', 'Leggo i movimenti…');
-  if (!l.length) return h + '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>';
-  return h + vecchio('storico') + l.map(function (x) {
-    var quanti = x.ignorata ? 'niente scalato' : x.celle ? 'incolla nel foglio' : plur(x.righe.length, 'pezzo', 'pezzi'), az = '';
-    if (x.annullabile) az = '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="annulla(\'' + esc(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
-    if (x.ignorata && x.ripristinabile) az = '<button class="btn2" onclick="ripristina(\'' + esc(x.id) + '\')">Rimetti da confermare</button>';
-    return '<div class="card"' + (x.annullato ? ' style="opacity:.5"' : '') + '><div class="quando">' + esc(x.tipo) + ' · ' + quanti + ' · ' + esc(x.quando) + '</div>' +
-      '<div class="det">' + esc(String(x.origine).replace(/^Registro Registro /, 'Registro ').replace(/^Scritto: /, '')) + '</div>' +
+  S.stor = S.stor || { q: '' };
+  var q = S.stor.q, k = q ? 'storico:' + q : 'storico', pc = suPC();
+  var l = dato(k, function () { return api('storico', q ? { q: q, n: 300 } : { n: pc ? 200 : 60 }); });
+  var h = testa('Storico', '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qStor" type="search" autocomplete="off" placeholder="Cerca (pezzo, tipo, Registro, data 14/12)" value="' +
+    esc(q) + '" oninput="cercaB3(\'stor\', this.value)" aria-label="Cerca nello Storico"></label>', true);
+  if (!l) return h + erroreBox(k, q ? 'Cerco in tutto lo Storico…' : 'Leggo i movimenti…');
+  if (!l.length) return h + (q ? '<div class="vuoto"><b>Niente nello Storico</b>Prova con altre parole.</div>' : '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>');
+  var azione = function (x) {
+    if (x.annullabile) return '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="event.stopPropagation();annulla(\'' + esc(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
+    if (x.ignorata && x.ripristinabile) return '<button class="btn2" onclick="event.stopPropagation();ripristina(\'' + esc(x.id) + '\')">Rimetti da confermare</button>';
+    return '';
+  };
+  var quanti = function (x) { return x.ignorata ? 'niente scalato' : x.celle ? 'incolla nel foglio' : plur(x.righe.length, 'pezzo', 'pezzi'); };
+  var origine = function (x) { return String(x.origine).replace(/^Registro Registro /, 'Registro ').replace(/^Scritto: /, ''); };
+  h += '<p class="nota conta-mag">' + plur(l.length, 'movimento', 'movimenti') + (q ? ' trovati in tutto lo Storico' : ', i più recenti') + '</p>';
+  if (pc) {
+    return h + vecchio(k) + '<div class="tab-wrap"><table class="reg-tab stor-tab"><thead><tr><th>Quando</th><th>Tipo</th><th>Da dove</th><th>Pezzi</th><th>Stato</th><th></th></tr></thead><tbody>' +
+      l.map(function (x) {
+        return '<tr' + (x.annullato ? ' class="t-annullato"' : '') + '><td class="nw">' + esc(x.quando) + '</td><td class="nw">' + esc(x.tipo) + '</td><td class="nt">' + esc(origine(x)) + '</td><td>' +
+          (x.righe.length ? x.righe.slice(0, 8).map(esc).join('<br>') + (x.righe.length > 8 ? '<br><span class="det">e altri ' + (x.righe.length - 8) + '</span>' : '') : '<span class="det">' + quanti(x) + '</span>') +
+          '</td><td class="nt">' + (x.annullato ? esc(x.annullato) : quanti(x)) + '</td><td class="nw">' + azione(x) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  return h + vecchio(k) + l.map(function (x) {
+    var az = azione(x);
+    return '<div class="card"' + (x.annullato ? ' style="opacity:.5"' : '') + '><div class="quando">' + esc(x.tipo) + ' · ' + quanti(x) + ' · ' + esc(x.quando) + '</div>' +
+      '<div class="det">' + esc(origine(x)) + '</div>' +
       (x.righe.length ? '<div style="font-size:14px;margin-top:6px">' + x.righe.slice(0, 6).map(esc).join('<br>') + (x.righe.length > 6 ? '<br><span class="det">e altri ' + (x.righe.length - 6) + '</span>' : '') + '</div>' : '') +
       (x.annullato ? '<div class="det">' + esc(x.annullato) + '</div>' : '') + (az ? '<div class="azioni">' + az + '</div>' : '') + '</div>';
   }).join('');
@@ -1084,9 +1175,9 @@ function vStorico() {
 function annulla(id) {
   if (S.armato !== id) { S.armato = id; disegna(); setTimeout(function () { if (S.armato === id) { S.armato = null; disegna(); } }, 4000); return; }
   S.armato = null;
-  apiScrivi('annulla').then(function (r) { dimentica('storico'); dimentica('oggi'); listoneCambiato(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore);
+  apiScrivi('annulla').then(function (r) { dimenticaStorico(); dimentica('oggi'); listoneCambiato(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore);
 }
-function ripristina(id) { apiScrivi('ripristina', { id: id }).then(function (r) { dimentica('storico'); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore); }
+function ripristina(id) { apiScrivi('ripristina', { id: id }).then(function (r) { dimenticaStorico(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore); }
 function vPortare() {
   var l = dato('portare', function () { return api('portare'); });
   var h = testa('Da portare a Roma', '', true);
@@ -1127,7 +1218,7 @@ function salvaPortati() {
   var sel = portatiScelti(S.dati.portare), b = document.getElementById('okPortati'); if (b) b.disabled = true;
   apiScrivi('portati', { pezzi: sel.map(function (s) { return { scheda: s.x.scheda, riga: s.x.row, n: s.n, roma: s.x.roma }; }) }).then(function (r) {
     S.portati = {}; if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
-    dimentica('portare'); dimentica('storico'); listoneCambiato(); chiudiFoglio(); disegna(); toast(r.messaggio);
+    dimentica('portare'); dimenticaStorico(); listoneCambiato(); chiudiFoglio(); disegna(); toast(r.messaggio);
   }).catch(function (e) { if (b) b.disabled = false; errore(e); });
 }
 
