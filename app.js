@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.15';
+var VERSIONE_APP = '2026-12-24.16';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.15' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -305,7 +305,7 @@ document.addEventListener('click', function (ev) {
 
 function badge() {
   var o = S.dati.oggi, sp = S.dati.daSpedire, co = S.dati.contaOggi;
-  var n = quantiPacchi(sp, co) + (o ? o.daConfermare : 0) + (co ? co.feedback + (co.posta || 0) : 0);
+  var n = quantiPacchi(sp, co) + nAnnullati(co) + (o ? o.daConfermare : 0) + (co ? co.feedback + (co.posta || 0) : 0);
   var b = document.getElementById('bVendite'); b.textContent = n > 99 ? '99+' : n; b.className = 'badge' + (n ? ' su' : '');
   var f = o && o.fotoProvvisoria ? o.fotoProvvisoria : 0, ba = document.getElementById('bAnnunci');
   ba.textContent = f; ba.className = 'badge spia' + (f ? ' su' : '');
@@ -386,7 +386,8 @@ function vOggi() {
   h += '</header>';
   if (!o) return h + codaBox() + erroreBox('oggi', 'Leggo il Listone…');
   h += codaBox() + avvisoPorte() + vecchio('oggi');
-  var righe = '';
+  var righe = '', nAn = nAnnullati(co);
+  if (nAn) { var an = co.pacchi.annullati.primo; righe += riga('#vendite/spedire', nAn, 'rosso', nAn > 1 ? 'Vendite annullate' : an.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire', an.titolo.slice(0, 40) + ' (' + an.conto + ')', true); }
   var altro = co && co.pacchi && co.pacchi.n ? pacchettoTempi(co.pacchi.primo) : null, nPac = quantiPacchi(sp, co);
   if (nPac) {
     var p = sp && sp.lista.length ? sp.lista[0] : null;
@@ -449,6 +450,7 @@ function vVendite() {
 // ---------- Da spedire ----------
 /* Una lista sola (dalla 2026-12-24.13): gli ordini eBay li dà il Listone come sempre, gli altri pacchi la Contabilità (azione pacchi, preparati da glory-posta).
  * Le due parti sono indipendenti: se una non risponde, l'altra si vede lo stesso. */
+function nAnnullati(co) { return co && co.pacchi && co.pacchi.annullati ? co.pacchi.annullati.n : 0; }
 function quantiPacchi(sp, co) { return (sp ? sp.lista.length : 0) + (co && co.pacchi ? co.pacchi.n : 0); }
 function prima(a, b) { return (a.entro ? new Date(a.entro).getTime() : 9e15) < (b.entro ? new Date(b.entro).getTime() : 9e15); }
 /** scadenza di un pacco non eBay con le stesse parole di quelli eBay */
@@ -459,8 +461,9 @@ function pacchettoTempi(p) {
 function vSpedire() {
   var sp = dato('daSpedire', function () { return api('daSpedire'); });
   var pk = CFG.conta ? dato('pacchi', function () { return conta('pacchi'); }) : null;
-  if (!sp && !(pk && pk.lista.length)) return erroreBox('daSpedire', 'Chiedo gli ordini a eBay…');
-  var h = (sp ? vecchio('daSpedire') : erroreBox('daSpedire', 'Chiedo gli ordini a eBay…')) + (pk ? vecchio('pacchi') : CFG.conta ? erroreBox('pacchi', 'Leggo i pacchi delle altre piattaforme…') : '') +
+  var ann = pk && pk.annullati || [];
+  if (!sp && !(pk && (pk.lista.length || ann.length))) return erroreBox('daSpedire', 'Chiedo gli ordini a eBay…');
+  var h = ann.map(cartaAnnullata).join('') + (sp ? vecchio('daSpedire') : erroreBox('daSpedire', 'Chiedo gli ordini a eBay…')) + (pk ? vecchio('pacchi') : CFG.conta ? erroreBox('pacchi', 'Leggo i pacchi delle altre piattaforme…') : '') +
     '<div class="nota">Pacchi da spedire, il più urgente in cima. ' + '<button class="btn-testo" style="padding:0" onclick="aggiornaPacchi()">Aggiorna da eBay</button></div>';
   if (pk && pk.errore) h += '<div class="errore-box">La lettura delle email si è fermata: ' + esc(pk.errore) + '</div>';
   var ebay = sp ? cartePacchiEbay(sp) : [], altri = (pk ? pk.lista : []).map(function (p) { return { entro: p.entro, html: cartaPacco(p) }; });
@@ -472,6 +475,23 @@ function vSpedire() {
   }).join('');
   return h;
 }
+/** vendita annullata quando il pacco era da spedire: in cima, finché non si tocca «Visto» (dalla 2026-12-24.16) */
+function cartaAnnullata(p) {
+  return '<div class="card urgente annullata" data-annullata="' + esc(p.id) + '"><div class="quando rosso">' + (p.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire') + '</div>' +
+    '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
+    '<div class="det">' + esc(p.conto) + ', annullata ' + quandoGiorno(p.quando) + (p.codice ? '. Codice ' + esc(p.codice) : '') + '</div>' +
+    '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>' +
+    '<div class="azioni"><button class="btn2 pieno" onclick="annullataVista(\'' + esc(p.id) + '\',this)">Visto</button></div></div>';
+}
+function annullataVista(id, b) {
+  b.disabled = true;
+  contaScrivi('pacchiVisto', { id: id }).then(function () {
+    var a = S.dati.contaOggi && S.dati.contaOggi.pacchi && S.dati.contaOggi.pacchi.annullati, l = S.dati.pacchi;
+    if (a) a.n = Math.max(0, a.n - 1);
+    if (l && l.annullati) l.annullati = l.annullati.filter(function (p) { return p.id !== id; });
+    dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
+  }).catch(function (e) { b.disabled = false; errore(e); });
+}
 function cartaPacco(p) {
   var x = pacchettoTempi(p), cosa = p.reso ? 'Reso da spedire' : 'Da spedire', circa = p.stima ? 'circa ' : '';
   var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? cosa + ' entro ' + circa + x.entroTesto + (x.urgente || x.entroTesto === 'domani' ? ' alle ' + parti(new Date(p.entro)).ora : '') : cosa;
@@ -480,6 +500,7 @@ function cartaPacco(p) {
     '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
     '<div class="det">' + esc(p.conto) + (p.prezzo != null ? ', ' + euro(p.prezzo) : '') + (p.codice ? '. Codice ' + esc(p.codice) : p.conto === 'Wallapop' ? '. Le istruzioni per spedire sono nell\'app di Wallapop' : '. Etichetta non ancora arrivata') + '</div>' +
     (p.nota ? '<div class="det"><b>Attenzione:</b> ' + esc(p.nota) + '</div>' : '') +
+    (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '') +
     '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + esc(p.id) + '\',this)">Spedito</button>' +
     (p.mail ? '<a class="btn2" href="https://mail.google.com/mail/#all/' + encodeURIComponent(p.mail) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
 }
@@ -2496,9 +2517,9 @@ document.addEventListener('keydown', tastiera);
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
-var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], annullata: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
 // titolo come nella push (Push.gs, PUSH_CFG.TITOLI): nella lista sta sopra all'ora, al posto della fonte
-var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare',
+var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare', annullata: 'Vendita annullata',
   sera: 'Cervello', recap: 'Recap del lunedì', feedback: 'Feedback eBay', foto: 'Annunci' };
 function caricaNotifiche(forza) {
   var N = S.notif;
