@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.7';
+var VERSIONE_APP = '2026-12-24.12';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.3' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.12' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -305,7 +305,7 @@ document.addEventListener('click', function (ev) {
 
 function badge() {
   var o = S.dati.oggi, sp = S.dati.daSpedire, co = S.dati.contaOggi;
-  var n = (sp ? sp.lista.length : 0) + (o ? o.daConfermare : 0) + (co ? co.feedback : 0);
+  var n = (sp ? sp.lista.length : 0) + (o ? o.daConfermare : 0) + (co ? co.feedback + (co.posta || 0) : 0);
   var b = document.getElementById('bVendite'); b.textContent = n > 99 ? '99+' : n; b.className = 'badge' + (n ? ' su' : '');
   var f = o && o.fotoProvvisoria ? o.fotoProvvisoria : 0, ba = document.getElementById('bAnnunci');
   ba.textContent = f; ba.className = 'badge spia' + (f ? ' su' : '');
@@ -402,6 +402,7 @@ function vOggi() {
     righe += riga('#annunci', o.fotoProvvisoria, 'ambra', o.fotoProvvisoria === 1 ? 'Foto provvisoria da cambiare' : 'Foto provvisorie da cambiare',
       pp ? 'L\'annuncio ' + pp.titolo.split(' ').slice(0, 3).join(' ') + ' esce ' + quandoGiorno(pp.inizio) + ' alle ' + parti(new Date(pp.inizio)).ora : '');
   }
+  if (co && co.posta) righe += riga('#vendite/posta', co.posta, 'ambra', 'Proposte dalle email', 'Vendite e acquisti di Vinted da confermare o da guardare');
   if (co && co.feedback) righe += riga('#vendite/feedback', co.feedback, '', 'Feedback da ricambiare', 'Li lasci con un tocco ciascuno');
   if (o.erroreRegistro) righe += '<div class="errore-box">Registro: ' + esc(o.erroreRegistro) + '</div>';
   var nFare = (righe.match(/class="voce"/g) || []).length;
@@ -435,11 +436,11 @@ function riga(href, n, col, t1, t2, rosso) {
 function vVendite() {
   var sotto = S.sotto || 'spedire';
   var sp = S.dati.daSpedire, o = S.dati.oggi, co = S.dati.contaOggi;
-  var sc = [['spedire', 'Da spedire', sp ? sp.lista.length : ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
+  var sc = [['spedire', 'Da spedire', sp ? sp.lista.length : ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['posta', 'Dalle email', co ? co.posta : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
   var h = testa('Vendite', '<div class="schede">' + sc.map(function (s) {
     return '<button class="' + (s[0] === sotto ? 'on' : '') + '" onclick="vai(\'vendite\',\'' + s[0] + '\')">' + s[1] + (s[2] ? '<b>' + s[2] + '</b>' : '') + '</button>';
   }).join('') + '</div>');
-  return h + ({ spedire: vSpedire, conferma: vConferma, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)();
+  return h + ({ spedire: vSpedire, conferma: vConferma, posta: vPosta, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)();
 }
 
 // ---------- Da spedire ----------
@@ -502,6 +503,159 @@ function apriRegistro(i) {
   api('leggi', { tipo: o.tipo === 'arrivo' ? 'arrivo' : 'vendita', testo: o.descrizione, origine: o }).then(mostraProp).catch(function (e) { chiudiFoglio(); errore(e); });
 }
 
+// ---------- Dalle email (D1, dalla 2026-12-24.12) ----------
+/* Proposte preparate da glory-posta leggendo le email di Vinted (azione posta della Contabilità). Niente va nel Registro senza un tocco qui.
+ * Vendita: scrive la riga e poi apre la stessa conferma dei pezzi di "Da confermare". Acquisto: solo la riga (i pezzi si caricano con Arrivo). */
+function vPosta() {
+  if (!CFG.conta) return '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
+  var x = dato('posta', function () { return conta('posta'); });
+  if (!x) return erroreBox('posta', 'Leggo le proposte…');
+  var h = vecchio('posta');
+  if (x.errore) h += '<div class="errore-box">La lettura delle email si è fermata: ' + esc(x.errore) + '</div>';
+  if (!x.lista.length) return h + '<div class="vuoto"><b>Niente da decidere</b>' + (x.attiva ? 'Le vendite e gli acquisti di Vinted compaiono qui dalle email.' : 'La lettura delle email non è attiva.') + '</div>';
+  var parte = function (titolo, cose) {
+    var c = x.lista.map(function (p, i) { return cose.indexOf(p.cosa) >= 0 ? cartaPosta(p, i) : ''; }).join('');
+    return c ? '<h2 class="sez">' + titolo + '</h2>' + c : '';
+  };
+  return h + parte('Vendite', ['vendita', 'annullata', 'problema', 'accredito']) + parte('Acquisti', ['acquisto', 'rimborso']) + parte('Da guardare', ['guarda']);
+}
+function giornoPosta(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; }
+function cartaPosta(p, i) {
+  var bt = function (testo, js, cls) { return '<button class="btn2' + (cls ? ' ' + cls : '') + '" onclick="' + js + '">' + testo + '</button>'; };
+  var carta = function (su, colore, titolo, det, azioni) {
+    return '<div class="card posta" data-posta="' + esc(p.id) + '"><div class="quando ' + (colore || '') + '">' + esc(su) + '</div><div class="tit">' + esc(titolo) + '</div>' +
+      det.filter(Boolean).map(function (t) { return '<div class="det">' + t + '</div>'; }).join('') + '<div class="azioni">' + azioni.filter(Boolean).join('') + '</div></div>';
+  };
+  var testa = p.conto + ' · ' + giornoPosta(p.data), scarta = bt('Scarta', 'postaScarta(' + i + ',this)', 'pericolo');
+  if (p.cosa === 'guarda') {
+    var e = p.evs[p.evs.length - 1] || {}, soldi = e.rimborso || e.totale || e.prezzo;
+    return carta(testa, 'ambra', p.oggetto, [esc(p.motivo), soldi ? euro(soldi) + (e.trans ? ', transazione ' + esc(e.trans) : '') : ''],
+      p.cand.map(function (c, j) { return bt('È di: ' + esc(c.titolo) + ', ' + giornoPosta(c.data) + ', ' + euro(c.importo), 'postaOrdine(' + i + ',' + j + ')'); })
+        .concat([(e.tipo === 'ricevuta' || e.tipo === 'rimborso') && soldi ? bt('Scrivi la riga…', 'postaAMano(' + i + ')') : '', bt('Visto', 'postaSegna(' + i + ',\'visto\')', 'pieno')]));
+  }
+  if (p.cosa === 'problema') return carta(testa + ' · in sospeso', 'rosso', p.titolo, ['L\'acquirente ha aperto un problema. È già nel Registro (' + euro(p.importo) + '): per ora non cambia niente.'], [bt('Visto', 'postaSegna(' + i + ',\'problema\')', 'pieno')]);
+  if (p.cosa === 'accredito') return carta(testa, 'rosso', p.titolo, ['Accreditati ' + euro(p.accredito) + ' invece di ' + euro(p.importo) + '. Nel Registro c\'è ' + euro(p.importo) + ': se serve correggila in Conti.'], [bt('Visto', 'postaSegna(' + i + ',\'accredito\')', 'pieno')]);
+  if (p.cosa === 'annullata') {
+    if (p.passo === 'pezzi') return carta(testa + ' · annullata', 'rosso', p.registro.descrizione, ['Riga cancellata dal Registro. Se avevi scalato i pezzi, ora rimettili nel Listone.'],
+      [bt('Rimetti i pezzi', 'postaRimetti(' + i + ')', 'pieno'), bt('Niente da rimettere', 'postaSegna(' + i + ',\'pezzi\')')]);
+    return carta(testa + ' · annullata', 'rosso', p.titolo, [p.dove ? 'È nel Registro: "' + esc(p.dove.descrizione) + '", ' + euro(p.importo) + '.' : 'Non trovo più la riga "' + esc(p.registro.descrizione) + '" nel Registro.'],
+      p.dove ? [bt('Cancella la riga', 'postaTogli(' + i + ',this)', 'pericolo')] : [bt('L\'ho già tolta io', 'postaTogli(' + i + ',this,true)')]);
+  }
+  var righe = [], su = testa, col = '';
+  if (p.cosa === 'vendita') {
+    righe.push('Incasso ' + euro(p.importo));
+    if (p.accredito != null) righe.push('<b>Attenzione:</b> Vinted ha accreditato ' + euro(p.accredito));
+    if (p.sospesa) { su += ' · in sospeso'; col = 'rosso'; righe.push('L\'acquirente ha aperto un problema: aspetta che si chiuda.'); }
+  } else if (p.cosa === 'acquisto') {
+    righe.push('Costo ' + euro(p.importo) + ' + spese ' + euro(p.spese) + ' = ' + euro(p.totale) + ' · ' + (p.categoria ? esc(p.categoria) : 'categoria da scegliere'));
+    p.rimborsi.forEach(function (r) { righe.push('Rimborsati ' + euro(r.importo) + ' il ' + giornoPosta(r.data) + ': la riga del rimborso arriva dopo la conferma'); });
+  } else {
+    righe.push('Rimborso ricevuto di ' + euro(p.importo) + ' su ' + euro(p.totale));
+    if (p.secondo) righe.push('<b>Attenzione:</b> è il secondo rimborso di questo ordine, controlla che non sia lo stesso.');
+  }
+  if (p.nota) righe.push(esc(p.nota.charAt(0).toUpperCase() + p.nota.slice(1)));
+  var s = (p.simili || []);
+  if (s.length) return carta(su, 'ambra', p.descrizione, righe.concat(['<b>Nel Registro c\'è già una riga simile. È la stessa?</b>']),
+    s.map(function (r, j) { return bt('Sì: ' + esc(r.descrizione) + ', ' + giornoPosta(r.data) + ', ' + euro(r.importo), 'postaCollega(' + i + ',' + j + ')'); })
+      .concat([bt('No, è un\'altra', 'postaConferma(' + i + ',true)'), scarta]));
+  return carta(su, col, p.descrizione, righe, [bt(p.sospesa ? 'Registra lo stesso' : 'Conferma', 'postaConferma(' + i + ')', p.sospesa ? '' : 'pieno'), p.cosa === 'vendita' ? '' : bt('Modifica', 'apriPosta(' + i + ')'), scarta]);
+}
+/** dopo ogni scelta si rileggono le proposte; tra una e l'altra i bottoni non si toccano due volte */
+function postaManda(azione, d) {
+  if (S.postaInvio) return Promise.reject(new Error('Un momento, sto finendo la scelta di prima'));
+  S.postaInvio = true;
+  var fine = function () { S.postaInvio = false; };
+  return contaScrivi(azione, d).then(function (r) { fine(); dimentica('posta'); dimentica('contaOggi'); return r; }, function (e) { fine(); dimentica('posta'); throw e; });
+}
+function postaSegna(i, cosa, altro) {
+  var p = S.dati.posta.lista[i];
+  return postaManda('postaSegna', Object.assign({ id: p.id, cosa: cosa, rimborso: p.rimborso }, altro || {})).then(function () { disegna(); }).catch(errore);
+}
+function postaOrdine(i, j) {
+  var c = S.dati.posta.lista[i].cand[j];
+  postaSegna(i, 'ordine', { ordine: c.id }).then(function () { toast('Collegata: l\'ordine si aggiorna alla prossima lettura delle email, entro un\'ora'); });
+}
+function armaPosta(b, chiave, testo) {   // secondo tocco per le scelte che non si annullano
+  if (S.armato === chiave) { S.armato = null; return true; }
+  var prima = b.textContent, cls = b.className;
+  S.armato = chiave; b.className = 'btn2 armato'; b.textContent = testo;
+  setTimeout(function () { if (S.armato === chiave) { S.armato = null; b.className = cls; b.textContent = prima; } }, 4000);
+  return false;
+}
+function postaScarta(i, b) { if (armaPosta(b, 'scarta' + S.dati.posta.lista[i].id, 'Tocca di nuovo per scartare')) postaSegna(i, 'scarta'); }
+function postaCollega(i, j) {
+  var p = S.dati.posta.lista[i], r = p.simili[j];
+  postaManda('postaCollega', { id: p.id, rimborso: p.rimborso, scheda: r.scheda, riga: r.riga, descrizione: r.descrizione }).then(function () { disegna(); toast('Collegata alla riga che avevi già scritto'); }).catch(errore);
+}
+function postaConferma(i, nuova) {
+  var p = S.dati.posta.lista[i];
+  if (p.cosa === 'vendita' || !p.categoria) apriPosta(i, nuova); else postaInvia(p, { nuova: nuova });
+}
+function apriPosta(i, nuova) {
+  var p = S.dati.posta.lista[i];
+  S.postaMod = { p: p, nuova: !!nuova, descrizione: p.descrizione, categoria: p.categoria || '' };
+  disegnaPosta();
+}
+function disegnaPosta() {
+  var m = S.postaMod, p = m.p, ca = dato('categorie', function () { return conta('categorie'); });
+  var cats = (ca ? ca.categorie.map(function (x) { return x[0]; }) : ['Gormiti', 'Ben 10', 'Bakugan', 'Skylanders']).slice(0, 10); if (m.categoria && cats.indexOf(m.categoria) < 0) cats.push(m.categoria);
+  var h = '<label class="lab" for="poDesc">Descrizione</label><textarea class="campo" id="poDesc">' + esc(m.descrizione) + '</textarea>' +
+    '<label class="lab">Categoria</label><div class="chips">' + cats.map(function (c, j) { return '<button class="chip' + (c === m.categoria ? ' on' : '') + '" onclick="catPosta(this.textContent)">' + esc(c) + '</button>'; }).join('') + '</div>' +
+    '<p class="aiuto">' + esc(p.conto) + ', ' + giornoPosta(p.data) + '. ' + (p.cosa === 'acquisto' ? 'Costo ' + euro(p.importo) + ', spese ' + euro(p.spese) + '. I pezzi si caricano dopo, con Arrivo, quando il pacco c\'è.' :
+      p.cosa === 'rimborso' ? 'Rimborso di ' + euro(p.importo) + '.' : 'Incasso ' + euro(p.importo) + '. Se sono Gormiti scrivi i pezzi come fai di solito (es. gheos 1s, noctis carta): dopo controlli cosa si scala.') + '</p>' +
+    '<button class="btn largo" id="poSalva" style="margin-top:16px" onclick="salvaPosta()">Scrivi nel Registro</button>';
+  apriFoglio(h, { vendita: 'Vendita', acquisto: 'Acquisto', rimborso: 'Rimborso' }[p.cosa] + ' ' + esc(p.conto));
+}
+function catPosta(c) { S.postaMod.descrizione = document.getElementById('poDesc').value; S.postaMod.categoria = c; disegnaPosta(); }
+function salvaPosta() {
+  var m = S.postaMod, d = document.getElementById('poDesc').value.trim();
+  if (!d) { toast('Scrivi la descrizione', true); return; }
+  if (!m.categoria) { toast('Scegli la categoria', true); return; }
+  document.getElementById('poSalva').disabled = true;
+  postaInvia(m.p, { descrizione: d, categoria: m.categoria, nuova: m.nuova });
+}
+function postaInvia(p, d) {
+  postaManda('postaScrivi', { id: p.id, rimborso: p.rimborso, descrizione: d.descrizione || p.descrizione, categoria: d.categoria || p.categoria, nuova: !!d.nuova, forza: !!p.sospesa }).then(function (r) {
+    if (r.simili) { p.simili = r.simili; if (fogloAperto()) chiudiFoglio(); disegna(); toast('Nel Registro c\'è già una riga simile: dimmi se è la stessa', true); return; }
+    contiCambiati(); dimentica('stato');
+    var scritta = 'scritt' + (p.cosa === 'rimborso' ? 'o' : p.cosa === 'acquisto' ? 'o' : 'a') + ' nel Registro (' + r.scheda + ', riga ' + r.riga + ')';
+    if (p.cosa !== 'vendita' || !/gormit/i.test(r.categoria)) {
+      if (fogloAperto()) chiudiFoglio(); disegna();
+      toast({ vendita: 'Vendita ', acquisto: 'Acquisto ', rimborso: 'Rimborso ' }[p.cosa] + scritta); return;
+    }
+    // Gormiti: subito la conferma dei pezzi. Se si chiude senza confermare, la riga resta in Da confermare
+    S.registra = null; apriFoglio('<div class="caricamento">Leggo i pezzi…</div>');
+    return api('registroRiga', { scheda: r.scheda, riga: r.riga }).then(function (o) {
+      if (!o) { chiudiFoglio(); disegna(); toast('Vendita ' + scritta); return; }
+      return api('leggi', { tipo: 'vendita', testo: o.descrizione, origine: o }).then(mostraProp);
+    }).catch(function () { chiudiFoglio(); disegna(); toast('Vendita ' + scritta + ': i pezzi li confermi da Da confermare', true); });
+  }).catch(function (e) { var b = document.getElementById('poSalva'); if (b) b.disabled = false; disegna(); errore(e); });
+}
+/** vendita annullata già nel Registro: 1) cancella la riga, 2) rimette i pezzi. Se la riga era ancora in Da confermare i pezzi non erano stati scalati */
+function postaTogli(i, b, gia) {
+  var p = S.dati.posta.lista[i];
+  if (!gia && !armaPosta(b, 'togli' + p.id, 'Tocca di nuovo per cancellare')) return;
+  b.disabled = true;
+  var prima = p.dove && /gormit/i.test(p.registro.categoria) ? api('registroRiga', { scheda: p.dove.scheda, riga: p.dove.riga }) : Promise.resolve(null);
+  prima.then(function (o) {
+    var d = { id: p.id, giaTolta: !!gia }; if (o) d.pezzi = false;
+    return postaManda('postaTogli', d);
+  }).then(function (r) {
+    contiCambiati(); dimentica('stato'); disegna();
+    toast((gia ? 'Segnata.' : 'Riga cancellata.') + (r.pezzi ? ' Ora i pezzi: rimettili nel Listone' : ''));
+  }).catch(function (e) { b.disabled = false; errore(e); });
+}
+function postaRimetti(i) {
+  var p = S.dati.posta.lista[i];
+  S.registra = null; apriFoglio('<div class="caricamento">Leggo i pezzi…</div>');
+  api('leggi', { tipo: 'arrivo', testo: p.registro.descrizione }).then(function (x) { S.postaPezzi = p.id; mostraProp(x); }).catch(function (e) { chiudiFoglio(); errore(e); });
+}
+function postaAMano(i) {
+  var p = S.dati.posta.lista[i], e = p.evs[p.evs.length - 1], it = function (n) { return n ? String(Math.round(n * 100) / 100).replace('.', ',') : ''; };
+  apriNuovaRiga(e.tipo === 'rimborso' ? { tipo: 'Rimborso', marketplace: p.conto, importo: it(e.rimborso), descrizione: 'Rimborso: ' + e.titoli.join(', '), data: p.data }
+    : { tipo: 'Acquisto', marketplace: p.conto, importo: it(e.prezzo), spese: it(e.totale - e.prezzo), descrizione: e.titoli.join(', '), data: p.data });
+}
+
 // ---------- foglio dal basso ----------
 function fogloAperto() { return document.getElementById('foglio').className.indexOf('aperto') >= 0; }
 function apriFoglio(html, titolo) {
@@ -515,7 +669,7 @@ function apriFoglio(html, titolo) {
 function indietro() { if (fogloAperto()) history.back(); }
 function chiudiFoglio(daIndietro) {
   if (!daIndietro && fogloAperto() && history.state && history.state.foglio) { history.back(); return; }
-  S.prop = null;
+  S.prop = null; S.postaPezzi = null;
   document.getElementById('velo').className = 'velo'; document.getElementById('foglio').className = 'foglio'; document.body.style.overflow = '';
 }
 
@@ -615,6 +769,7 @@ function applica() {
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
     dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
+    if (S.postaPezzi) postaManda('postaSegna', { id: S.postaPezzi, cosa: 'pezzi' }).then(disegna).catch(function () { toast('Pezzi rimessi. Nella proposta tocca «Niente da rimettere», non rimetterli di nuovo', true); });   // vendita annullata: finita
     chiudiFoglio(); disegna();
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
   }).catch(function (e) {

@@ -488,3 +488,6 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 /* D2 (dalla 2026-12-24.5): testo condiviso */
 .azioni.cond { display: flex; gap: 8px; margin-top: 10px; }
 .azioni.cond .btn2 { flex: 1; min-height: 48px; }
+/* Dalle email (dalla 2026-12-24.12): bottoni con dentro il titolo di una riga */
+.card.posta .btn2 { padding: 8px 14px; text-align: left; }
+.card.posta .tit { overflow-wrap: anywhere; }
