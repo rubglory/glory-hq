@@ -484,3 +484,7 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .card.coda { border-left: 4px solid var(--spia); }
 .reg-tab.fissa tbody tr { cursor: default; }
 .reg-tab tr.tot td { font-weight: 700; border-top: 2px solid var(--riga); }
+
+/* D2 (dalla 2026-12-24.5): testo condiviso */
+.azioni.cond { display: flex; gap: 8px; margin-top: 10px; }
+.azioni.cond .btn2 { flex: 1; min-height: 48px; }

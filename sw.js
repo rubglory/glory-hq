@@ -1,12 +1,20 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-24.3';
+var CACHE = 'glory-2026-12-24.5';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
-  e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
+  e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE && x !== 'condiviso'; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
+  // Condividi → Glory HQ (D2, dalla 2026-12-24.5): il testo resta sul telefono (cache "condiviso"), non va mai in rete. Lo legge e lo toglie app.js
+  if (e.request.method === 'POST' && u.origin === location.origin && /\/condividi$/.test(u.pathname)) {
+    e.respondWith(e.request.formData().then(function (f) {
+      var d = {}; ['titolo', 'testo', 'link'].forEach(function (k) { d[k] = String(f.get(k) || '').slice(0, 5000); });
+      return caches.open('condiviso').then(function (c) { return c.put('condiviso.json', new Response(JSON.stringify(d))); });
+    }).catch(function () {}).then(function () { return Response.redirect(new URL('./#oggi/condiviso', self.registration.scope).href, 303); }));
+    return;
+  }
   if (e.request.method !== 'GET') return;
   if (u.origin === location.origin) {
     // file dell'app: prima la rete (così un aggiornamento arriva subito), la cache se sei offline

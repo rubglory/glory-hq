@@ -15,6 +15,12 @@
     { "src": "icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icona-maschera-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
+  "share_target": {
+    "action": "./condividi",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "title": "titolo", "text": "testo", "url": "link" }
+  },
   "shortcuts": [
     { "name": "Registra", "url": "./#oggi/registra", "icons": [{ "src": "icona-192.png", "sizes": "192x192" }] },
     { "name": "Da spedire", "url": "./#vendite/spedire", "icons": [{ "src": "icona-192.png", "sizes": "192x192" }] },

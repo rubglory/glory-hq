@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.3';
+var VERSIONE_APP = '2026-12-24.5';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.3' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -257,6 +257,10 @@ function instrada() {
   if (h.vista === 'oggi' && h.sotto === 'registra') {   // scorciatoia "Registra" dell'icona
     history.replaceState(history.state, '', '#oggi'); h.sotto = '';
     setTimeout(function () { if (CFG.base) apriRegistra(); }, 0);
+  }
+  if (h.vista === 'oggi' && h.sotto === 'condiviso') {   // D2: aperta da Condividi di un'altra app
+    history.replaceState(history.state, '', '#oggi'); h.sotto = '';
+    setTimeout(leggiCondiviso, 0);
   }
   if (S.vista !== h.vista) { S.armato = null; window.scrollTo(0, 0); }
   S.vista = h.vista; S.sotto = h.sotto;
@@ -2169,6 +2173,41 @@ function leggiRegistra() {
   } else S.registra = null;
   var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>';
   api('leggi', { tipo: r.tipo, testo: testo }).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
+}
+
+// ======================= D2 (dalla 2026-12-24.5): CONDIVIDI VERSO GLORY HQ =======================
+/* Da WhatsApp, Vinted, Subito… → Condividi → Glory HQ. sw.js mette il testo nella cache "condiviso"; qui si legge una volta sola e si sceglie
+ * cosa farne. Non si registra niente da solo. */
+function leggiCondiviso() {
+  if (!('caches' in window)) return;
+  caches.open('condiviso').then(function (c) {
+    return c.match('condiviso.json').then(function (r) { return r ? r.json().then(function (d) { return c.delete('condiviso.json').then(function () { return d; }); }) : null; });
+  }).then(function (d) {
+    if (!d) return;
+    if (!CFG.base) { toast('Prima collega l\'app, poi condividi di nuovo', true); return; }
+    apriCondiviso(d);
+  }).catch(function () { toast('Non riesco a leggere il testo condiviso', true); });
+}
+/** testo senza link e senza «[24/12/26, 10:15] Nome:» di WhatsApp; mk solo se il sito lo dice (Vinted no: gli account sono due) */
+function pulisciCondiviso(d) {
+  var tutto = [d.titolo, d.testo, d.link].filter(String).join('\n'), testo = String(d.testo || '').trim() || String(d.titolo || '');
+  testo = testo.split('\n').map(function (l) {
+    return l.replace(/https?:\/\/\S+/gi, '').replace(/^\s*\[\d{1,2}[\/.]\d{1,2}([\/.]\d{2,4})?,? \d{1,2}[:.]\d{2}([:.]\d{2})?\] [^:]{1,40}: /, '').replace(/[ \t]+/g, ' ').trim();
+  }).filter(String).join('\n');
+  return { testo: testo, mk: /https?:\/\/([\w-]+\.)*subito\.it\b/i.test(tutto) ? 'Subito' : /https?:\/\/([\w-]+\.)*wallapop\.com\b/i.test(tutto) ? 'Wallapop' : '' };
+}
+function apriCondiviso(d) {
+  var x = pulisciCondiviso(d); S.cond = x;
+  apriFoglio((x.testo ? '' : '<p class="nota">In quello che hai condiviso non c\'è testo, solo un link. Scrivi tu i pezzi.</p>') +
+    '<label class="lab" for="condTesto">Lascia solo i pezzi, poi scegli cosa farne</label><textarea class="campo" id="condTesto" rows="5">' + esc(x.testo) + '</textarea>' +
+    '<button class="btn largo" style="margin-top:14px" onclick="usaCondiviso(\'preventivo\')">Fai un preventivo</button>' +
+    '<div class="azioni cond"><button class="btn2" onclick="usaCondiviso(\'vendita\')">Registra una vendita</button><button class="btn2" onclick="usaCondiviso(\'arrivo\')">Registra un arrivo</button></div>', 'Testo condiviso');
+}
+function usaCondiviso(cosa) {
+  var t = document.getElementById('condTesto').value.trim();
+  if (cosa === 'preventivo') { S.prevTesto = t; chiudiFoglio(); setTimeout(function () { vai('vendite', 'preventivi'); }, 50); return; }
+  apriRegistra(cosa, t);
+  if (cosa === 'vendita' && S.cond.mk) { S.reg.mk = S.cond.mk; disegnaRegistra(); }
 }
 
 // ======================= TASTIERA (PC, dalla 2026-12-23.1) =======================
