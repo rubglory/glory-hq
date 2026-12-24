@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.22';
+var VERSIONE_APP = '2026-12-24.23';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -2664,9 +2664,9 @@ document.addEventListener('keydown', tastiera);
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
-var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], annullata: ['vendite', 'spedire'], pacco: ['vendite', 'pacchi'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], annullata: ['vendite', 'spedire'], pacco: ['vendite', 'pacchi'], venduto: ['vendite', 'spedire'], scadenza: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
 // titolo come nella push (Push.gs, PUSH_CFG.TITOLI): nella lista sta sopra all'ora, al posto della fonte
-var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare', annullata: 'Vendita annullata', pacco: 'Pacco',
+var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare', annullata: 'Vendita annullata', pacco: 'Pacco', venduto: 'Dalle email', scadenza: 'Da spedire',
   sera: 'Cervello', recap: 'Recap del lunedì', feedback: 'Feedback eBay', foto: 'Annunci' };
 function caricaNotifiche(forza) {
   var N = S.notif;
@@ -2685,10 +2685,16 @@ function caricaNotifiche(forza) {
     badge(); if (fogloAperto() && document.getElementById('listaNotifiche')) apriNotifiche(); else if (!fogloAperto()) disegna();
   });
 }
+/** venduto e scadenza: prima riga in evidenza, l'ultima può essere la foto (come push_pezzi_ di Push.gs) */
+function corpoNotifica(x) {
+  if (!/^(venduto|scadenza)$/.test(x.tipo)) return '<span class="corpo"><span class="t1">' + esc(x.testo) + '</span>';
+  var r = x.testo.split('\n'), f = /^https:\/\/\S+$/.test(r[r.length - 1]) ? r.pop() : '';
+  return (f ? miniPezzo('', r[1] || r[0], { foto: f }) : '') + '<span class="corpo"><span class="t1"><b>' + esc(r[0]) + '</b></span>' + r.slice(1).map(function (t) { return '<span class="t1">' + esc(t) + '</span>'; }).join('');
+}
 function apriNotifiche() {
   var l = S.notif.lista;
   apriFoglio('<div id="listaNotifiche">' + (l.length ? l.map(function (x, i) {
-    return '<button class="voce notifica" type="button" onclick="leggiNotifica(' + i + ')"><span class="corpo"><span class="t1">' + esc(x.testo) + '</span>' +
+    return '<button class="voce notifica" type="button" onclick="leggiNotifica(' + i + ')">' + corpoNotifica(x) +
       '<span class="t2">' + esc(NOTIF_TITOLI[x.tipo] || x.fonte) + ' · ' + quandoGiorno(x.ts) + ' alle ' + parti(new Date(x.ts)).ora + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
   }).join('') + '<button class="btn2 largo-n" type="button" style="margin-top:14px" onclick="leggiTutte()">Segna tutte come lette</button>'
     : '<div class="vuoto"><b>Nessuna notifica</b>Qui arrivano vendite eBay, recap, pacchi da fare, feedback e foto provvisorie.</div>') + '</div>', 'Notifiche');

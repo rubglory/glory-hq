@@ -1,5 +1,5 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-24.22';
+var CACHE = 'glory-2026-12-24.23';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
@@ -37,6 +37,8 @@ self.addEventListener('push', function (e) {
   try { j = e.data ? e.data.json() : {}; } catch (x) { j = { data: { testo: e.data ? e.data.text() : '' } }; }
   var d = j.data || {}, n = j.notification || {};
   var titolo = d.titolo || n.title || 'Glory HQ', opz = { body: d.testo || n.body || '', icon: 'icona-192.png', data: { dove: d.dove || '#oggi' } };
+  if (/^https:\/\//.test(d.foto || '')) opz.icon = d.foto;   // foto dell'annuncio venduto (dalla 2026-12-24.23)
+  opz.badge = 'icona-192.png';
   if (d.tag) { opz.tag = d.tag; opz.renotify = true; }
   e.waitUntil(Promise.all([
     self.registration.showNotification(titolo, opz),
