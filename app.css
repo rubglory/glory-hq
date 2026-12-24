@@ -413,6 +413,17 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 /* ---------- Foto dei pezzi (dalla 2026-12-23.8): miniature in tabelle e liste, bollo "C" per la carta ---------- */
 .mini.pic { width: 30px; height: 30px; border-radius: 7px; font-size: 14px; }
 .con-carta { position: relative; display: inline-flex; flex: none; }
+.bollo-tipo { position: absolute; left: -4px; top: -5px; padding: 1px 4px; border-radius: 6px; background: #1c1917; color: #fff; font: 700 9px/1.3 Lexend, sans-serif; white-space: nowrap; }
+.con-carta .mini.arch { background: #e7e5e4; }
+.carte-pz { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; padding: 14px 0 2px; }
+.carta-gira { position: relative; padding: 0; border: 0; background: none; perspective: 900px; cursor: pointer; }
+.carta-gira:disabled { cursor: default; opacity: 1; }
+.carta-gira > span { display: block; position: relative; width: 220px; height: 220px; transform-style: preserve-3d; transition: transform .45s; }
+.carta-gira.girata > span { transform: rotateY(180deg); }
+.carta-gira img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; backface-visibility: hidden; filter: drop-shadow(0 3px 8px rgba(0,0,0,.35)); }
+.carta-gira .dietro { transform: rotateY(180deg); }
+.carta-gira .bollo-tipo { left: 50%; top: auto; bottom: -6px; transform: translateX(-50%); font-size: 11px; padding: 2px 8px; }
+@media (prefers-reduced-motion: reduce) { .carta-gira > span { transition: none; } }
 .mini-pila .con-carta + .mini, .mini-pila .mini + .con-carta, .mini-pila .con-carta + .con-carta { margin-left: -14px; }
 .mini-pila .con-carta .mini { border: 2px solid var(--pannello); }
 .bollo-carta { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: #7c3aed; color: #fff;

@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.24';
+var VERSIONE_APP = '2026-12-24.25';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -230,6 +230,13 @@ function fotoTrova(I, scheda, nome, sez) {
   for (var i = 0; i < p.length; i++) for (var j = Math.min(p.length, i + 6); j > i; j--) { var x = p.slice(i, j).join(''); if (x.length >= 4 && Object.prototype.hasOwnProperty.call(nomi, x)) { trovati.push(x); i = j - 1; break; } }
   return trovati.length && una(trovati) ? una(nomi[trovati[0]]) : '';
 }
+/** carta del pezzo (fronte), dalla 2026-12-24.25: serve la scheda. bw = errore di stampa in bianco e nero (se non c'è la foto, niente: mai quella a colori) */
+function fotoCarta(I, scheda, nome, sez, bw) {
+  if (!I || !I.c || !scheda) return '';
+  return fotoTrova({ f: I.c, o: {}, s: {} }, scheda, nome + (bw ? ' bw' : ''), sez);
+}
+/** «Black & White», «B/W», «errore di stampa»: la carta Mimeticus I serie stampata male, che nel Listone non ha una riga sua */
+function fotoBw(s) { return /black\s*(&|and|e)\s*white|\bb\s*\/\s*w\b|errore di stampa/i.test(String(s || '')); }
 var fotoViste = {}, FOTO_HO = {}, FOTO_ORE = 12;   // FOTO_HO: impronte già sul dispositivo
 /** all'avvio: prima le foto già sul dispositivo, poi (al massimo ogni 12 ore) chiede l'elenco e scarica solo i pacchetti che mancano, in sottofondo */
 function fotoPrepara(forza) {
@@ -240,7 +247,7 @@ function fotoPrepara(forza) {
     return leggi().then(function () { return c.match('foto/indice.json'); }).then(function (r) { return r ? r.json() : null; }).then(function (I) {
       if (I) { window.FOTO_INDICE = I; disegna(); }
       try { nota = JSON.parse(localStorage.getItem('gloryFoto') || 'null'); } catch (e) {}
-      if (!forza && nota && nota.ok && Date.now() - nota.t < FOTO_ORE * 3600e3) return;
+      if (!forza && nota && nota.ok && nota.v === VERSIONE_APP && Date.now() - nota.t < FOTO_ORE * 3600e3) return;
       return api('fotoIndice').then(function (N) {
         var ids = Object.keys(N.p || {}); if (!ids.length || !ancora()) return;
         var servono = {}; ids.forEach(function (i) { N.p[i].forEach(function (h) { servono[h] = 1; }); });
@@ -254,16 +261,16 @@ function fotoPrepara(forza) {
           });
         }, c.put('foto/indice.json', new Response(JSON.stringify(N), { headers: { 'Content-Type': 'application/json' } })));
         return giro.then(function () { return Promise.all(Object.keys(FOTO_HO).filter(function (h) { return !servono[h]; }).map(function (h) { return c.delete('foto/' + h + '.webp'); })); })
-          .then(leggi).then(function () { if (!ancora()) return; window.FOTO_INDICE = N; localStorage.setItem('gloryFoto', JSON.stringify({ t: Date.now(), ok: 1 })); disegna(); });
+          .then(leggi).then(function () { if (!ancora()) return; window.FOTO_INDICE = N; localStorage.setItem('gloryFoto', JSON.stringify({ t: Date.now(), ok: 1, v: VERSIONE_APP })); disegna(); });
       });
     });
   }).catch(function () {}).then(function () { S.fotoGiro = false; if (!ancora()) return CFG.base ? null : caches.delete('foto'); });   // senza foto l'app va avanti con le iniziali
 }
-/** miniatura dell'archivio ('' per le carte, che non hanno ancora foto). Senza scheda il nome è un titolo: solo se il pezzo è certo */
-function fotoArchivio(scheda, nome, carta, sez) {
-  if (carta || !nome || !window.FOTO_INDICE) return '';
-  var k = scheda + '|' + (sez || '') + '|' + nome, h = fotoViste[k];
-  if (h === undefined) h = fotoViste[k] = fotoTrova(window.FOTO_INDICE, scheda || '', nome, sez || '');
+/** miniatura dell'archivio (carta: fronte della carta, bw = errore di stampa). Senza scheda il nome è un titolo: solo se il pezzo è certo */
+function fotoArchivio(scheda, nome, carta, sez, bw) {
+  if (!nome || !window.FOTO_INDICE) return '';
+  var k = (carta ? bw ? 'bw|' : 'c|' : '') + scheda + '|' + (sez || '') + '|' + nome, h = fotoViste[k];
+  if (h === undefined) h = fotoViste[k] = carta ? fotoCarta(window.FOTO_INDICE, scheda || '', nome, sez || '', bw) : fotoTrova(window.FOTO_INDICE, scheda || '', nome, sez || '');
   return h && FOTO_HO[h] ? 'foto/' + h + '.webp' : '';
 }
 /** miniatura per le righe delle tabelle: solo se la foto c'è (niente iniziale) */
@@ -289,9 +296,29 @@ function pezzoListone(scheda, nome) {
 /** miniatura di un pezzo: foto di eBay o dell'email (o.foto), altrimenti quella dell'archivio (scheda + nome, o il titolo o.titolo), altrimenti il riquadro col colore del popolo e l'iniziale */
 function miniPezzo(scheda, nome, o) {
   o = o || {};
-  var p = pezzoListone(scheda, nome), arch = fotoArchivio(scheda, nome, o.carta, o.popolo) || (o.titolo ? fotoArchivio('', o.titolo, o.carta) : '');
+  var p = pezzoListone(scheda, nome), arch = fotoArchivio(scheda, nome, o.carta, o.popolo, o.bw) || (o.titolo ? fotoArchivio('', o.titolo, o.carta) : '');
   var h = mini(nome, o.foto || arch, o.popolo || (p && p.popolo) || '', o.cls, arch);
-  return o.carta ? '<span class="con-carta">' + h + '<i class="bollo-carta" title="Carta">C</i></span>' : h;
+  return o.carta ? '<span class="con-carta">' + h + '<i class="bollo-carta" title="Carta">C</i>' + (o.bw ? '<i class="bollo-tipo">B/W</i>' : /metallic/i.test(nome) ? '<i class="bollo-tipo">*metal</i>' : '') + '</span>' : h;
+}
+/** carta del pezzo nella scheda: fronte, e retro toccandola (r: quello della carta, se no quello della serie). Magazine: due nomi doppi, conta l'ordine */
+function cartaPezzo(p) {
+  var R = (window.FOTO_INDICE || {}).r || {}, S1 = R[p.scheda] || {}, n = fotoChiave(p.nome), sz = fotoChiave(p.popolo) + '|' + n;
+  var una = function (f, et) {
+    var d = S1[sz] || S1[n] || S1['*'], b = d && FOTO_HO[d] ? 'foto/' + d + '.webp' : '';
+    return '<button type="button" class="carta-gira"' + (b ? ' onclick="this.classList.toggle(\'girata\')" aria-label="Gira la carta"' : ' disabled') + '><span><img src="' + f + '" alt="Carta di ' + esc(p.nome) + '">' + (b ? '<img class="dietro" src="' + b + '" alt="Retro">' : '') + '</span>' + (et ? '<i class="bollo-tipo">' + et + '</i>' : '') + '</button>';
+  };
+  var f = fotoArchivio(p.scheda, p.nome, true, p.popolo) || (p.occ ? fotoArchivio(p.scheda, p.nome + ' n' + p.occ, true, p.popolo) : ''), w = fotoArchivio(p.scheda, p.nome, true, p.popolo, true);
+  if (!f && !w) return '';
+  return '<div class="carte-pz">' + (f ? una(f, /metallic/i.test(p.nome) ? '*metal' : '') : '') + (w ? una(w, 'B/W, errore di stampa') : '') + '</div>';
+}
+/** riga di un preventivo: personaggio, carta o tutti e due. Il nome è come lo scrive Preventivi.gs: «Noctis (carta) ×2» */
+function miniPreventivo(r) {
+  var carta = /\(carta\b/i.test(r.nome), tutti = /\(carta \+ personaggio\)/i.test(r.nome), n = norm(r.nome.replace(/\s*\((carta|carta \+ personaggio|b\/w, errore di stampa|errore di stampa)\)|\s*×\s*\d+\s*$/gi, ''));
+  var L = listoneLocale(), l = L ? L.pezzi.filter(function (p) { return p.serie === r.serie && norm(p.nome) === n; }) : [], p = l.length === 1 ? l[0] : null;
+  var pers = function () { return p ? miniPezzo(p.scheda, p.nome, { popolo: p.popolo }) : miniPezzo('', r.nome, { titolo: 'gormiti ' + r.nome + ' ' + r.serie }); };
+  if (!carta) return pers();
+  var c = p && fotoArchivio(p.scheda, p.nome, true, p.popolo, fotoBw(r.nome)) ? miniPezzo(p.scheda, p.nome, { popolo: p.popolo, carta: true, bw: fotoBw(r.nome) }) : '<span class="mini" style="font-size:10px;background:#44403c">CARTA</span>';
+  return tutti && p ? '<span class="mini-pila">' + pers() + c + '</span>' : c;
 }
 /** foto eBay delle righe d'ordine (Vendite eBay, Da spedire): ricordate sul dispositivo, chieste alla porta 20 per volta e in sottofondo */
 var FOTO_EBAY = null;
@@ -608,7 +635,7 @@ function cartePacchiEbay(sp) {
     var cls = x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '';
     var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? 'Da spedire entro ' + x.entroTesto : 'Da spedire';
     var art = x.articoli, titolo = art.length === 1 ? art[0].titolo : plur(art.length, 'articolo', 'articoli');
-    var pila = '<span class="mini-pila">' + art.slice(0, 3).map(function (a) { return miniPezzo(a.scheda, a.riga || a.variante || a.titolo, { foto: fotoEbay(a.linea), carta: a.tipo === 'carta' }); }).join('') + '</span>';
+    var pila = '<span class="mini-pila">' + art.slice(0, 3).map(function (a) { return miniPezzo(a.scheda, a.riga || a.variante || a.titolo, { foto: fotoEbay(a.linea), carta: a.tipo === 'carta', bw: a.tipo === 'carta' && fotoBw(a.variante) }); }).join('') + '</span>';
     var dett = esc(x.acquirente) + (x.paeseNome ? ' da ' + esc(x.paeseNome) : '') + (x.servizio ? ', ' + esc(x.servizio) : '') + '. Pagato ' + euro(x.pagato);
     var righeArt = art.map(function (a) {
       var fatto = a.casa || S.spediti[a.linea];
@@ -974,7 +1001,7 @@ function pezzo(x, i, arr) {
   } else if (x.stato === 'errore') {
     h += '<div class="nome">' + esc(x.scritto) + '</div>';
   } else {
-    h += '<div class="pz-testa">' + miniPezzo(x.scheda || x.sh || '', x.nome, { carta: !pers, cls: 'pic' }) + '<div class="nome">' + esc(x.nome) + (x.signore && pers ? ' <span class="signore">Signore</span>' : '') + '</div></div>' +
+    h += '<div class="pz-testa">' + miniPezzo(x.scheda || x.sh || '', x.nome, { carta: !pers, cls: 'pic', bw: !pers && fotoBw(x.scritto) }) + '<div class="nome">' + esc(x.nome) + (!pers && fotoBw(x.scritto) ? ' <span class="eb">B/W, errore di stampa</span>' : '') + (x.signore && pers ? ' <span class="signore">Signore</span>' : '') + '</div></div>' +
       '<div class="serie">' + esc(x.serie) + ', ' + (pers ? 'personaggio' : 'solo la carta') + (x.rotto ? ', rotto' : x.sigillato ? ', sigillato' : '') + '</div>' +
       (x.scritto && norm(x.scritto) !== norm(x.nome) ? '<div class="scritto">hai scritto "' + esc(x.scritto) + '"</div>' : '');
   }
@@ -1073,8 +1100,7 @@ function vPreventivo() {
   var h = testa('Preventivo', '<div class="sotto">' + esc(p.testo) + '</div>', true);
   h += '<div class="prev-testa"><span>Il cliente vede nome, serie e prezzo</span><span>Copie tue</span></div>';
   h += p.righe.map(function (r) {
-    var carta = /carta/i.test(r.nome);
-    return '<div class="prev-riga">' + (carta ? '<span class="mini" style="font-size:10px;background:#44403c">CARTA</span>' : miniPezzo('', r.nome, { titolo: 'gormiti ' + r.nome + ' ' + r.serie })) +
+    return '<div class="prev-riga">' + miniPreventivo(r) +
       '<span class="c"><b>' + esc(r.nome) + '</b><span>' + esc(r.serie) + '</span>' + (r.livello !== 'ok' && r.disp ? '<span class="disp ' + r.livello + '">' + esc(r.disp) + '</span>' : '') + '</span>' +
       '<span class="euro">' + (r.prezzo == null ? 'senza prezzo' : euro(r.prezzo)) + '</span>' +
       '<span class="copie ' + (r.livello === 'rosso' ? 'rosso' : r.livello === 'ambra' ? 'ambra' : '') + '">' + esc(copieDi(r.disp)) + '</span></div>';
@@ -1228,8 +1254,10 @@ var FILTRI_MAG = [['tutti', 'Tutti'], ['disp', 'Disponibili'], ['roma', 'Roma so
 function preparaListone(v) {
   var c = {}; v.colonne.forEach(function (n, i) { c[n] = i; });
   var stop = {}; (v.stop || []).forEach(function (w) { stop[w] = 1; });
+  var volte = {};
   return { quando: v.quando, stop: stop, serie: v.serie || [], pezzi: v.righe.map(function (r) {
-    return { scheda: r[c.scheda], row: r[c.row], nome: r[c.nome], serie: r[c.serie], popolo: r[c.popolo], signore: !!r[c.signore],
+    var vk = r[c.scheda] + '|' + r[c.popolo] + '|' + r[c.nome]; volte[vk] = (volte[vk] || 0) + 1;
+    return { occ: volte[vk], scheda: r[c.scheda], row: r[c.row], nome: r[c.nome], serie: r[c.serie], popolo: r[c.popolo], signore: !!r[c.signore],
       tot: r[c.tot], roma: r[c.roma], prato: r[c.prato], carta: r[c.carta], note: r[c.note] || '',
       prezzo: { pers: r[c.prezzoPers], carta: r[c.prezzoCarta] }, vendibili: { pers: r[c.vendPers], carta: r[c.vendCarta] },
       soglia: { pers: r[c.sogliaPers] || '', carta: r[c.sogliaCarta] || '' }, ebay: { pers: r[c.ebayPers], carta: r[c.ebayCarta], annunci: r[c.annunci] || 0 },
@@ -1247,7 +1275,7 @@ function listoneLocale(forza) {
       S.listone = preparaListone(v); S.listone.t = Date.now(); S.listoneErr = null;
       try { localStorage.setItem('gd:listone', JSON.stringify({ v: v, t: S.listone.t })); } catch (e) {}
     }, function (e) { S.listoneErr = { e: e, t: Date.now() }; })
-      .then(function () { S.listoneCarica = null; if (S.vista === 'magazzino' && !fogloAperto()) disegna(); });
+      .then(function () { S.listoneCarica = null; if (/^(magazzino|preventivo)$/.test(S.vista) && !fogloAperto()) disegna(); });
   }
   return S.listone;
 }
@@ -1342,7 +1370,7 @@ function schedaPezzo(p) {
     '<div class="det">' + esc(p.serie) + (p.popolo ? ', ' + esc(p.popolo) : '') + '</div>' + (p.signore ? '<span class="signore">Signore</span>' : '') +
     (p.note ? '<div class="det" style="color:var(--medio)">Nota: ' + esc(p.note) + '</div>' : '') + '</div></div>' +
     '<div class="stat"><div><div class="n">' + n(p.tot) + '</div><div class="l">TOT</div></div><div><div class="n">' + n(p.roma) + '</div><div class="l">Roma</div></div>' +
-    '<div><div class="n">' + n(p.prato) + '</div><div class="l">Prato</div></div><div><div class="n">' + n(p.carta) + '</div><div class="l">Carte</div></div></div>';
+    '<div><div class="n">' + n(p.prato) + '</div><div class="l">Prato</div></div><div><div class="n">' + n(p.carta) + '</div><div class="l">Carte</div></div></div>' + cartaPezzo(p);
   var t = [];
   if (p.vendibili.pers != null) t.push(p.ebay.pers ? 'Su eBay il personaggio è in vendita, ' + plur(p.ebay.pers, 'copia', 'copie') + '.' :
     'Su eBay il personaggio non è in vendita' + (p.soglia.pers ? ': ' + p.soglia.pers : '') + '.');
@@ -1909,9 +1937,9 @@ function vVenditeEbay() {
   h += '<p class="nota conta-mag">' + plur(x.totale, 'vendita', 'vendite') + (x.totale > x.righe.length ? ', le ultime ' + x.righe.length : '') +
     (c.solo ? ' · ' + plur(righe.length, 'da controllare', 'da controllare') : ' · ' + plur(pezzi, 'pezzo', 'pezzi') + (casa ? ' · ' + casa + ' spediti da casa' : '')) + '</p>';
   if (!righe.length) return h + vecchio(k) + '<div class="vuoto"><b>Nessuna vendita</b>' + (c.q ? 'Prova con altre parole.' : c.solo ? 'Niente da controllare in queste vendite.' : 'Il registro è vuoto in questo periodo.') + '</div>';
-  var fotoV = function (o, cls) { return miniPezzo(o.scheda, o.riga || o.variante || o.titolo, { foto: fotoEbay(o.linea), carta: o.tipo === 'carta', cls: cls }); };
+  var fotoV = function (o, cls) { return miniPezzo(o.scheda, o.riga || o.variante || o.titolo, { foto: fotoEbay(o.linea), carta: o.tipo === 'carta', bw: o.tipo === 'carta' && fotoBw(o.variante), cls: cls }); };
   setTimeout(function () { chiediFotoEbay(righe.slice(0, 200).map(function (o) { return [o.linea, o.variante, o.riga, o.scheda]; })); }, 0);
-  var pezzo = function (o) { return esc(o.riga || o.variante || 'Pezzo') + (o.tipo === 'carta' ? ' <span class="eb">carta</span>' : o.tipo === 'lotto' ? ' <span class="eb">lotto</span>' : ''); };
+  var pezzo = function (o) { return esc(o.riga || o.variante || 'Pezzo') + (o.tipo === 'carta' ? ' <span class="eb">carta' + (fotoBw(o.variante) ? ' B/W, errore di stampa' : '') + '</span>' : o.tipo === 'lotto' ? ' <span class="eb">lotto</span>' : ''); };
   if (suPC()) {
     h += '<div class="tab-wrap"><table class="reg-tab veb-tab"><thead><tr><th>Data</th><th>Pezzo</th><th>Scheda</th><th>Annuncio</th><th>Ordine</th><th class="n">Q.tà</th><th>TOT</th><th>Roma</th><th>Spedito</th><th>Applicato</th><th>Note</th></tr></thead><tbody>' +
       righe.map(function (o, j) {
@@ -1937,7 +1965,7 @@ function apriVeb(i) {
   S.vebAperta = o;
   var det = [['Data', giornoOra(o.data)], ['Ordine', o.ordine], ['Annuncio', o.titolo], ['Variante', o.variante], ['Pezzo', [o.riga, o.scheda].filter(String).join(' · ')], ['Tipo', o.tipo],
     ['Quantità', o.qta], ['TOT', o.tot], ['Roma', o.roma], ['Spedito da', o.spedito], ['Applicato', o.applicato], ['Note', o.note]].filter(function (d) { return d[1] !== '' && d[1] != null; });
-  var h = '<div class="card"><div class="riga">' + miniPezzo(o.scheda, o.riga || o.variante || o.titolo, { foto: fotoEbay(o.linea), carta: o.tipo === 'carta', cls: 'xl' }) +
+  var h = '<div class="card"><div class="riga">' + miniPezzo(o.scheda, o.riga || o.variante || o.titolo, { foto: fotoEbay(o.linea), carta: o.tipo === 'carta', bw: o.tipo === 'carta' && fotoBw(o.variante), cls: 'xl' }) +
     '<div class="tit" style="align-self:center">' + esc(o.riga || o.variante || o.titolo) + '</div></div>' +
     det.map(function (d) { return '<div class="det"><b>' + esc(d[0]) + '</b>: ' + esc(d[1]) + '</div>'; }).join('') + '</div><div class="azioni">';
   if (o.spedito === 'Roma' && o.linea && o.tipo !== 'carta' && o.tipo !== 'lotto') h += '<button class="btn2 pieno" onclick="spedito(S.vebAperta.linea, this)">Spedito da casa (+1 su Roma)</button>';
