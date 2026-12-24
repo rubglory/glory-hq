@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.16';
+var VERSIONE_APP = '2026-12-24.18';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -475,12 +475,14 @@ function vSpedire() {
   }).join('');
   return h;
 }
+/** testa di una scheda con la miniatura a sinistra, come per gli ordini eBay */
+function conFoto(nome, foto, html) { return '<div class="riga">' + miniPezzo('', nome, { foto: foto, cls: 'g' }) + '<div style="flex:1;min-width:0">' + html + '</div></div>'; }
 /** vendita annullata quando il pacco era da spedire: in cima, finché non si tocca «Visto» (dalla 2026-12-24.16) */
 function cartaAnnullata(p) {
-  return '<div class="card urgente annullata" data-annullata="' + esc(p.id) + '"><div class="quando rosso">' + (p.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire') + '</div>' +
+  return '<div class="card urgente annullata" data-annullata="' + esc(p.id) + '">' + conFoto(p.titolo, p.foto, '<div class="quando rosso">' + (p.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire') + '</div>' +
     '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
     '<div class="det">' + esc(p.conto) + ', annullata ' + quandoGiorno(p.quando) + (p.codice ? '. Codice ' + esc(p.codice) : '') + '</div>' +
-    '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>' +
+    '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>') +
     '<div class="azioni"><button class="btn2 pieno" onclick="annullataVista(\'' + esc(p.id) + '\',this)">Visto</button></div></div>';
 }
 function annullataVista(id, b) {
@@ -496,11 +498,11 @@ function cartaPacco(p) {
   var x = pacchettoTempi(p), cosa = p.reso ? 'Reso da spedire' : 'Da spedire', circa = p.stima ? 'circa ' : '';
   var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? cosa + ' entro ' + circa + x.entroTesto + (x.urgente || x.entroTesto === 'domani' ? ' alle ' + parti(new Date(p.entro)).ora : '') : cosa;
   if (p.stima) quando = quando.replace(/ alle \d\d:\d\d$/, '');
-  return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '" data-pacco="' + esc(p.id) + '"><div class="quando ' + (x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '') + '">' + esc(quando) + '</div>' +
+  return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '" data-pacco="' + esc(p.id) + '">' + conFoto(p.titolo, p.foto, '<div class="quando ' + (x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '') + '">' + esc(quando) + '</div>' +
     '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
     '<div class="det">' + esc(p.conto) + (p.prezzo != null ? ', ' + euro(p.prezzo) : '') + (p.codice ? '. Codice ' + esc(p.codice) : p.conto === 'Wallapop' ? '. Le istruzioni per spedire sono nell\'app di Wallapop' : '. Etichetta non ancora arrivata') + '</div>' +
     (p.nota ? '<div class="det"><b>Attenzione:</b> ' + esc(p.nota) + '</div>' : '') +
-    (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '') +
+    (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '')) +
     '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + esc(p.id) + '\',this)">Spedito</button>' +
     (p.mail ? '<a class="btn2" href="https://mail.google.com/mail/#all/' + encodeURIComponent(p.mail) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
 }
@@ -588,9 +590,10 @@ function problemaPosta(p) { return p.conto === 'Subito' ? 'Il pacco non è stato
 function giornoPosta(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; }
 function cartaPosta(p, i) {
   var bt = function (testo, js, cls) { return '<button class="btn2' + (cls ? ' ' + cls : '') + '" onclick="' + js + '">' + testo + '</button>'; };
+  var testa_ = function (html) { return p.cosa === 'guarda' ? html : conFoto(p.titolo || p.descrizione, p.foto, html); };   // da guardare: non c'è un articolo sicuro
   var carta = function (su, colore, titolo, det, azioni) {
-    return '<div class="card posta" data-posta="' + esc(p.id) + '"><div class="quando ' + (colore || '') + '">' + esc(su) + '</div><div class="tit">' + esc(titolo) + '</div>' +
-      det.filter(Boolean).map(function (t) { return '<div class="det">' + t + '</div>'; }).join('') + '<div class="azioni">' + azioni.filter(Boolean).join('') + '</div></div>';
+    return '<div class="card posta" data-posta="' + esc(p.id) + '">' + testa_('<div class="quando ' + (colore || '') + '">' + esc(su) + '</div><div class="tit">' + esc(titolo) + '</div>' +
+      det.filter(Boolean).map(function (t) { return '<div class="det">' + t + '</div>'; }).join('')) + '<div class="azioni">' + azioni.filter(Boolean).join('') + '</div></div>';
   };
   var testa = p.conto + ' · ' + giornoPosta(p.data), scarta = bt('Scarta', 'postaScarta(' + i + ',this)', 'pericolo');
   if (p.cosa === 'guarda') {
