@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.12';
+var VERSIONE_APP = '2026-12-24.13';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.12' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.13' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -305,7 +305,7 @@ document.addEventListener('click', function (ev) {
 
 function badge() {
   var o = S.dati.oggi, sp = S.dati.daSpedire, co = S.dati.contaOggi;
-  var n = (sp ? sp.lista.length : 0) + (o ? o.daConfermare : 0) + (co ? co.feedback + (co.posta || 0) : 0);
+  var n = quantiPacchi(sp, co) + (o ? o.daConfermare : 0) + (co ? co.feedback + (co.posta || 0) : 0);
   var b = document.getElementById('bVendite'); b.textContent = n > 99 ? '99+' : n; b.className = 'badge' + (n ? ' su' : '');
   var f = o && o.fotoProvvisoria ? o.fotoProvvisoria : 0, ba = document.getElementById('bAnnunci');
   ba.textContent = f; ba.className = 'badge spia' + (f ? ' su' : '');
@@ -387,9 +387,12 @@ function vOggi() {
   if (!o) return h + codaBox() + erroreBox('oggi', 'Leggo il Listone…');
   h += codaBox() + avvisoPorte() + vecchio('oggi');
   var righe = '';
-  if (sp && sp.lista.length) {
-    var p = sp.lista[0], urg = p.urgente || p.inRitardo;
-    righe += riga('#vendite/spedire', sp.lista.length, urg ? 'rosso' : 'ambra', 'Pacchi da spedire',
+  var altro = co && co.pacchi && co.pacchi.n ? pacchettoTempi(co.pacchi.primo) : null, nPac = quantiPacchi(sp, co);
+  if (nPac) {
+    var p = sp && sp.lista.length ? sp.lista[0] : null;
+    if (altro && (!p || prima(altro, p))) p = { articoli: [{ titolo: altro.titolo }], urgente: altro.urgente, inRitardo: altro.inRitardo, entroTesto: altro.entroTesto };
+    var urg = p.urgente || p.inRitardo;
+    righe += riga('#vendite/spedire', nPac, urg ? 'rosso' : 'ambra', 'Pacchi da spedire',
       (p.articoli[0] ? p.articoli[0].titolo.slice(0, 40) : 'Il primo') + (p.inRitardo ? ': in ritardo' : p.entroTesto ? ' va spedito entro ' + p.entroTesto : ''), urg);
   }
   if (o.daConfermare) {
@@ -407,7 +410,7 @@ function vOggi() {
   if (o.erroreRegistro) righe += '<div class="errore-box">Registro: ' + esc(o.erroreRegistro) + '</div>';
   var nFare = (righe.match(/class="voce"/g) || []).length;
   h += blocco('Da fare adesso', nFare ? '<span class="conta">' + nFare + '</span>' : '', '',
-    righe || '<div class="tutto-ok">Niente che aspetti te. ' + (sp ? 'Nessun pacco da spedire.' : '') + '</div>');
+    righe || '<div class="tutto-ok">Niente che aspetti te. ' + (sp && !nPac ? 'Nessun pacco da spedire.' : '') + '</div>');
   if (o.eventi && o.eventi.length) {
     h += blocco('Successo da poco', '', 'calmo', o.eventi.map(function (e) {
       return '<div class="evento">' + iconaEvento(e) + '<span class="t">' + esc(e.testo) + '</span><span class="ora">' + oraDi(e.t) + '</span></div>';
@@ -436,7 +439,7 @@ function riga(href, n, col, t1, t2, rosso) {
 function vVendite() {
   var sotto = S.sotto || 'spedire';
   var sp = S.dati.daSpedire, o = S.dati.oggi, co = S.dati.contaOggi;
-  var sc = [['spedire', 'Da spedire', sp ? sp.lista.length : ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['posta', 'Dalle email', co ? co.posta : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
+  var sc = [['spedire', 'Da spedire', sp || co ? quantiPacchi(sp, co) : ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['posta', 'Dalle email', co ? co.posta : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
   var h = testa('Vendite', '<div class="schede">' + sc.map(function (s) {
     return '<button class="' + (s[0] === sotto ? 'on' : '') + '" onclick="vai(\'vendite\',\'' + s[0] + '\')">' + s[1] + (s[2] ? '<b>' + s[2] + '</b>' : '') + '</button>';
   }).join('') + '</div>');
@@ -444,14 +447,55 @@ function vVendite() {
 }
 
 // ---------- Da spedire ----------
+/* Una lista sola (dalla 2026-12-24.13): gli ordini eBay li dà il Listone come sempre, gli altri pacchi la Contabilità (azione pacchi, preparati da glory-posta).
+ * Le due parti sono indipendenti: se una non risponde, l'altra si vede lo stesso. */
+function quantiPacchi(sp, co) { return (sp ? sp.lista.length : 0) + (co && co.pacchi ? co.pacchi.n : 0); }
+function prima(a, b) { return (a.entro ? new Date(a.entro).getTime() : 9e15) < (b.entro ? new Date(b.entro).getTime() : 9e15); }
+/** scadenza di un pacco non eBay con le stesse parole di quelli eBay */
+function pacchettoTempi(p) {
+  var g = p.entro ? giornoDiff(new Date(p.entro)) : null, passato = p.entro && new Date(p.entro).getTime() < Date.now();
+  return Object.assign({}, p, { entroTesto: p.entro ? quandoGiorno(p.entro) : '', inRitardo: !!passato, urgente: g !== null && g <= 0 });
+}
 function vSpedire() {
   var sp = dato('daSpedire', function () { return api('daSpedire'); });
-  if (!sp) return erroreBox('daSpedire', 'Chiedo gli ordini a eBay…');
-  var h = vecchio('daSpedire') + '<div class="nota">Ordini eBay pagati e non ancora spediti, il più urgente in cima. ' +
-    '<button class="btn-testo" style="padding:0" onclick="aggiornaPacchi()">Aggiorna da eBay</button></div>';
+  var pk = CFG.conta ? dato('pacchi', function () { return conta('pacchi'); }) : null;
+  if (!sp && !(pk && pk.lista.length)) return erroreBox('daSpedire', 'Chiedo gli ordini a eBay…');
+  var h = (sp ? vecchio('daSpedire') : erroreBox('daSpedire', 'Chiedo gli ordini a eBay…')) + (pk ? vecchio('pacchi') : CFG.conta ? erroreBox('pacchi', 'Leggo i pacchi delle altre piattaforme…') : '') +
+    '<div class="nota">Pacchi da spedire, il più urgente in cima. ' + '<button class="btn-testo" style="padding:0" onclick="aggiornaPacchi()">Aggiorna da eBay</button></div>';
+  if (pk && pk.errore) h += '<div class="errore-box">La lettura delle email si è fermata: ' + esc(pk.errore) + '</div>';
+  var ebay = sp ? cartePacchiEbay(sp) : [], altri = (pk ? pk.lista : []).map(function (p) { return { entro: p.entro, html: cartaPacco(p) }; });
+  var tutte = ebay.slice(); altri.forEach(function (c) { var i = 0; while (i < tutte.length && !prima(c, tutte[i])) i++; tutte.splice(i, 0, c); });   // l'ordine di quelli eBay non cambia
+  h += tutte.length ? tutte.map(function (c) { return c.html; }).join('') : sp && (pk || !CFG.conta) ? '<div class="vuoto"><b>Nessun pacco da spedire</b>Quando arriva un ordine pagato lo trovi qui.</div>' : '';
+  if (pk && pk.spediti.length) h += '<h2 class="sez">Segnati spediti</h2>' + pk.spediti.map(function (p) {
+    return '<div class="card" data-pacco="' + esc(p.id) + '"><div class="tit">' + esc(p.titolo) + '</div><div class="det">' + esc(p.conto) + ', spedito ' + (giornoDiff(new Date(p.spedito)) === 0 ? 'oggi alle ' + parti(new Date(p.spedito)).ora : quandoGiorno(p.spedito)) + '</div>' +
+      '<div class="azioni"><button class="btn2" onclick="paccoSpedito(\'' + esc(p.id) + '\',this,true)">Rimetti da spedire</button></div></div>';
+  }).join('');
+  return h;
+}
+function cartaPacco(p) {
+  var x = pacchettoTempi(p), cosa = p.reso ? 'Reso da spedire' : 'Da spedire', circa = p.stima ? 'circa ' : '';
+  var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? cosa + ' entro ' + circa + x.entroTesto + (x.urgente || x.entroTesto === 'domani' ? ' alle ' + parti(new Date(p.entro)).ora : '') : cosa;
+  if (p.stima) quando = quando.replace(/ alle \d\d:\d\d$/, '');
+  return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '" data-pacco="' + esc(p.id) + '"><div class="quando ' + (x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '') + '">' + esc(quando) + '</div>' +
+    '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
+    '<div class="det">' + esc(p.conto) + (p.prezzo != null ? ', ' + euro(p.prezzo) : '') + (p.codice ? '. Codice ' + esc(p.codice) : '. Etichetta non ancora arrivata') + '</div>' +
+    (p.nota ? '<div class="det"><b>Attenzione:</b> ' + esc(p.nota) + '</div>' : '') +
+    '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + esc(p.id) + '\',this)">Spedito</button>' +
+    (p.mail ? '<a class="btn2" href="https://mail.google.com/mail/#all/' + encodeURIComponent(p.mail) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
+}
+function paccoSpedito(id, b, annulla) {
+  b.disabled = true;
+  contaScrivi('pacchiSpedito', { id: id, annulla: !!annulla }).then(function (r) {
+    var co = S.dati.contaOggi, l = S.dati.pacchi, era = l && l.lista.some(function (p) { return p.id === id; });
+    if (co && co.pacchi && l && era !== !!annulla) co.pacchi.n = Math.max(0, co.pacchi.n + (annulla ? (r.stato === 'daSpedire' ? 1 : 0) : -1));   // il numero cambia subito
+    dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
+    toast(annulla ? (r.spedito ? 'Il corriere l\'ha già preso: resta spedito' : r.stato === 'annullato' ? 'La vendita è stata annullata' : 'Rimesso da spedire') : r.stato === 'annullato' ? 'Questa vendita è stata annullata: non spedirla' : 'Segnato spedito. Se hai sbagliato lo rimetti da qui sotto', !annulla && r.stato === 'annullato');
+  }).catch(function (e) { b.disabled = false; errore(e); });
+}
+/** le carte degli ordini eBay, nell'ordine del Listone: [{ entro, html }] */
+function cartePacchiEbay(sp) {
   setTimeout(function () { chiediFotoEbay([].concat.apply([], sp.lista.map(function (x) { return x.articoli.map(function (a) { return [a.linea, a.variante, a.riga, a.scheda, a.item]; }); }))); }, 0);
-  if (!sp.lista.length) return h + '<div class="vuoto"><b>Nessun pacco da spedire</b>Quando arriva un ordine pagato lo trovi qui.</div>';
-  return h + sp.lista.map(function (x) {
+  return sp.lista.map(function (x) {
     var cls = x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '';
     var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? 'Da spedire entro ' + x.entroTesto : 'Da spedire';
     var art = x.articoli, titolo = art.length === 1 ? art[0].titolo : plur(art.length, 'articolo', 'articoli');
@@ -463,10 +507,10 @@ function vSpedire() {
         '<button class="btn2" onclick="spedito(\'' + esc(a.linea) + '\', this)">Spedito da casa</button>') : '';
       return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + '</span>' + btn + '</div>' : '';
     }).join('');
-    return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '"><div class="riga">' + pila + '<div style="flex:1;min-width:0"><div class="quando ' + cls + '">' + esc(quando) + '</div>' +
+    return { entro: x.entro, html: '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '"><div class="riga">' + pila + '<div style="flex:1;min-width:0"><div class="quando ' + cls + '">' + esc(quando) + '</div>' +
       '<div class="tit">' + esc(titolo) + '</div><div class="det">' + dett + '</div></div></div>' + righeArt +
-      '<div class="azioni"><a class="btn2 pieno" href="https://www.ebay.it/sh/ord/details?orderid=' + encodeURIComponent(x.ordine) + '" target="_blank" rel="noopener">Compra etichetta</a></div></div>';
-  }).join('');
+      '<div class="azioni"><a class="btn2 pieno" href="https://www.ebay.it/sh/ord/details?orderid=' + encodeURIComponent(x.ordine) + '" target="_blank" rel="noopener">Compra etichetta</a></div></div>' };
+  });
 }
 function aggiornaPacchi() {
   api('daSpedire', { aggiorna: true }).then(function (v) { S.dati.daSpedire = v; S.quando.daSpedire = Date.now(); disegna(); badge(); toast('Ordini letti da eBay'); }).catch(errore);
@@ -1405,7 +1449,7 @@ function codaInvia(tutte) {
   })().then(function () {
     S.codaInvio = false;
     if (fatte) {
-      ['oggi', 'contaOggi', 'stato', 'daSpedire'].forEach(dimentica); contiCambiati(); listoneCambiato();
+      ['oggi', 'contaOggi', 'stato', 'daSpedire', 'pacchi'].forEach(dimentica); contiCambiati(); listoneCambiato();
       toast((fatte === 1 ? 'Inviata la scrittura' : 'Inviate ' + fatte + ' scritture') + ' in attesa' + (vendite ? '. Conferma i pezzi da Vendite, Da confermare' : ''));
     }
     if ((fatte || codaLeggi().some(function (y) { return y.errore; }) || tutte) && !fogloAperto()) disegna();
