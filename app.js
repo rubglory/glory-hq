@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-23.10';
+var VERSIONE_APP = '2026-12-24.1';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-23.10', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-24.1', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -1286,8 +1286,107 @@ function vAnnunci() {
   var pr = dato('programmati', function () { return api('programmati'); });
   var h = testa('Annunci', '<div class="schede"><button class="' + (sotto === 'programmati' ? 'on' : '') + '" onclick="vai(\'annunci\',\'programmati\')">Programmati' + (pr && pr.lista ? '<b>' + pr.lista.length + '</b>' : '') + '</button>' +
     '<button class="' + (sotto === 'nuovi' ? 'on' : '') + '" onclick="vai(\'annunci\',\'nuovi\')">Nuovi</button>' +
-    '<button class="' + (sotto === 'singoli' ? 'on' : '') + '" onclick="vai(\'annunci\',\'singoli\')">Singoli Gormiti</button></div>');
-  return h + (sotto === 'singoli' ? vSingoli() : sotto === 'nuovi' ? vNuoviAnnunci() : vProgrammati(pr));   // Nuovi: C2 (dalla 2026-12-23.9)
+    '<button class="' + (sotto === 'singoli' ? 'on' : '') + '" onclick="vai(\'annunci\',\'singoli\')">Singoli Gormiti</button>' +
+    '<button class="' + (sotto === 'collega' ? 'on' : '') + '" onclick="vai(\'annunci\',\'collega\')">Collega</button></div>');
+  return h + (sotto === 'singoli' ? vSingoli() : sotto === 'collega' ? vCollega() : sotto === 'nuovi' ? vNuoviAnnunci() : vProgrammati(pr));   // Nuovi: C2 (dalla 2026-12-23.9)
+}
+// ======================= C3 (dalla 2026-12-24.1): COLLEGA UN ANNUNCIO eBay AL LISTONE =======================
+/* Annunci Gormiti attivi che non sono in eBay_Mappa e varianti vendute senza un pezzo: il Listone propone (Collega.gs), qui si controlla,
+ * si vede la quantità che andrà su eBay e si conferma con un secondo tocco. */
+var CG_TIPI = [['pers', 'Personaggio'], ['carta', 'Carta'], ['pers+carta', 'Personaggio + carta']];
+function vCollega() {
+  var x = dato('collega', function () { return api('collegaProposte'); });
+  var h = '<div class="nota">Annunci Gormiti su eBay non collegati al Listone: quando si vendono nessuno li scala da solo. Tocca, controlla il pezzo e collega.</div>';
+  if (S.cgFatto) h += '<div class="card cg-scelto"><div class="tit">' + esc(S.cgFatto.messaggio) + '</div><div class="det">' + esc(S.cgFatto.nome) + '</div>' +
+    '<div class="azioni"><button class="btn2" onclick="annullaCollega(this)">Annulla il collegamento</button></div></div>';
+  if (!x) return h + erroreBox('collega', 'Leggo gli annunci da eBay (può volerci mezzo minuto)…');
+  h += vecchio('collega');
+  if (x.illeggibili) h += '<div class="nota">' + plur(x.illeggibili, 'annuncio', 'annunci') + ' con varianti che eBay non mi ha fatto leggere: riprova più tardi.</div>';
+  if (!x.righe.length) return h + '<div class="vuoto"><b>Tutto collegato</b>Nessun annuncio Gormiti fuori dal Listone.</div>';
+  S.cgRighe = x.righe;
+  var gruppo = function (titolo, filtro) {
+    var l = x.righe.map(function (o, i) { return { o: o, i: i }; }).filter(function (y) { return filtro(y.o); });
+    if (!l.length) return '';
+    return '<h2 class="sez">' + titolo + '<span class="dx">' + l.length + '</span></h2>' + l.map(function (y) {
+      var o = y.o;
+      return '<button class="voce" onclick="apriCollega(' + y.i + ')"><span class="corpo"><span class="t1">' + esc(o.variante || o.titolo) + '</span>' + (o.variante ? '<span class="t2">' + esc(o.titolo) + '</span>' : '') +
+        '<span class="t2">' + (o.pezzo ? '→ ' + esc(o.pezzo.nome + ' (' + o.pezzo.serie + ')') + (o.tipo !== 'pers' ? ' · ' + esc(o.tipo) : '') : esc(o.perche)) + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
+    }).join('');
+  };
+  return h + gruppo('Vendute senza un pezzo', function (o) { return o.venduta; }) + gruppo('Riconosciuti', function (o) { return !o.venduta && o.stato === 'SICURO'; }) +
+    gruppo('Da guardare', function (o) { return !o.venduta && o.stato !== 'SICURO'; });
+}
+function apriCollega(i) {
+  var o = S.cgRighe && S.cgRighe[i]; if (!o) return;
+  S.cg = { o: o, tipo: o.tipo || 'pers', pezzo: null, qta: null, q: '', giro: 0 };
+  var tipi = CG_TIPI.some(function (t) { return t[0] === S.cg.tipo; }) ? CG_TIPI : CG_TIPI.concat([[S.cg.tipo, S.cg.tipo]]);
+  var h = '<div class="cg-due"><div><div class="card"><div class="det">Annuncio eBay</div><div class="tit">' + esc(o.variante || o.titolo) + '</div>' + (o.variante ? '<div class="det">' + esc(o.titolo) + '</div>' : '') +
+    '<div class="det">N. ' + esc(o.item) + (o.qEbay !== null ? ' · su eBay ora ' + o.qEbay : '') + '</div>' + (o.perche ? '<div class="det" style="color:var(--medio)">' + esc(o.perche) + '</div>' : '') +
+    (o.venduta ? '<div class="det rosso">Già venduta il ' + esc(quandoGiorno(o.venduta)) + ': quel pezzo va scalato a mano, collegare vale per le prossime vendite.</div>' : '') +
+    '<div class="azioni"><a class="btn2" href="https://www.ebay.it/itm/' + encodeURIComponent(o.item) + '" target="_blank" rel="noopener">Guarda su eBay</a></div></div>' +
+    '<label class="lab">Cosa vendi</label><div class="chips" id="cgTipi">' + tipi.map(function (t) {
+      return '<button class="chip' + (t[0] === S.cg.tipo ? ' on' : '') + '" data-t="' + esc(t[0]) + '" onclick="tipoCollega(this)">' + esc(t[1]) + '</button>'; }).join('') + '</div></div>' +
+    '<div><div id="cgScelto"></div><label class="lab" for="cgQ">Cerca un altro pezzo nel Listone</label><input class="campo" id="cgQ" type="search" autocomplete="off" placeholder="es. gheos 1s" oninput="cercaCollega(this.value)">' +
+    '<div class="cg-ris" id="cgRis"></div></div></div>';
+  apriFoglio(h, 'Collega al Listone');
+  listoneLocale(); cercaCollega('');
+  if (o.pezzo) scegliCollega(o.pezzo); else disegnaScelto();
+}
+function cercaCollega(q) {
+  var c = S.cg, el = document.getElementById('cgRis'); if (!c || !el) return;
+  c.q = q.trim();
+  var l = c.o.possibili || [], titolo = 'Possibili';
+  if (c.q.length >= 2) {
+    if (!S.listone) { el.innerHTML = '<div class="caricamento">Scarico il Listone…</div>'; clearTimeout(c.t); c.t = setTimeout(function () { if (S.cg === c && fogloAperto()) cercaCollega(c.q); }, 700); return; }
+    l = cercaLocale(c.q, S.listone).slice(0, 15).map(function (p) { return { scheda: p.scheda, row: p.row, nome: p.nome, serie: p.serie }; }); titolo = 'Risultati';
+  }
+  c.lista = l;
+  el.innerHTML = l.length ? '<h2 class="sez">' + titolo + '</h2>' + l.map(function (p, i) {
+    return '<button class="voce" onclick="scegliCollega(S.cg.lista[' + i + '])">' + miniPezzo(p.scheda, p.nome) + '<span class="corpo"><span class="t1">' + esc(p.nome) + '</span><span class="t2">' + esc(p.serie) + '</span></span></button>';
+  }).join('') : c.q.length >= 2 ? '<p class="nota">Niente nel Listone con queste parole.</p>' : '';
+}
+function tipoCollega(b) {
+  S.cg.tipo = b.getAttribute('data-t');
+  Array.prototype.forEach.call(document.querySelectorAll('#cgTipi .chip'), function (x) { x.className = 'chip' + (x === b ? ' on' : ''); });
+  if (S.cg.pezzo) scegliCollega(S.cg.pezzo);
+}
+function argCollega() {
+  var c = S.cg, p = c.pezzo;
+  return { item: c.o.item, variante: c.o.variante, tipo: c.tipo, scheda: p.scheda, nome: p.nome, sezione: p.sezione, occ: p.occ, row: p.row };
+}
+/** pezzo scelto: il Listone controlla la riga e dice la quantità che andrà su eBay (non scrive niente) */
+function scegliCollega(p) {
+  var c = S.cg, giro = ++c.giro;
+  c.pezzo = p; c.qta = null; c.errore = ''; c.armato = false; disegnaScelto();
+  api('collegaAnteprima', argCollega()).then(function (r) { if (S.cg !== c || c.giro !== giro) return; c.qta = r.qta; disegnaScelto(); },
+    function (e) { if (S.cg !== c || c.giro !== giro) return; c.errore = e.message; disegnaScelto(); });
+}
+function disegnaScelto() {
+  var c = S.cg, el = document.getElementById('cgScelto'); if (!c || !el) return;
+  var p = c.pezzo;
+  if (!p) { el.innerHTML = '<div class="card"><div class="tit">Scegli il pezzo</div><div class="det">Tra i possibili qui sotto o con la ricerca.</div></div>'; return; }
+  var q = c.o.qEbay;
+  el.innerHTML = '<div class="card' + (c.qta !== null ? ' cg-scelto' : '') + '"><div class="riga">' + miniPezzo(p.scheda, p.nome, { carta: c.tipo === 'carta', cls: 'g' }) + '<div style="flex:1;min-width:0"><div class="tit">' + esc(p.nome) + '</div><div class="det">' + esc(p.serie) + '</div>' +
+    '<div class="det">' + (c.errore ? '<span class="rosso">' + esc(c.errore) + '</span>' : c.qta === null ? 'Calcolo la quantità…' : 'Su eBay: ' + (q !== null && q !== undefined ? q + ' → ' : '') + '<b>' + c.qta + '</b>' + (c.qta === 0 ? ' (fuori vendita: nel Listone non ce ne sono abbastanza)' : '')) + '</div></div></div>' +
+    '<div class="azioni"><button class="btn2 ' + (c.armato ? 'armato' : 'pieno') + '" id="cgOk" onclick="confermaCollega()"' + (c.qta === null ? ' disabled' : '') + '>' + (c.armato ? 'Tocca di nuovo per collegare' : 'Collega') + '</button></div></div>';
+}
+function confermaCollega() {
+  var c = S.cg; if (c.qta === null) return;
+  if (!c.armato) { c.armato = true; disegnaScelto(); setTimeout(function () { if (S.cg === c && c.armato && !c.manda) { c.armato = false; disegnaScelto(); } }, 5000); return; }
+  if (c.manda) return;
+  c.manda = true;
+  var b = document.getElementById('cgOk'); b.disabled = true; b.textContent = 'Collego…';
+  apiScrivi('collegaAnnuncio', argCollega()).then(function (r) {
+    S.cgFatto = { item: r.item, variante: r.variante, messaggio: r.messaggio, nome: (c.o.variante || c.o.titolo) + (c.o.qEbay !== null ? ' · prima su eBay: ' + c.o.qEbay : '') };
+    if (S.dati.collega) S.dati.collega.righe = S.dati.collega.righe.filter(function (y) { return !(y.item === r.item && y.variante === r.variante); });
+    listoneCambiato(); chiudiFoglio(); disegna(); toast('Collegato');
+  }).catch(function (e) { c.manda = false; c.armato = false; disegnaScelto(); errore(e); });
+}
+function annullaCollega(b) {
+  var f = S.cgFatto; b.disabled = true;
+  apiScrivi('collegaAnnulla', { item: f.item, variante: f.variante }).then(function (r) {
+    S.cgFatto = null; dimentica('collega'); listoneCambiato(); disegna(); toast(r.messaggio);
+  }).catch(function (e) { b.disabled = false; errore(e); });
 }
 // ======================= C2 (dalla 2026-12-23.9): ANNUNCI DALL'APP =======================
 /** porta di Annunci e Planner: link e chiave li dà il Listone (azione "annunci"), l'app li tiene in CFG.ann */
@@ -1697,7 +1796,7 @@ document.addEventListener('keydown', tastiera);
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
-var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['vendite', 'spedire'], pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
 // titolo come nella push (Push.gs, PUSH_CFG.TITOLI): nella lista sta sopra all'ora, al posto della fonte
 var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare',
   sera: 'Cervello', recap: 'Recap del lunedì', feedback: 'Feedback eBay', foto: 'Annunci' };
