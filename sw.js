@@ -1,9 +1,9 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-24.23';
+var CACHE = 'glory-2026-12-24.24';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
-  e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE && x !== 'condiviso'; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
+  e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE && x !== 'condiviso' && x !== 'foto'; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
@@ -16,6 +16,13 @@ self.addEventListener('fetch', function (e) {
     return;
   }
   if (e.request.method !== 'GET') return;
+  // miniature dell'archivio (dalla 2026-12-24.24): non stanno sul sito, le mette app.js nella cache "foto" (gliele dà il Listone con la chiave)
+  if (u.origin === location.origin && /\/foto\/[0-9a-f]+\.webp$/.test(u.pathname)) {
+    e.respondWith(caches.open('foto').then(function (c) {
+      return c.match(e.request).then(function (r) { return r || fetch(e.request).then(function (n) { if (n.ok) c.put(e.request, n.clone()); return n; }); });
+    }));
+    return;
+  }
   if (u.origin === location.origin) {
     // file dell'app: prima la rete (così un aggiornamento arriva subito), la cache se sei offline
     // dalla 2026-12-23.3 senza la cache del browser (GitHub la tiene 10 minuti): chiede sempre a GitHub se il file è cambiato
@@ -37,14 +44,20 @@ self.addEventListener('push', function (e) {
   try { j = e.data ? e.data.json() : {}; } catch (x) { j = { data: { testo: e.data ? e.data.text() : '' } }; }
   var d = j.data || {}, n = j.notification || {};
   var titolo = d.titolo || n.title || 'Glory HQ', opz = { body: d.testo || n.body || '', icon: 'icona-192.png', data: { dove: d.dove || '#oggi' } };
-  if (/^https:\/\//.test(d.foto || '')) opz.icon = d.foto;   // foto dell'annuncio venduto (dalla 2026-12-24.23)
+  var ic = /^foto\/[0-9a-f]+\.webp$/.test(d.foto || '') ? fotoDati(d.foto) : Promise.resolve(/^https:\/\//.test(d.foto || '') ? d.foto : '');   // foto dell'annuncio venduto (dalla 2026-12-24.23)
   opz.badge = 'icona-192.png';
   if (d.tag) { opz.tag = d.tag; opz.renotify = true; }
   e.waitUntil(Promise.all([
-    self.registration.showNotification(titolo, opz),
+    ic.then(function (f) { if (f) opz.icon = f; return self.registration.showNotification(titolo, opz); }),
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (l) { l.forEach(function (c) { c.postMessage({ tipo: 'push' }); }); })
   ]));
 });
+/** foto dell'archivio per una notifica: dalla memoria del dispositivo ('' se non c'è) */
+function fotoDati(u) {
+  return caches.open('foto').then(function (c) { return c.match(u); }).then(function (r) { return r ? r.arrayBuffer() : null; }).then(function (b) {
+    if (!b) return ''; var s = '', a = new Uint8Array(b); for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return 'data:image/webp;base64,' + btoa(s);
+  }).catch(function () { return ''; });
+}
 // tocco su una notifica di sistema: apre (o riporta davanti) l'app alla schermata indicata.
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
