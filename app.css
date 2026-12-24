@@ -499,3 +499,7 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .card .stella.on { color: var(--spia); }
 .domanda { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--riga); font-size: 14.5px; }
 .domanda .btn2 { padding: 8px 14px; text-align: left; }
+/* Lettura delle email in Sistema (dalla 2026-12-24.21) */
+.email-sis { margin: 8px 16px; font-size: 14.5px; }
+.email-sis summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+.email-sis pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin: 0; }

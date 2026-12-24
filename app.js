@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.20';
+var VERSIONE_APP = '2026-12-24.21';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -2422,7 +2422,26 @@ function vSistema() {
   if (date.length) h += '<h2 class="sez">Date da ricordare</h2>' + date.map(function (s) {
     return '<div class="data-riga"><span>' + esc(s.nome) + '</span><span class="g' + (s.giorni <= 30 ? ' vicina' : '') + '">' + esc(s.data) + '</span></div>';
   }).join('');
-  return h + erroriBox() + tempiBox() + vecchio('sistema');
+  return h + emailBox() + erroriBox() + tempiBox() + vecchio('sistema');
+}
+/** Lettura delle email (dalla 2026-12-24.21): quello che prima si leggeva nel registro dell'editor */
+var PROVE_EMAIL = { vinted: 'Vinted', pacchi: 'Pacchi', subito: 'Subito', wallapop: 'Wallapop' };
+function emailBox() {
+  if (!CFG.conta) return '';
+  var h = '<h2 class="sez">Lettura delle email</h2>', x = dato('postaSistema', function () { return conta('postaSistema'); });
+  if (!x) return h + erroreBox('postaSistema', 'Leggo lo stato…');
+  var alle = function (t) { return quandoGiorno(t) + ' alle ' + parti(new Date(t)).ora; }, riga = function (t) { return '<div class="nota">' + t + '</div>'; }, ig = x.ignorate;
+  h += riga(x.attiva ? 'Ultima lettura ' + (x.ultimo ? alle(x.ultimo) : 'non ancora fatta') + (x.restano ? ', ' + plur(x.restano, 'email ancora da leggere', 'email ancora da leggere') : '') : 'Spenta.');
+  if (x.errore) h += '<div class="errore-box">' + esc(x.errore) + '</div>';
+  if (x.recupero && x.recupero.restano) h += riga('Sto recuperando i pacchi degli ultimi 30 giorni: ' + (x.recupero.restano === 1 ? 'manca 1 email' : 'mancano ' + x.recupero.restano + ' email') + '.');
+  if (ig && ig.tipi.length) h += '<details class="email-sis"><summary>Email Vinted ignorate dal ' + giornoPosta(ig.dal) + '</summary>' + ig.tipi.map(function (t) { return '<div class="data-riga"><span>' + esc(t.tipo) + '</span><span class="g">' + t.n + '</span></div>'; }).join('') + '</details>';
+  if (x.prova) h += '<details class="email-sis"' + (S.provaAperta ? ' open' : '') + ' ontoggle="S.provaAperta=this.open"><summary>Prova ' + esc(PROVE_EMAIL[x.prova.quale] || x.prova.quale) + ', ' + alle(x.prova.quando) + (x.prova.meta ? ' (a metà)' : '') + '</summary><pre>' + esc(x.prova.testo) + '</pre></details>';
+  return h + (!x.attiva ? '' : x.chiesta ? riga('Prova ' + esc(PROVE_EMAIL[x.chiesta.quale] || '') + ' chiesta: il risultato arriva qui entro un\'ora, tra le 7 e le 23.') :
+    riga('Prova: cosa capisce dalle email degli ultimi 30 giorni, senza cambiare niente.') + '<div class="azioni" style="padding:0 16px 8px;display:flex;gap:8px;flex-wrap:wrap">' + Object.keys(PROVE_EMAIL).map(function (k) { return '<button class="btn2" onclick="chiediProva(\'' + k + '\',this)">Prova ' + PROVE_EMAIL[k] + '</button>'; }).join('') + '</div>');
+}
+function chiediProva(k, b) {
+  b.disabled = true;
+  contaScrivi('postaChiediProva', { quale: k }).then(function (r) { S.dati.postaSistema = r; S.quando.postaSistema = Date.now(); disegna(); toast('Prova chiesta'); }).catch(function (e) { b.disabled = false; errore(e); });
 }
 
 /** C4 (dalla 2026-12-23.10): bottoni di Sistema. La porta ripara solo quello che il Cervello propone, poi rifà il giro e ridà lo stato */
