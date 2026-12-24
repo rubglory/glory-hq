@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.6';
+var VERSIONE_APP = '2026-12-24.7';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.3' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -1991,7 +1991,8 @@ function vAnalisi() {
     h += '<h2 class="sez">Netto, anno su anno</h2>' + (anni.length < 2 ? '<p class="nota">C\'è un anno solo nel Registro: il confronto parte da gennaio.</p>' : '');
     h += tabella(['Mese'].concat(anni), m.mesiNomi.map(function (n, i) { return { c: [esc(n)].concat(anni.map(function (a) { return cel(m.mesi[a][i]); })) }; })
       .concat([{ cls: 'tot', c: ['Totale'].concat(anni.map(function (a) { return e0(m.totali[a].prof || 0); })) }]));
-    var a = m.annoOggi, per = m.periodi[a + '-0'], mks = per ? per.mks.filter(function (x) { return x.s.vend; }) : [];
+    // a gennaio l'anno nuovo è ancora vuoto: si mostra l'ultimo con delle vendite (dalla 2026-12-24.7)
+    var a = m.anni.filter(function (x) { return m.totali[x] && m.totali[x].vend; }).pop() || m.annoOggi, per = m.periodi[a + '-0'], mks = per ? per.mks.filter(function (x) { return x.s.vend; }) : [];
     if (mks.length) h += '<h2 class="sez">Dove conviene vendere, ' + a + '</h2><p class="nota">Quanto resta degli incassi dopo commissioni e spedizioni. Il costo dei pezzi non c\'è.</p>' +
       tabella(['Marketplace', 'Vendite', 'Incassi', 'Spese', 'Resta', 'Resta %', 'Media vendita'], mks.map(function (x) {
         var r = x.s.vend - (x.s.feeV || 0);
