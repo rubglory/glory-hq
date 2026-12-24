@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.21';
+var VERSIONE_APP = '2026-12-24.22';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -2252,8 +2252,41 @@ function vSingoli() {
 }
 
 // ======================= NUMERI =======================
+// ---------- Soldi in attesa (versione D, dalla 2026-12-24.22) ----------
+/* Vendite lette dalle email e non ancora accreditate. Vinted e Subito passano a ricevuti da sole con l'email, Wallapop con «Ricevuti». Il Registro non cambia. */
+function voceAttesa() {
+  var a = S.dati.contaOggi && S.dati.contaOggi.attesa;
+  return '<a class="voce" href="#numeri/attesa"><span class="corpo"><span class="t1">Soldi in attesa' + (a && a.n ? ': ' + euro(a.totale) : '') + '</span><span class="t2">' + (a ? a.n ? plur(a.n, 'vendita', 'vendite') + ' ancora da incassare su Vinted, Wallapop e Subito' : 'Niente da incassare al momento' : 'Vendite Vinted, Wallapop e Subito ancora da incassare') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
+}
+function cartaSoldi(x) {
+  var id = '\'' + esc(x.id) + '\'', det = [], bt = function (t, annulla) { return '<div class="azioni"><button class="btn2' + (x.conto === 'Wallapop' && !annulla ? ' pieno' : '') + '" onclick="soldiRicevuti(' + id + ',this,' + !!annulla + ')">' + t + '</button></div>'; };
+  if (x.ricevuto) det.push(x.aMano ? 'Segnati ricevuti ' + quandoGiorno(x.ricevuto) : 'Accreditati ' + quandoGiorno(x.ricevuto));
+  else {
+    if (x.problema) det.push('C\'è un problema aperto: potrebbero non arrivare');
+    if (x.forse) det.push('Forse è una vendita ripetuta: rispondi in Dalle email');
+    det.push(x.partito ? 'Spedito ' + quandoGiorno(x.partito) : 'Non ancora spedito');
+    if (x.tardi) det.push('In attesa da ' + x.giorni + ' giorni: controlla su ' + x.conto.replace(/ 2$/, ''));
+  }
+  return '<div class="card soldi" data-soldi="' + esc(x.id) + '">' + conFoto(x.titolo, x.foto, '<div class="quando' + (!x.ricevuto && (x.tardi || x.problema) ? ' ambra' : '') + '">' + euro(x.importo) + '</div><div class="tit">' + esc(x.titolo) + '</div><div class="det">' + (x.ricevuto ? esc(x.conto) + ', venduto' : 'Venduto') + ' il ' + giornoPosta(x.data) + '</div>' +
+    det.map(function (t) { return '<div class="det">' + esc(t) + '</div>'; }).join('')) + (x.ricevuto ? x.aMano ? bt('Non ancora ricevuti', true) : '' : bt('Ricevuti')) + '</div>';
+}
+function vAttesa() {
+  if (!CFG.conta) return testa('Soldi in attesa', '', true) + '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
+  var x = dato('soldi', function () { return conta('soldi'); });
+  if (!x) return testa('Soldi in attesa', '', true) + erroreBox('soldi', 'Leggo le vendite…');
+  var h = testa('Soldi in attesa', '<div class="incassi"><div><div class="grande">' + euro(x.totale) + '</div><div class="di">' + (x.n ? 'da ' + plur(x.n, 'vendita', 'vendite') : 'niente da incassare') + '</div></div></div>', true) + vecchio('soldi') +
+    '<div class="nota">Vendite dalle email, dal 24/12/2026; eBay non è compreso. Con l\'email dell\'accredito Vinted e Subito si aggiornano da sole. Wallapop non la manda: tocca «Ricevuti».</div>';
+  h += x.conti.map(function (c) { return '<h2 class="sez">' + esc(c.conto) + ': ' + euro(c.totale) + '</h2>' + c.lista.map(cartaSoldi).join(''); }).join('');
+  return h + (x.ricevuti.length ? '<h2 class="sez">Ricevuti negli ultimi 30 giorni</h2>' + x.ricevuti.map(cartaSoldi).join('') : '');
+}
+function soldiRicevuti(id, b, annulla) {
+  b.disabled = true;
+  contaScrivi('soldiRicevuti', { id: id, annulla: !!annulla }).then(function () { dimentica('soldi'); dimentica('contaOggi'); disegna(); toast(annulla ? 'Rimessi in attesa' : 'Segnati ricevuti'); }).catch(function (e) { b.disabled = false; errore(e); });
+}
+
 function vNumeri() {
   if (S.sotto === 'conti') return vConti();   // dalla 2026-12-23.2
+  if (S.sotto === 'attesa') return vAttesa();   // D (dalla 2026-12-24.22)
   if (S.sotto === 'analisi') return vAnalisi();   // B4 (dalla 2026-12-24.3)
   if (!CFG.conta) return testa('Numeri') + '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
   var m = dato('numeri', function () { return conta('numeri'); });
@@ -2271,7 +2304,7 @@ function vNumeri() {
     '<div class="lato">' + euroTondo(incTot) + ' incassati<br>' + euroTondo(s.acq || 0) + ' di acquisti<br>' + euroTondo(s.spese || 0) + ' di spese<br>' + plur(s.nVend || 0, 'vendita', 'vendite') + '</div></div>' +
     '<div class="sotto">' + (a === m.annoOggi && (me === m.meseOggi || !me) && m.ultimaOp ? 'Registro fino al ' + esc(m.ultimaOp.slice(0, 5)) + '. ' : '') + (s.rimb ? 'Negli incassati anche ' + euro(s.rimb) + ' di rimborsi ricevuti.' : '') + '</div></header>';
   h += '<a class="voce" href="#numeri/conti"><span class="corpo"><span class="t1">Registro e conti</span><span class="t2">Righe di ogni tipo e categoria, rimborsi, note, correzioni</span></span><span class="chev">' + ICO.chev + '</span></a>' +
-    '<a class="voce" href="#numeri/analisi"><span class="corpo"><span class="t1">Analisi</span><span class="t2">Anno su anno, valore del magazzino, più venduti, pezzi fermi</span></span><span class="chev">' + ICO.chev + '</span></a>';
+    voceAttesa() + '<a class="voce" href="#numeri/analisi"><span class="corpo"><span class="t1">Analisi</span><span class="t2">Anno su anno, valore del magazzino, più venduti, pezzi fermi</span></span><span class="chev">' + ICO.chev + '</span></a>';
   var mesi = m.mesi[a] || [], val = mesi.map(function (x) { return x.prof || 0; }), max = Math.max.apply(null, val.map(Math.abs).concat([1]));
   var best = val.indexOf(Math.max.apply(null, val));
   h += '<h2 class="sez">Netto mese per mese</h2>' + (best >= 0 && val[best] > 0 ? '<div class="nota" style="padding-top:0">Il mese migliore del ' + a + ': ' + esc(String(m.mesiNomi[best]).toLowerCase()) + ', ' + euroTondo(val[best]) + '</div>' : '') +
