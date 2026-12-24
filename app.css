@@ -100,8 +100,8 @@ h2.sez .dx { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--
 .segno.meno { color: var(--urgente); background: rgba(248,113,113,.14); box-shadow: inset 0 0 0 1.5px var(--urgente); }
 
 /* miniatura: foto o riquadro col colore del popolo */
-.mini { width: 36px; height: 36px; border-radius: 8px; background: #57534e; color: #fff; display: grid; place-items: center; font-family: Anton, sans-serif; font-size: 17px; flex: none; overflow: hidden; }
-.mini img { width: 100%; height: 100%; object-fit: cover; }
+.mini { width: 36px; height: 36px; border-radius: 8px; background: #57534e; color: #fff; display: grid; place-items: center; font-family: Anton, sans-serif; font-size: 17px; flex: none; overflow: hidden; position: relative; }
+.mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }   /* ritaglio 1:1 al centro, anche con foto verticali (Vinted) */
 .mini.g { width: 56px; height: 56px; border-radius: 12px; font-size: 26px; }
 .mini.xl { width: 88px; height: 88px; border-radius: 14px; font-size: 40px; }
 .mini.foto-da-fare { background: var(--spia); color: #1c1917; font-size: 12px; line-height: 1.05; text-align: center; letter-spacing: .3px; }

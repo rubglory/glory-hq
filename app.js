@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.18';
+var VERSIONE_APP = '2026-12-24.19';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -504,6 +504,7 @@ function cartaPacco(p) {
     (p.nota ? '<div class="det"><b>Attenzione:</b> ' + esc(p.nota) + '</div>' : '') +
     (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '')) +
     '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + esc(p.id) + '\',this)">Spedito</button>' +
+    (p.registra ? '<a class="btn2" href="#vendite/posta">Registra la vendita</a>' : '') +
     (p.mail ? '<a class="btn2" href="https://mail.google.com/mail/#all/' + encodeURIComponent(p.mail) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
 }
 function paccoSpedito(id, b, annulla) {
@@ -579,15 +580,22 @@ function vPosta() {
   if (!x) return erroreBox('posta', 'Leggo le proposte…');
   var h = vecchio('posta');
   if (x.errore) h += '<div class="errore-box">La lettura delle email si è fermata: ' + esc(x.errore) + '</div>';
-  if (!x.lista.length) return h + '<div class="vuoto"><b>Niente da decidere</b>' + (x.attiva ? 'Vendite e acquisti compaiono qui dalle email.' : 'La lettura delle email non è attiva.') + '</div>';
+  var auto = (x.auto || []).length ? '<h2 class="sez">Scritte da sole nel Registro</h2><p class="nota">Vendite degli ultimi 7 giorni che non sono Gormiti. Per correggerle: Conti.</p>' + x.auto.map(function (a) {
+    return '<div class="card auto" data-auto="' + esc(a.id) + '">' + conFoto(a.titolo, a.foto, '<div class="quando">' + esc(a.conto) + ' · ' + giornoPosta(a.data) + '</div><div class="tit">' + esc(a.titolo) + '</div><div class="det">Incasso ' + euro(a.importo) + ' · ' + esc(a.categoria) + '</div>') + '</div>';
+  }).join('') : '';
+  if (!x.lista.length) return h + '<div class="vuoto"><b>Niente da decidere</b>' + (x.attiva ? 'Vendite e acquisti compaiono qui dalle email.' : 'La lettura delle email non è attiva.') + '</div>' + auto;
   var parte = function (titolo, cose) {
     var c = x.lista.map(function (p, i) { return cose.indexOf(p.cosa) >= 0 ? cartaPosta(p, i) : ''; }).join('');
     return c ? '<h2 class="sez">' + titolo + '</h2>' + c : '';
   };
-  return h + parte('Vendite', ['vendita', 'annullata', 'problema', 'accredito']) + parte('Acquisti', ['acquisto', 'rimborso']) + parte('Da guardare', ['guarda']);
+  return h + parte('Vendite', ['vendita', 'annullata', 'problema', 'accredito']) + parte('Acquisti', ['acquisto', 'rimborso']) + parte('Da guardare', ['guarda']) + auto;
 }
 function problemaPosta(p) { return p.conto === 'Subito' ? 'Il pacco non è stato consegnato e torna indietro.' : 'L\'acquirente ha aperto un problema.'; }
 function giornoPosta(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; }
+/** cosa dice il titolo di un lotto di Gormiti */
+function indizioPosta(x) { var l = []; if (x.pezzi) l.push(plur(x.pezzi, 'pezzo', 'pezzi')); if (x.serie) l.push(x.serie + 'ª serie'); return l.length ? 'il titolo dice ' + l.join(', ') + '.' : 'il titolo non dice quanti sono.'; }
+/** pezzi scritti: separati da virgola o a capo, "x2" o "2x" vale due */
+function contaScritti(t) { return t.split(/[,;\n]+/).filter(function (s) { return s.trim(); }).reduce(function (n, s) { var q = s.match(/(?:^|\s)x\s?(\d{1,2})(?:\s|$)/i) || s.match(/(?:^|\s)(\d{1,2})\s?x(?:\s|$)/i); return n + (q ? Number(q[1]) : 1); }, 0); }
 function cartaPosta(p, i) {
   var bt = function (testo, js, cls) { return '<button class="btn2' + (cls ? ' ' + cls : '') + '" onclick="' + js + '">' + testo + '</button>'; };
   var testa_ = function (html) { return p.cosa === 'guarda' ? html : conFoto(p.titolo || p.descrizione, p.foto, html); };   // da guardare: non c'è un articolo sicuro
@@ -622,6 +630,8 @@ function cartaPosta(p, i) {
     righe.push('Rimborso ricevuto di ' + euro(p.importo) + ' su ' + euro(p.totale));
     if (p.secondo) righe.push('<b>Attenzione:</b> è il secondo rimborso di questo ordine, controlla che non sia lo stesso.');
   }
+  if (p.daSola) righe.push(p.daSola === 'ora' ? 'Si scrive da sola nel Registro entro un\'ora.' : 'Si scrive da sola nel Registro quando arriva l\'etichetta.');
+  if (p.indizio) righe.push('<b>Mancano i pezzi:</b> ' + indizioPosta(p.indizio));
   if (p.nota) righe.push(esc(p.nota.charAt(0).toUpperCase() + p.nota.slice(1)));
   if (p.forse) return carta(su, 'ambra', p.descrizione, righe.concat(['<b>' + (p.conto === 'Wallapop' ? 'Stesso acquirente e stesso articolo' : 'Stesso articolo') + ' di una vendita del ' + giornoPosta(p.forse.data) + ' (' + euro(p.forse.importo) + '). Questa la sostituisce?</b>']),
     [bt('Sì, vale solo questa', 'postaSostituisce(' + i + ',this)', 'pieno'), bt('No, sono due vendite', 'postaSegna(' + i + ',\'altra\')')]);
@@ -629,7 +639,7 @@ function cartaPosta(p, i) {
   if (s.length) return carta(su, 'ambra', p.descrizione, righe.concat(['<b>Nel Registro c\'è già una riga simile. È la stessa?</b>']),
     s.map(function (r, j) { return bt('Sì: ' + esc(r.descrizione) + ', ' + giornoPosta(r.data) + ', ' + euro(r.importo), 'postaCollega(' + i + ',' + j + ')'); })
       .concat([bt('No, è un\'altra', 'postaConferma(' + i + ',true)'), scarta]));
-  return carta(su, col, p.descrizione, righe, [bt(p.sospesa ? 'Registra lo stesso' : 'Conferma', 'postaConferma(' + i + ')', p.sospesa ? '' : 'pieno'), p.cosa === 'vendita' ? '' : bt('Modifica', 'apriPosta(' + i + ')'), scarta]);
+  return carta(su, col, p.descrizione, righe, [bt(p.sospesa ? 'Registra lo stesso' : p.daSola ? 'Scrivi adesso' : p.indizio ? 'Scrivi i pezzi' : 'Conferma', 'postaConferma(' + i + ')', p.sospesa || p.daSola ? '' : 'pieno'), p.cosa === 'vendita' ? '' : bt('Modifica', 'apriPosta(' + i + ')'), scarta]);
 }
 /** dopo ogni scelta si rileggono le proposte; tra una e l'altra i bottoni non si toccano due volte */
 function postaManda(azione, d) {
@@ -673,32 +683,35 @@ function postaConferma(i, nuova) {
 function apriPosta(i, nuova) {
   var p = S.dati.posta.lista[i];
   var sc = p.scelte || {};
-  S.postaMod = { p: p, nuova: !!nuova, descrizione: sc.descrizione || p.descrizione, categoria: sc.categoria || p.categoria || '', importo: sc.importo || '', spese: sc.spese || '' };
+  S.postaMod = { p: p, nuova: !!nuova, descrizione: p.indizio ? '' : sc.descrizione || p.descrizione, categoria: sc.categoria || p.categoria || '', importo: sc.importo || '', spese: sc.spese || '' };
   disegnaPosta();
 }
 function disegnaPosta() {
   var m = S.postaMod, p = m.p, ca = dato('categorie', function () { return conta('categorie'); });
   var cats = (ca ? ca.categorie.map(function (x) { return x[0]; }) : ['Gormiti', 'Ben 10', 'Bakugan', 'Skylanders']).slice(0, 10); if (m.categoria && cats.indexOf(m.categoria) < 0) cats.push(m.categoria);
-  var h = '<label class="lab" for="poDesc">Descrizione</label><textarea class="campo" id="poDesc">' + esc(m.descrizione) + '</textarea>' +
+  var h = (p.indizio ? '<p class="nota" style="margin:0 0 6px"><b>' + esc(p.descrizione) + '</b><br>' + indizioPosta(p.indizio).replace(/^il/, 'Il') + ' Scrivi personaggi e serie.</p>' : '') +
+    '<label class="lab" for="poDesc">' + (p.indizio ? 'Pezzi venduti' : 'Descrizione') + '</label><textarea class="campo" id="poDesc" placeholder="' + (p.indizio ? 'gheos 1s, noctis 3s, magor carta' : '') + '">' + esc(m.descrizione) + '</textarea>' +
     (p.daScrivere ? '<label class="lab" for="poImp">Costo dell\'articolo (€)</label><input class="campo" id="poImp" inputmode="decimal" value="' + esc(m.importo) + '">' +
       '<label class="lab" for="poSpese">Spedizione e commissioni (€)</label><input class="campo" id="poSpese" inputmode="decimal" value="' + esc(m.spese) + '">' : '') +
     '<label class="lab">Categoria</label><div class="chips">' + cats.map(function (c, j) { return '<button class="chip' + (c === m.categoria ? ' on' : '') + '" onclick="catPosta(this.textContent)">' + esc(c) + '</button>'; }).join('') + '</div>' +
     '<p class="aiuto">' + esc(p.conto) + ', ' + giornoPosta(p.data) + '. ' + (p.cosa === 'acquisto' ? (p.daScrivere ? '' : 'Costo ' + euro(p.importo) + ', spese ' + euro(p.spese) + '. ') + 'I pezzi si caricano dopo, con Arrivo, quando il pacco c\'è.' :
       p.cosa === 'rimborso' ? 'Rimborso di ' + euro(p.importo) + '.' : 'Incasso ' + euro(p.importo) + '. Se sono Gormiti scrivi i pezzi come fai di solito (es. gheos 1s, noctis carta): dopo controlli cosa si scala.') + '</p>' +
-    '<button class="btn largo" id="poSalva" style="margin-top:16px" onclick="salvaPosta()">Scrivi nel Registro</button>';
+    '<button class="btn largo" id="poSalva" style="margin-top:16px" onclick="salvaPosta()">Scrivi nel Registro</button>' +
+    (p.indizio ? '<button class="btn-testo" id="poTitolo" onclick="salvaPosta(true)">Scrivi l\'incasso adesso, i pezzi dopo</button>' : '');
   apriFoglio(h, { vendita: 'Vendita', acquisto: 'Acquisto', rimborso: 'Rimborso' }[p.cosa] + ' ' + esc(p.conto));
 }
 function campiPosta() { ['poImp', 'poSpese'].forEach(function (id) { var e = document.getElementById(id); if (e) S.postaMod[id === 'poImp' ? 'importo' : 'spese'] = e.value.trim(); }); }
 function catPosta(c) { campiPosta(); S.postaMod.descrizione = document.getElementById('poDesc').value; S.postaMod.categoria = c; disegnaPosta(); }
-function salvaPosta() {
-  var m = S.postaMod, d = document.getElementById('poDesc').value.trim();
-  if (!d) { toast('Scrivi la descrizione', true); return; }
+function salvaPosta(dopo) {   // dopo: riga col titolo dell'annuncio, i pezzi restano in Da confermare
+  var m = S.postaMod, d = dopo ? m.p.descrizione : document.getElementById('poDesc').value.trim(), ind = m.p.indizio;
+  if (!d) { toast(ind ? 'Scrivi i pezzi, oppure tocca «i pezzi dopo»' : 'Scrivi la descrizione', true); return; }
+  if (!dopo && ind && ind.pezzi && /gormit/i.test(m.categoria) && contaScritti(d) !== ind.pezzi && !armaPosta(document.getElementById('poSalva'), 'pz' + m.p.id, 'Il titolo dice ' + ind.pezzi + ', ne hai scritti ' + contaScritti(d) + ': tocca di nuovo')) return;
   campiPosta();
   if (m.p.daScrivere && !m.importo) { toast('Scrivi quanto hai pagato', true); return; }
   if (!m.categoria) { toast('Scegli la categoria', true); return; }
-  document.getElementById('poSalva').disabled = true;
+  document.getElementById('poSalva').disabled = true; if (document.getElementById('poTitolo')) document.getElementById('poTitolo').disabled = true;
   if (m.p.daScrivere) { m.p.scelte = { descrizione: d, categoria: m.categoria, importo: m.importo, spese: m.spese }; }
-  postaInvia(m.p, { descrizione: d, categoria: m.categoria, nuova: m.nuova });
+  postaInvia(m.p, { descrizione: d, categoria: m.categoria, nuova: m.nuova, dopo: !!dopo });
 }
 function postaInvia(p, d) {
   var sc = p.daScrivere && p.scelte || {};
@@ -706,9 +719,9 @@ function postaInvia(p, d) {
     if (r.simili) { p.simili = r.simili; if (fogloAperto()) chiudiFoglio(); disegna(); toast('Nel Registro c\'è già una riga simile: dimmi se è la stessa', true); return; }
     contiCambiati(); dimentica('stato');
     var scritta = 'scritt' + (p.cosa === 'rimborso' ? 'o' : p.cosa === 'acquisto' ? 'o' : 'a') + ' nel Registro (' + r.scheda + ', riga ' + r.riga + ')';
-    if (p.cosa !== 'vendita' || !/gormit/i.test(r.categoria)) {
+    if (d.dopo || p.cosa !== 'vendita' || !/gormit/i.test(r.categoria)) {
       if (fogloAperto()) chiudiFoglio(); disegna();
-      toast({ vendita: 'Vendita ', acquisto: 'Acquisto ', rimborso: 'Rimborso ' }[p.cosa] + scritta); return;
+      toast({ vendita: 'Vendita ', acquisto: 'Acquisto ', rimborso: 'Rimborso ' }[p.cosa] + scritta + (d.dopo ? '. I pezzi li confermi da Da confermare' : '')); return;
     }
     // Gormiti: subito la conferma dei pezzi. Se si chiude senza confermare, la riga resta in Da confermare
     S.registra = null; apriFoglio('<div class="caricamento">Leggo i pezzi…</div>');
@@ -716,7 +729,7 @@ function postaInvia(p, d) {
       if (!o) { chiudiFoglio(); disegna(); toast('Vendita ' + scritta); return; }
       return api('leggi', { tipo: 'vendita', testo: o.descrizione, origine: o }).then(mostraProp);
     }).catch(function () { chiudiFoglio(); disegna(); toast('Vendita ' + scritta + ': i pezzi li confermi da Da confermare', true); });
-  }).catch(function (e) { var b = document.getElementById('poSalva'); if (b) b.disabled = false; disegna(); errore(e); });
+  }).catch(function (e) { var b = document.getElementById('poSalva'); if (b) b.disabled = false; var bt = document.getElementById('poTitolo'); if (bt) bt.disabled = false; disegna(); errore(e); });
 }
 /** vendita annullata già nel Registro: 1) cancella la riga, 2) rimette i pezzi. Se la riga era ancora in Da confermare i pezzi non erano stati scalati */
 function postaTogli(i, b, gia) {
