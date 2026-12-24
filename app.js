@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.2';
+var VERSIONE_APP = '2026-12-24.3';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-24.2', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.3' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -67,7 +67,8 @@ function porta(quale, azione, d, scrive) {
     : fetch(base + '?p=' + (quale === 'dati' ? 'dati' : quale === 'ann' ? 'annunci' : 'api') + '&k=' + encodeURIComponent(k) + '&a=' + encodeURIComponent(azione) +
         (d ? '&d=' + encodeURIComponent(JSON.stringify(d)) : ''), { redirect: 'follow' });
   return r.then(function (res) { return res.text(); }, function () {
-    throw new Error(navigator.onLine === false ? 'Sei offline: ti mostro i dati dell\'ultima volta' : 'Google non risponde: riprova tra poco');
+    var er = new Error(navigator.onLine === false ? 'Sei offline: ti mostro i dati dell\'ultima volta' : 'Google non risponde: riprova tra poco');
+    er.rete = true; throw er;   // D3: chi scrive può mettere in coda
   }).then(function (t) {
     attesa(-1);
     var j = null;
@@ -354,8 +355,8 @@ function vOggi() {
       '<div class="lato">' + plur(co.vendite, 'vendita', 'vendite') + '<br>' + euroTondo(co.netto != null ? co.netto : co.nettoVendite) + ' di netto</div></div>';   // dalla 2026-12-23.3: NETTO del Registro (prima vendite − commissioni, senza acquisti)
   } else if (!CFG.conta) h += '<div class="sotto">Incassi del mese: collega la Contabilità da Impostazioni</div>';
   h += '</header>';
-  if (!o) return h + erroreBox('oggi', 'Leggo il Listone…');
-  h += avvisoPorte() + vecchio('oggi');
+  if (!o) return h + codaBox() + erroreBox('oggi', 'Leggo il Listone…');
+  h += codaBox() + avvisoPorte() + vecchio('oggi');
   var righe = '';
   if (sp && sp.lista.length) {
     var p = sp.lista[0], urg = p.urgente || p.inRitardo;
@@ -444,7 +445,10 @@ function spedito(linea, b) {
   b.disabled = true;
   apiScrivi('spedito', { linea: linea }).then(function (r) {
     if (r.ok) { S.spediti[linea] = 1; vebCambiate(); if (S.vebAperta && S.vebAperta.linea === linea) chiudiFoglio(); toast(r.messaggio); disegna(); } else { b.disabled = false; toast(r.messaggio, true); }
-  }).catch(function (e) { b.disabled = false; errore(e); });
+  }).catch(function (e) {
+    if (!e.rete) { b.disabled = false; errore(e); return; }
+    codaAggiungi('spedito', 'spedito-' + linea, { linea: linea }, 'Spedito da casa (riga d\'ordine ' + linea + ')'); S.spediti[linea] = 1; disegna(); toast('Sei senza rete: «Spedito da casa» parte da solo appena torna');
+  });
 }
 
 // ---------- Da confermare ----------
@@ -565,7 +569,8 @@ function setAvv(i) { S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraPro
 
 /** Registra → Vendita: prima la riga nel Registro (porta della Contabilità), poi la stessa conferma di "Da confermare" */
 function scriviRegistro(R) {
-  return contaScrivi('vendita', { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso }).then(function (v) {
+  return contaScrivi('vendita', { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }).then(function (v) {
+    R.scritta = true;
     return api('registroRiga', { scheda: v.scheda, riga: v.riga }).then(function (o) { return { v: v, o: o }; });
   });
 }
@@ -583,7 +588,10 @@ function applica() {
     dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
     chiudiFoglio(); disegna();
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
-  }).catch(function (e) { if (b) b.disabled = false; errore(e); });
+  }).catch(function (e) {
+    if (e.rete && R && !R.scritta) { codaVendita(R); return; }   // D3: stesso idOp, se era già arrivata non si riscrive
+    if (b) b.disabled = false; errore(e);
+  });
 }
 function ignora() {
   var o = S.prop && S.prop.origine; if (!o) return;
@@ -1182,6 +1190,61 @@ function grArriviFatti(p) {
   grRicorda(); dimenticaStorico(); dimentica('portare'); listoneLocale(true);
 }
 
+// ======================= D3 (dalla 2026-12-24.3): CODA DELLE SCRITTURE SENZA RETE =======================
+/* Vendite e righe del Registro, e «Spedito da casa»: se manca la rete restano su questo dispositivo e partono da sole appena torna (o alla
+ * riapertura dell'app). Ogni riga del Registro ha un idOp: se era già arrivata, la porta non la riscrive. I pezzi di una vendita in coda
+ * si scalano poi da Vendite → Da confermare. Una scrittura rifiutata dalla porta resta in lista con il motivo. */
+function codaLeggi() { try { return JSON.parse(localStorage.getItem('gloryCoda') || '[]'); } catch (e) { return []; } }
+function codaScrivi(l) { localStorage.setItem('gloryCoda', JSON.stringify(l)); }
+function nuovoId() { return 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+function codaAggiungi(tipo, id, dati, testo) {
+  var l = codaLeggi(); if (l.some(function (x) { return x.id === id; })) return;
+  l.push({ id: id, tipo: tipo, dati: dati, testo: testo, quando: Date.now() }); codaScrivi(l);
+}
+function codaTogli(id) { codaScrivi(codaLeggi().filter(function (x) { return x.id !== id; })); }
+var CODA_INVIO = { vendita: function (d) { return contaScrivi('vendita', d); }, riga: function (d) { return contaScrivi('riga', d); },
+  spedito: function (d) { return apiScrivi('spedito', d).then(function (r) { if (!r.ok) throw new Error(r.messaggio); return r; }); } };
+function codaInvia(tutte) {
+  if (S.codaInvio || !CFG.base) return;
+  if (tutte) codaScrivi(codaLeggi().map(function (x) { delete x.errore; return x; }));
+  var fatte = 0, vendite = 0, provate = {};
+  S.codaInvio = true;
+  (function avanti() {
+    var x = codaLeggi().filter(function (y) { return !y.errore && !provate[y.id]; })[0];
+    if (!x) return Promise.resolve();
+    provate[x.id] = 1;
+    return CODA_INVIO[x.tipo](x.dati).then(function () { codaTogli(x.id); fatte++; if (x.tipo === 'vendita') vendite++; return avanti(); }, function (e) {
+      if (e.rete) return;                                          // ancora senza rete: si riprova dopo
+      codaScrivi(codaLeggi().map(function (y) { if (y.id === x.id) y.errore = e.message; return y; }));
+      return avanti();
+    });
+  })().then(function () {
+    S.codaInvio = false;
+    if (fatte) {
+      ['oggi', 'contaOggi', 'stato', 'daSpedire'].forEach(dimentica); contiCambiati(); listoneCambiato();
+      toast((fatte === 1 ? 'Inviata la scrittura' : 'Inviate ' + fatte + ' scritture') + ' in attesa' + (vendite ? '. Conferma i pezzi da Vendite, Da confermare' : ''));
+    }
+    if ((fatte || codaLeggi().some(function (y) { return y.errore; }) || tutte) && !fogloAperto()) disegna();
+  });
+}
+function codaBox() {
+  var l = codaLeggi(); if (!l.length) return '';
+  return '<div class="card coda"><div class="tit">' + plur(l.length, 'scrittura da inviare', 'scritture da inviare') + '</div><div class="det">Restano su questo dispositivo e partono da sole quando torna la rete.</div>' + l.map(function (x) {
+    return '<div class="art"><span style="flex:1">' + esc(x.testo) + (x.errore ? '<span class="msg-err" style="display:block">' + esc(x.errore) + '</span>' : '') + '</span><button class="btn2" onclick="codaElimina(\'' + esc(x.id) + '\')">' +
+      (S.armato === x.id ? 'Tocca di nuovo' : 'Elimina') + '</button></div>';
+  }).join('') + '<div class="azioni"><button class="btn2 pieno" onclick="codaInvia(true)">Invia ora</button></div></div>';
+}
+function codaElimina(id) { if (S.armato !== id) { S.armato = id; disegna(); return; } S.armato = null; codaTogli(id); disegna(); }
+/** Registra senza rete: la vendita va in coda, i pezzi si leggono dopo */
+function codaVendita(R) {
+  codaAggiungi('vendita', R.idOp, { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }, 'Vendita ' + R.marketplace + ': ' + R.testo + ', ' + euro(R.incasso));
+  S.registra = null; if (S.reg) { S.reg.testo = ''; S.reg.incasso = ''; }
+  chiudiFoglio(); disegna(); toast('Sei senza rete: la vendita è in attesa e parte da sola');
+}
+function oggiIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+window.addEventListener('online', function () { codaInvia(); });
+setInterval(function () { if (!document.hidden && codaLeggi().length) codaInvia(); }, 60000);
+
 // ======================= CONTI (dalla 2026-12-23.2): righe del Registro di ogni tipo, note, rimborsi, correzioni =======================
 /* Numeri → Registro e conti. Le righe le dà la porta della Contabilità (azione registro): le ultime 50, una ricerca, o un mese intero
  * (su PC in tabella). Tocco su una riga → nota, rimborso dato (in SPESE come somma, come fa Ruben), rimborso ricevuto (riga Rimborso),
@@ -1349,10 +1412,16 @@ function salvaNuovaRiga() {
   if (!(imp > 0)) { toast('Scrivi l\'importo', true); return; }
   if (!(sp >= 0)) { toast('Spese non valide', true); return; }
   var b = document.getElementById('nrSalva'); b.disabled = true;
-  contaScrivi('riga', { tipo: n.tipo, categoria: n.categoria, marketplace: n.marketplace, descrizione: n.descrizione, importo: imp, spese: sp || '', data: n.data, note: n.note }).then(function (x) {
+  n.idOp = n.idOp || nuovoId();
+  var riga = { tipo: n.tipo, categoria: n.categoria, marketplace: n.marketplace, descrizione: n.descrizione, importo: imp, spese: sp || '', data: n.data || oggiIso(), note: n.note, idOp: n.idOp };
+  contaScrivi('riga', riga).then(function (x) {
     contiCambiati(); chiudiFoglio(); disegna();
     toast(x.tipo + ' scritta nel Registro (' + x.scheda + ', riga ' + x.riga + ')');
-  }).catch(function (e) { b.disabled = false; errore(e); });
+  }).catch(function (e) {
+    if (!e.rete) { b.disabled = false; errore(e); return; }
+    codaAggiungi('riga', n.idOp, riga, n.tipo + ' ' + n.marketplace + ': ' + n.descrizione.trim() + ', ' + euro(imp));
+    chiudiFoglio(); disegna(); toast('Sei senza rete: la riga è in attesa e parte da sola');
+  });
 }
 
 function correggiCesto() {
@@ -1822,6 +1891,7 @@ function vSingoli() {
 // ======================= NUMERI =======================
 function vNumeri() {
   if (S.sotto === 'conti') return vConti();   // dalla 2026-12-23.2
+  if (S.sotto === 'analisi') return vAnalisi();   // B4 (dalla 2026-12-24.3)
   if (!CFG.conta) return testa('Numeri') + '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
   var m = dato('numeri', function () { return conta('numeri'); });
   if (!m) return testa('Numeri') + erroreBox('numeri', 'Leggo il Registro…');
@@ -1837,7 +1907,8 @@ function vNumeri() {
     '<div class="incassi"><div><div class="grande">' + euroTondo(nettoV) + '</div><div class="di">di netto (colonna NETTO del Registro)</div></div>' +
     '<div class="lato">' + euroTondo(incTot) + ' incassati<br>' + euroTondo(s.acq || 0) + ' di acquisti<br>' + euroTondo(s.spese || 0) + ' di spese<br>' + plur(s.nVend || 0, 'vendita', 'vendite') + '</div></div>' +
     '<div class="sotto">' + (a === m.annoOggi && (me === m.meseOggi || !me) && m.ultimaOp ? 'Registro fino al ' + esc(m.ultimaOp.slice(0, 5)) + '. ' : '') + (s.rimb ? 'Negli incassati anche ' + euro(s.rimb) + ' di rimborsi ricevuti.' : '') + '</div></header>';
-  h += '<a class="voce" href="#numeri/conti"><span class="corpo"><span class="t1">Registro e conti</span><span class="t2">Righe di ogni tipo e categoria, rimborsi, note, correzioni</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  h += '<a class="voce" href="#numeri/conti"><span class="corpo"><span class="t1">Registro e conti</span><span class="t2">Righe di ogni tipo e categoria, rimborsi, note, correzioni</span></span><span class="chev">' + ICO.chev + '</span></a>' +
+    '<a class="voce" href="#numeri/analisi"><span class="corpo"><span class="t1">Analisi</span><span class="t2">Anno su anno, valore del magazzino, più venduti, pezzi fermi</span></span><span class="chev">' + ICO.chev + '</span></a>';
   var mesi = m.mesi[a] || [], val = mesi.map(function (x) { return x.prof || 0; }), max = Math.max.apply(null, val.map(Math.abs).concat([1]));
   var best = val.indexOf(Math.max.apply(null, val));
   h += '<h2 class="sez">Netto mese per mese</h2>' + (best >= 0 && val[best] > 0 ? '<div class="nota" style="padding-top:0">Il mese migliore del ' + a + ': ' + esc(String(m.mesiNomi[best]).toLowerCase()) + ', ' + euroTondo(val[best]) + '</div>' : '') +
@@ -1862,7 +1933,91 @@ function spostaNum(d) {
   S.num = { a: a, m: me }; disegna();
 }
 
+// ======================= B4 (dalla 2026-12-24.3): ANALISI =======================
+/* Numeri → Analisi: anno su anno e marketplace (dal Registro), valore del magazzino (Listone × stima), più venduti e pezzi fermi
+ * (copie vendute dal registro Vendite eBay e dai movimenti). Solo lettura. */
+var FERMI_MESI = [3, 6, 12];
+function tabella(teste, righe) {
+  return '<div class="tab-wrap"><table class="reg-tab fissa"><thead><tr>' + teste.map(function (t, i) { return '<th' + (i ? ' class="n"' : '') + '>' + esc(t) + '</th>'; }).join('') + '</tr></thead><tbody>' + righe.map(function (r) {
+    return '<tr' + (r.cls ? ' class="' + r.cls + '"' : '') + '>' + r.c.map(function (x, i) { return '<td' + (i ? ' class="n"' : '') + '>' + x + '</td>'; }).join('') + '</tr>';
+  }).join('') + '</tbody></table></div>';
+}
+function valoreMagazzino(L) {
+  var per = {}, ord = [], tot = { copie: 0, pers: 0, carte: 0, valCarte: 0, senza: 0 };
+  L.pezzi.forEach(function (p) {
+    var s = per[p.scheda]; if (!s) { s = per[p.scheda] = { nome: p.scheda, copie: 0, pers: 0, carte: 0, valCarte: 0, senza: 0 }; ord.push(s); }
+    var t = p.tot || 0, c = p.carta || 0;
+    [s, tot].forEach(function (x) {
+      x.copie += t; x.pers += t * (p.prezzo.pers || 0); x.carte += c; x.valCarte += c * (p.prezzo.carta || 0);
+      if (!p.prezzo.pers) x.senza += t; if (!p.prezzo.carta) x.senza += c;
+    });
+  });
+  return { serie: ord.filter(function (s) { return s.copie || s.carte; }), tot: tot };
+}
+function vAnalisi() {
+  var h = testa('Analisi', '', true), m = CFG.conta ? dato('numeri', function () { return conta('numeri'); }) : null, L = listoneLocale(), v = dato('vendutiPezzi', function () { return api('vendutiPezzi'); });
+  var e0 = function (n) { return euro(Math.round(n), 0); };
+  if (m) {
+    var anni = m.anni.filter(function (a) { return m.totali[a] && (m.totali[a].vend || m.totali[a].acq); }).slice(-3), cel = function (s) { return s && !s.futuro ? e0(s.prof || 0) : '–'; };
+    h += '<h2 class="sez">Netto, anno su anno</h2>' + (anni.length < 2 ? '<p class="nota">C\'è un anno solo nel Registro: il confronto parte da gennaio.</p>' : '');
+    h += tabella(['Mese'].concat(anni), m.mesiNomi.map(function (n, i) { return { c: [esc(n)].concat(anni.map(function (a) { return cel(m.mesi[a][i]); })) }; })
+      .concat([{ cls: 'tot', c: ['Totale'].concat(anni.map(function (a) { return e0(m.totali[a].prof || 0); })) }]));
+    var a = m.annoOggi, per = m.periodi[a + '-0'], mks = per ? per.mks.filter(function (x) { return x.s.vend; }) : [];
+    if (mks.length) h += '<h2 class="sez">Dove conviene vendere, ' + a + '</h2><p class="nota">Quanto resta degli incassi dopo commissioni e spedizioni. Il costo dei pezzi non c\'è.</p>' +
+      tabella(['Marketplace', 'Vendite', 'Incassi', 'Spese', 'Resta', 'Resta %', 'Media vendita'], mks.map(function (x) {
+        var r = x.s.vend - (x.s.feeV || 0);
+        return { c: [esc(x.nome), x.s.nVend, e0(x.s.vend), e0(x.s.feeV || 0), e0(r), Math.round(r / x.s.vend * 100) + '%', x.s.media == null ? '–' : euro(x.s.media)] };
+      }));
+  } else if (CFG.conta) h += erroreBox('numeri', 'Leggo il Registro…');
+  if (!L) return h + '<div class="caricamento">Leggo il Listone…</div>';
+  var val = valoreMagazzino(L), t = val.tot;
+  h += '<h2 class="sez">Valore del magazzino<span class="dx">' + e0(t.pers + t.valCarte) + '</span></h2><p class="nota">Copie per la stima scritta nel Listone, comprese quelle della collezione.' + (t.senza ? ' ' + plur(t.senza, 'copia senza stima non è contata', 'copie senza stima non sono contate') + '.' : '') + '</p>' +
+    tabella(['Serie', 'Copie', 'Valore', 'Carte', 'Valore carte', 'Totale'], val.serie.map(function (s) { return { c: [esc(s.nome), s.copie, e0(s.pers), s.carte, e0(s.valCarte), e0(s.pers + s.valCarte)] }; })
+      .concat([{ cls: 'tot', c: ['Totale', t.copie, e0(t.pers), t.carte, e0(t.valCarte), e0(t.pers + t.valCarte)] }]));
+  if (!v) return h + erroreBox('vendutiPezzi', 'Leggo le vendite…');
+  var dalT = v.dal ? v.dal.split('-').reverse().join('/') : '', perK = {}, serie = {};
+  v.righe.forEach(function (r) { perK[r[0] + '|' + norm(r[1]) + '|' + r[2]] = r; serie[r[0]] = (serie[r[0]] || 0) + r[3]; });
+  h += '<h2 class="sez">I più venduti</h2><p class="nota">' + (dalT ? 'Vendite registrate dal ' + dalT + ', eBay e fuori eBay.' : 'Ancora nessuna vendita registrata.') + '</p>';
+  if (v.righe.length) h += tabella(['Pezzo', 'Serie', 'Vendute', 'Ultima'], v.righe.slice().sort(function (a, b) { return b[3] - a[3] || (a[4] < b[4] ? 1 : -1); }).slice(0, 20).map(function (r) {
+      return { c: [esc(r[1]) + (r[2] === 'carta' ? ' (carta)' : ''), esc(r[0]), r[3], r[4].split('-').reverse().join('/')] }; })) +
+    tabella(['Serie', 'Vendute'], Object.keys(serie).sort(function (a, b) { return serie[b] - serie[a]; }).map(function (s) { return { c: [esc(s), serie[s]] }; }));
+  var mesi = S.fermiMesi || 6, lim = new Date(); lim.setMonth(lim.getMonth() - mesi);
+  var limIso = lim.getFullYear() + '-' + String(lim.getMonth() + 1).padStart(2, '0') + '-' + String(lim.getDate()).padStart(2, '0');
+  var fermi = L.pezzi.filter(function (p) { var r = perK[p.scheda + '|' + norm(p.nome) + '|pers']; return p.vendibili.pers > 0 && (!r || r[4] < limIso); })
+    .map(function (p) { var r = perK[p.scheda + '|' + norm(p.nome) + '|pers']; return { p: p, v: p.vendibili.pers * (p.prezzo.pers || 0), u: r ? r[4] : '' }; }).sort(function (a, b) { return b.v - a.v; });
+  h += '<h2 class="sez">Pezzi fermi<span class="dx">' + fermi.length + '</span></h2><div class="chips filtri-mag">' + FERMI_MESI.map(function (n) { return '<button class="chip' + (n === mesi ? ' on' : '') + '" onclick="S.fermiMesi=' + n + ';disegna()">' + n + ' mesi</button>'; }).join('') + '</div>' +
+    '<p class="nota">Personaggi con copie vendibili e nessuna vendita da ' + mesi + ' mesi, dal valore più alto.' + (v.dal && v.dal > limIso ? ' Attenzione: le vendite sono registrate solo dal ' + dalT + ', quindi qui ci sono anche pezzi venduti prima.' : '') + '</p>' +
+    (fermi.length ? tabella(['Pezzo', 'Serie', 'Vendibili', 'Stima', 'Valore', 'Ultima vendita', 'Su eBay'], fermi.slice(0, 50).map(function (x) {
+      return { c: [esc(x.p.nome), esc(x.p.serie), x.p.vendibili.pers, x.p.prezzo.pers ? euro(x.p.prezzo.pers) : '–', e0(x.v), x.u ? x.u.split('-').reverse().join('/') : '–', x.p.ebay.pers || 'no'] }; })) : '<div class="vuoto"><b>Nessun pezzo fermo</b></div>') +
+    (fermi.length > 50 ? '<p class="nota">Ci sono altri ' + (fermi.length - 50) + ' pezzi.</p>' : '');
+  return h;
+}
+
 // ======================= SISTEMA =======================
+/** A6 (dalla 2026-12-24.3): ultimi errori degli script, dalle schede "_Errori" dei tre file */
+function erroriBox() {
+  var x = dato('errori', function () { return api('errori'); });
+  var h = '<h2 class="sez">Ultimi errori</h2>';
+  if (!x) return h + erroreBox('errori', 'Leggo gli errori…');
+  if (x.nonLetti.length) h += '<p class="nota">Non riesco a leggere: ' + esc(x.nonLetti.join(', ')) + '.</p>';
+  if (!x.lista.length) return h + '<p class="nota">Nessun errore registrato.</p>';
+  var nuovi = x.lista.filter(function (e) { return e.ultimo > x.visti; }).length;
+  h += x.lista.map(function (e) {
+    return '<div class="ctrl errore-riga' + (e.ultimo > x.visti ? '' : ' visto') + '"><span class="pallino ' + (e.ultimo > x.visti ? 'avviso' : '') + '"></span><div><div class="n">' + esc(e.progetto) + ' · ' + esc(e.funzione) + (e.volte > 1 ? ' ×' + e.volte : '') + '</div>' +
+      '<div class="r">' + esc(e.messaggio) + '</div><div class="r">' + esc(dataErrore(e.ultimo)) + '</div></div></div>';
+  }).join('');
+  return h + '<div class="azioni" style="padding:4px 16px 8px"><button class="btn2" onclick="copiaErrori()">Copia la lista</button>' + (nuovi ? '<button class="btn2" onclick="erroriVisti(this)">Segna come visti</button>' : '') + '</div>';
+}
+function dataErrore(iso) { var d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+function copiaErrori() {
+  var t = S.dati.errori.lista.map(function (e) { return dataErrore(e.ultimo) + ' | ' + e.progetto + ' | ' + e.funzione + ' | x' + e.volte + ' (dal ' + dataErrore(e.primo) + ') | ' + e.messaggio + (e.dove ? ' | ' + e.dove : ''); }).join('\n');
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Lista copiata: incollala nella chat con Claude'); }, function () { toast('Non riesco a copiare da qui', true); });
+}
+function erroriVisti(b) {
+  b.disabled = true;
+  apiScrivi('erroriVisti').then(function (x) { S.dati.errori = x; S.quando.errori = Date.now(); disegna(); toast('Segnati come visti'); }).catch(function (e) { b.disabled = false; errore(e); });
+}
+
 function vSistema() {
   var x = dato('sistema', function () { return api('sistema'); });
   if (!x) return testa('Sistema', '', true) + erroreBox('sistema', 'Leggo il Cervello…');
@@ -1886,7 +2041,7 @@ function vSistema() {
   if (date.length) h += '<h2 class="sez">Date da ricordare</h2>' + date.map(function (s) {
     return '<div class="data-riga"><span>' + esc(s.nome) + '</span><span class="g' + (s.giorni <= 30 ? ' vicina' : '') + '">' + esc(s.data) + '</span></div>';
   }).join('');
-  return h + vecchio('sistema');
+  return h + erroriBox() + vecchio('sistema');
 }
 
 /** C4 (dalla 2026-12-23.10): bottoni di Sistema. La porta ripara solo quello che il Cervello propone, poi rifà il giro e ridà lo stato */
@@ -2010,10 +2165,10 @@ function leggiRegistra() {
     if (!r.mk) { toast('Scegli dove l\'hai venduta', true); return; }
     if (!(inc > 0)) { toast('Scrivi l\'incasso per la riga del Registro', true); return; }
     if (!CFG.conta) { toast('Per scrivere nel Registro collega la Contabilità da Impostazioni', true); return; }
-    S.registra = { marketplace: r.mk, incasso: inc, testo: testo };
+    S.registra = { marketplace: r.mk, incasso: inc, testo: testo, idOp: nuovoId(), data: oggiIso() };
   } else S.registra = null;
   var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>';
-  api('leggi', { tipo: r.tipo, testo: testo }).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { disegnaRegistra(); errore(e); });
+  api('leggi', { tipo: r.tipo, testo: testo }).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
 }
 
 // ======================= TASTIERA (PC, dalla 2026-12-23.1) =======================
@@ -2152,7 +2307,7 @@ document.addEventListener('visibilitychange', function () {
   if (document.hidden || !CFG.base || fogloAperto()) return;
   Object.keys(S.quando).forEach(function (k) { if (Date.now() - S.quando[k] > 60000) dimentica(k); });
   S.notif.quando = 0;
-  disegna();
+  disegna(); codaInvia();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(function () {});
@@ -2182,6 +2337,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   if (m) { history.replaceState({}, '', '#oggi'); collega(decodeURIComponent(m[1])); }
   var h = leggiHash();
   if (h.vista !== 'oggi' && !history.state) { history.replaceState({}, '', '#oggi'); history.pushState({ v: 1 }, '', '#' + h.vista + (h.sotto ? '/' + h.sotto : '')); }
-  instrada(); badge();
+  instrada(); badge(); codaInvia();
   setTimeout(rinnovaPush, 4000);
 })();
