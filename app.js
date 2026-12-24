@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.5';
+var VERSIONE_APP = '2026-12-24.6';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.3' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -61,6 +61,7 @@ function porta(quale, azione, d, scrive) {
   var nomePorta = quale === 'dati' ? 'La porta della Contabilità' : quale === 'ann' ? 'La porta di Annunci e Planner' : 'La porta del Listone';   // 'ann' dalla 2026-12-23.9 (C2)
   if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : quale === 'ann' ? 'Annunci e Planner non collegato' : 'App non collegata al Listone'));
   attesa(1);
+  var t0 = Date.now();
   var corpo = { k: k, a: azione, d: d || {} };
   var r = scrive
     ? fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), redirect: 'follow' })
@@ -70,7 +71,7 @@ function porta(quale, azione, d, scrive) {
     var er = new Error(navigator.onLine === false ? 'Sei offline: ti mostro i dati dell\'ultima volta' : 'Google non risponde: riprova tra poco');
     er.rete = true; throw er;   // D3: chi scrive può mettere in coda
   }).then(function (t) {
-    attesa(-1);
+    attesa(-1); tempoSegna(quale, azione, t0);
     var j = null;
     try { j = JSON.parse(t); } catch (e) {}
     if (!j) { var ev = new Error(quale === 'dati'
@@ -92,6 +93,30 @@ var api = function (a, d) { return porta('api', a, d, false); };
 var apiScrivi = function (a, d) { return porta('api', a, d, true); };
 var conta = function (a, d) { return porta('dati', a, d, false); };
 var contaScrivi = function (a, d) { return porta('dati', a, d, true); };
+
+// ---------- tempi delle chiamate (dalla 2026-12-24.6, al posto di D4): restano su questo dispositivo, si vedono e si copiano da Sistema ----------
+/* Una riga = [porta azione, quando, millisecondi, apertura]. apertura = quando si è aperta (o ripresa) l'app, solo per le chiamate partite nei primi
+ * 3 secondi. Niente argomenti né chiavi. Una chiamata finita con l'app in secondo piano non conta: il telefono la rallenta. */
+var TEMPI_MAX = 200, tempiApertura = Date.now(), tempiNascosta = 0;
+document.addEventListener('visibilitychange', function () { if (document.hidden) tempiNascosta = Date.now(); else tempiApertura = Date.now(); });
+function tempiLeggi() { try { return JSON.parse(localStorage.getItem('gloryTempi') || '[]'); } catch (e) { return []; } }
+function tempoSegna(quale, azione, t0) {
+  if (document.hidden || tempiNascosta >= t0) return;
+  try { localStorage.setItem('gloryTempi', JSON.stringify(tempiLeggi().concat([[(quale === 'dati' ? 'Contabilità ' : quale === 'ann' ? 'Annunci ' : 'Listone ') + azione, t0, Date.now() - t0,
+    t0 - tempiApertura < 3000 ? tempiApertura : 0]]).slice(-TEMPI_MAX))); } catch (e) {}
+}
+/** { chiamate: [{ nome, n, ultimo, meta, max }] dalla più lenta, aperture: [{ t, ms, lenta }] dalla più recente } (meta = tempo mediano) */
+function tempiRiassunto() {
+  var per = {}, ap = {};
+  tempiLeggi().forEach(function (x) {
+    (per[x[0]] = per[x[0]] || []).push(x[2]);
+    if (x[3]) { var a = ap[x[3]] = ap[x[3]] || { t: x[3], ms: 0, lenta: '' }, fine = x[1] + x[2] - x[3]; if (fine > a.ms) { a.ms = fine; a.lenta = x[0]; } }
+  });
+  return { chiamate: Object.keys(per).map(function (k) { var v = per[k].slice().sort(function (a, b) { return a - b; }); return { nome: k, n: v.length, ultimo: per[k][v.length - 1], meta: v[Math.floor((v.length - 1) / 2)], max: v[v.length - 1] }; })
+      .sort(function (a, b) { return b.meta - a.meta; }),
+    aperture: Object.keys(ap).map(function (k) { return ap[k]; }).sort(function (a, b) { return b.t - a.t; }).slice(0, 10) };
+}
+function sec(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
 
 /** dato da mostrare subito (ultima copia sul telefono) e da aggiornare in sottofondo */
 function dato(chiave, prendi, forza) {
@@ -2012,6 +2037,23 @@ function erroriBox() {
   }).join('');
   return h + '<div class="azioni" style="padding:4px 16px 8px"><button class="btn2" onclick="copiaErrori()">Copia la lista</button>' + (nuovi ? '<button class="btn2" onclick="erroriVisti(this)">Segna come visti</button>' : '') + '</div>';
 }
+/** tempi delle chiamate dell'app (dalla 2026-12-24.6) */
+function tempiBox() {
+  var r = tempiRiassunto(), h = '<h2 class="sez">Tempi dell\'app</h2>';
+  if (!r.chiamate.length) return h + '<p class="nota">Ancora nessuna misura.</p>';
+  h += '<p class="nota">Quanto rispondono i fogli Google su questo dispositivo, dalla più lenta.' + (r.aperture.length ? ' Ultima apertura: ' + sec(r.aperture[0].ms) + ', per ultima ' + esc(r.aperture[0].lenta) + '.' : '') + '</p>';
+  h += tabella(['Chiamata', 'Volte', 'Di solito', 'Massimo'], (S.tuttiTempi ? r.chiamate : r.chiamate.slice(0, 6)).map(function (x) { return { c: [esc(x.nome), x.n, sec(x.meta), sec(x.max)] }; }));
+  if (!S.tuttiTempi && r.chiamate.length > 6) h += '<button class="btn-testo" style="margin:4px 8px" onclick="S.tuttiTempi=true;disegna()">Mostra tutte le ' + r.chiamate.length + ' chiamate</button>';
+  return h + '<div class="azioni" style="padding:4px 16px 8px"><button class="btn2" onclick="copiaTempi()">Copia i tempi</button></div>';
+}
+function tempiTesto() {
+  var r = tempiRiassunto();
+  return ['Tempi app ' + VERSIONE_APP + (suPC() ? ', PC' : ', telefono'), 'Aperture (fino all\'ultima risposta):'].concat(r.aperture.map(function (a) { return dataErrore(new Date(a.t).toISOString()) + ' | ' + sec(a.ms) + ' | ultima ' + a.lenta; }),
+    ['Chiamate: volte | ultima | di solito | massimo'], r.chiamate.map(function (x) { return x.nome + ' | ' + x.n + ' | ' + sec(x.ultimo) + ' | ' + sec(x.meta) + ' | ' + sec(x.max); })).join('\n');
+}
+function copiaTempi() {
+  (navigator.clipboard ? navigator.clipboard.writeText(tempiTesto()) : Promise.reject()).then(function () { toast('Tempi copiati: incollali nella chat con Claude'); }, function () { toast('Non riesco a copiare da qui', true); });
+}
 function dataErrore(iso) { var d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
 function copiaErrori() {
   var t = S.dati.errori.lista.map(function (e) { return dataErrore(e.ultimo) + ' | ' + e.progetto + ' | ' + e.funzione + ' | x' + e.volte + ' (dal ' + dataErrore(e.primo) + ') | ' + e.messaggio + (e.dove ? ' | ' + e.dove : ''); }).join('\n');
@@ -2045,7 +2087,7 @@ function vSistema() {
   if (date.length) h += '<h2 class="sez">Date da ricordare</h2>' + date.map(function (s) {
     return '<div class="data-riga"><span>' + esc(s.nome) + '</span><span class="g' + (s.giorni <= 30 ? ' vicina' : '') + '">' + esc(s.data) + '</span></div>';
   }).join('');
-  return h + erroriBox() + vecchio('sistema');
+  return h + erroriBox() + tempiBox() + vecchio('sistema');
 }
 
 /** C4 (dalla 2026-12-23.10): bottoni di Sistema. La porta ripara solo quello che il Cervello propone, poi rifà il giro e ridà lo stato */
