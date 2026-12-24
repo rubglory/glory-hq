@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.1';
+var VERSIONE_APP = '2026-12-24.2';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-24.1', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-24.2', dati: '2026-12-23.2' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -294,7 +294,7 @@ function disegna() {
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   v.innerHTML = f();
-  if (foc && document.getElementById(foc) && /^(q|testoPrev|qConti)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+  if (foc && document.getElementById(foc) && /^(q|qGr|testoPrev|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
 function testa(titolo, extra, conIndietro) {
   return '<header class="testa"><span class="strisce"></span>' +
@@ -558,7 +558,7 @@ function pezzo(x, i, arr) {
 var tRic = null;
 function ricalcola() {
   clearTimeout(tRic);
-  tRic = setTimeout(function () { api('anteprima', { prop: S.prop }).then(function (p) { if (S.prop) mostraProp(p); }).catch(errore); }, 150);
+  tRic = setTimeout(function () { (S.prop.griglia ? apiScrivi : api)('anteprima', { prop: S.prop }).then(function (p) { if (S.prop) mostraProp(p); }).catch(errore); }, 150);
 }
 function setRiga(i, k, v) { S.prop.righe[i][k] = v; S.prop.cambiato = ''; mostraProp(S.prop); ricalcola(); }
 function setAvv(i) { S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraProp(S.prop); ricalcola(); }
@@ -580,7 +580,7 @@ function applica() {
     if (!r.ok) { mostraProp(r.proposta); if (R && R.fatto) toast('Riga scritta nel Registro: controlla i pezzi e conferma', true); return; }
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
-    dimentica('oggi'); dimentica('contaOggi'); listoneCambiato();
+    dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
     chiudiFoglio(); disegna();
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
   }).catch(function (e) { if (b) b.disabled = false; errore(e); });
@@ -721,6 +721,7 @@ function vMagazzino() {
   if (S.sotto === 'storico') return vStorico();
   if (S.sotto === 'ebay') return vVenditeEbay();   // B3 (dalla 2026-12-23.7)
   if (S.sotto === 'roma') return vPortare();
+  if (S.sotto === 'griglia') return vGriglia();   // F2 (dalla 2026-12-24.2)
   var h = '<header class="testa"><span class="strisce"></span><h1 style="margin-bottom:14px">Magazzino</h1>' +
     '<label class="cerca">' + ICO.cerca + '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Cerca nel Listone" value="' + esc(S.cerca) + '" oninput="scriviCerca(this.value)" aria-label="Cerca nel Listone"></label></header>';
   var L = listoneLocale();
@@ -743,6 +744,10 @@ function vMagazzino() {
   }
   var st = dato('stato', function () { return api('stato'); });
   h += '<h2 class="sez">Dal magazzino</h2>';
+  if (suPC()) {   // F2 (dalla 2026-12-24.2)
+    var nGr = Object.keys(gr().mod).length + Object.keys(gr().arr).length;
+    h += '<a class="voce" href="#magazzino/griglia"><span class="corpo"><span class="t1">Griglia</span><span class="t2">' + (nGr ? plur(nGr, 'pezzo ancora da salvare', 'pezzi ancora da salvare') : 'Quantità, prezzi e arrivi di tanti pezzi insieme, come nel foglio') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  }
   h += '<a class="voce" href="#magazzino/roma"><span class="corpo"><span class="t1">Da portare a Roma</span><span class="t2">Personaggi con poche copie a Roma e altre a Prato</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/ebay"><span class="corpo"><span class="t1">Vendite eBay</span><span class="t2">Il registro delle vendite scalate dal Listone' + (suPC() ? ', in tabella' : '') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla con due tocchi</span></span><span class="chev">' + ICO.chev + '</span></a>';
@@ -935,6 +940,246 @@ function salvaCorreggi(k) {
   catena.then(function () {
     listoneCambiato(); dimenticaStorico(); chiudiFoglio(); S.cercaRis = null; disegna(); toast(msg.join(' · '));
   }).catch(function (e) { b.disabled = false; listoneCambiato(); if (msg.length) toast(msg.join(' · ') + ' — poi: ' + e.message, true); else errore(e); });
+}
+
+// ======================= F2 (dalla 2026-12-24.2): GRIGLIA DEL MAGAZZINO, SU PC =======================
+/* Magazzino → Griglia: una serie come nel foglio, da cambiare con tastiera e mouse. Due modalità:
+ *  - Correggi: il numero scritto è quello che va nel Listone (TOT, Roma, Carte, prezzi, note); −1 Roma toglie da TOT e Roma, −1 Prato solo dal TOT;
+ *  - Arrivi: quante copie sono arrivate; dove vanno (Roma, Prato, cesto) lo decide il Listone con le regole di Registra → Arrivo.
+ * Le modifiche non salvate restano sul PC (localStorage). "da" è il valore visto al primo tocco: se intanto cambia, il pezzo non si salva. */
+var GR_CAMPI = [['tot', 'TOT'], ['roma', 'Roma'], ['carta', 'Carte'], ['prezzoPers', '€ pers.'], ['prezzoCarta', '€ carta'], ['note', 'Note']];
+var GR_NOMI = { tot: 'TOT', roma: 'Roma', carta: 'Carte', prezzoPers: 'Prezzo', prezzoCarta: 'Prezzo carta', note: 'Note' };
+function gr() {
+  if (!S.gr) {
+    var c = null; try { c = JSON.parse(localStorage.getItem('gloryGriglia') || 'null'); } catch (e) {}
+    S.gr = { modo: (c && c.modo) || 'correggi', serie: c ? c.serie : null, q: '', mod: (c && c.mod) || {}, arr: (c && c.arr) || {} };
+  }
+  return S.gr;
+}
+function grRicorda() { try { localStorage.setItem('gloryGriglia', JSON.stringify({ modo: S.gr.modo, serie: S.gr.serie, mod: S.gr.mod, arr: S.gr.arr })); } catch (e) {} }
+function grK(p) { return p.scheda + '|' + p.row; }
+function grVal(p, c) { var v = c === 'prezzoPers' ? p.prezzo.pers : c === 'prezzoCarta' ? p.prezzo.carta : p[c]; return v === undefined ? null : v; }
+function grC(p, c) {   // la colonna c'è per questo pezzo?
+  return c === 'note' || (c === 'prezzoPers' ? p.vendibili.pers != null : c === 'prezzoCarta' ? p.vendibili.carta != null : p[c] != null);
+}
+function grMostra(c, v) { return v == null ? '' : /^prezzo/.test(c) ? String(v).replace('.', ',') : String(v); }
+/** quello che c'è scritto nella cella (testo) */
+function grTesto(p, c) { var m = gr().mod[grK(p)]; m = m && m.c[c]; return m ? m.a : grMostra(c, grVal(p, c)); }
+/** testo → valore; undefined se non è valido */
+function grLeggi(c, t) {
+  t = String(t).trim();
+  if (c === 'note') return t;
+  if (/^prezzo/.test(c)) return /^\d{1,5}([.,]\d{1,2})?$/.test(t) ? Number(t.replace(',', '.')) : undefined;
+  return /^\d{1,4}$/.test(t) ? Number(t) : undefined;
+}
+function grMetti(p, c, t) {
+  var g = gr(), k = grK(p), m = g.mod[k] || (g.mod[k] = { nome: p.nome, serie: p.serie, c: {} }), da = m.c[c] ? m.c[c].da : grVal(p, c);
+  var v = grLeggi(c, t);
+  if (v === (c === 'note' ? String(da || '').trim() : da) || (da == null && String(t).trim() === '')) delete m.c[c]; else m.c[c] = { da: da, a: String(t) };
+  if (!Object.keys(m.c).length) delete g.mod[k];
+  grRicorda();
+}
+/** cosa non va in un pezzo modificato ('' se è tutto a posto) */
+function grProblema(p, m) {
+  if (!p || p.nome !== m.nome) return 'nel foglio questa riga è cambiata';
+  var out = '';
+  Object.keys(m.c).forEach(function (c) {
+    var x = m.c[c], ora = grVal(p, c);
+    if (out) return;
+    if ((c === 'note' ? String(ora || '').trim() !== String(x.da || '').trim() : ora !== x.da)) out = c === 'note' ? 'le note sono cambiate nel foglio' : GR_NOMI[c] + ' è cambiato: era ' + (x.da == null ? 'vuoto' : grMostra(c, x.da)) + ', ora è ' + (ora == null ? 'vuoto' : grMostra(c, ora));
+    else if (grLeggi(c, x.a) === undefined) out = GR_NOMI[c] + ': ' + (/^prezzo/.test(c) ? 'scrivi un prezzo (es. 4,50)' : 'scrivi un numero intero');
+  });
+  return out;
+}
+function grPezzo(k) { if (S.grDi !== S.listone) { S.grDi = S.listone; S.grMappa = {}; S.listone.pezzi.forEach(function (p) { S.grMappa[grK(p)] = p; }); } return S.grMappa[k]; }
+
+function vGriglia() {
+  var g = gr(), L = listoneLocale(), h = testa('Griglia', '<div class="schede"><button class="' + (g.modo === 'correggi' ? 'on' : '') + '" onclick="grModo(\'correggi\')">Correggi</button>' +
+    '<button class="' + (g.modo === 'arrivi' ? 'on' : '') + '" onclick="grModo(\'arrivi\')">Arrivi</button></div>', true);
+  if (!suPC()) return h + '<div class="vuoto"><b>La griglia è per il PC</b>Sul telefono cerca il pezzo in Magazzino e usa Correggi, oppure Registra per gli arrivi.</div>';
+  if (!L) return h + (S.listoneErr ? '<div class="vuoto"><b>Listone non letto</b>' + esc(S.listoneErr.e.message) + '<br><button class="btn2" onclick="listoneLocale(true);disegna()">Riprova</button></div>' : '<div class="caricamento">Leggo il Listone…</div>');
+  var schede = [], visti = {};
+  L.pezzi.forEach(function (p) { if (!visti[p.scheda]) { visti[p.scheda] = 1; schede.push(p.scheda); } });
+  if (g.serie === null || (g.serie && !visti[g.serie])) g.serie = schede[0];
+  h += '<div class="gr-su"><div class="chips">' + schede.concat(['']).map(function (s) {
+    return '<button class="chip' + (g.serie === s && !g.q ? ' on' : '') + '" data-serie="' + esc(s) + '" onclick="grSerie(this.getAttribute(\'data-serie\'))">' + esc(s || 'Tutte') + '</button>';
+  }).join('') + '</div><label class="cerca">' + ICO.cerca + '<input id="qGr" type="search" autocomplete="off" placeholder="Cerca in tutte le serie" value="' + esc(g.q) + '" oninput="grCerca(this.value)" aria-label="Cerca nella griglia"></label>' +
+    '<p class="nota">' + (g.modo === 'arrivi' ? 'Scrivi quante copie sono arrivate: Roma, Prato o cesto li sceglie il Listone, come in Registra. '
+      : 'Il numero scritto è quello che va nel Listone. Prato si calcola da solo. ') + 'Invio scende, Tab va avanti, + e − cambiano di 1, Esc rimette com\'era. ' +
+    'Listone delle ' + parti(new Date(L.t || Date.now())).ora + (S.listoneCarica ? ' · aggiorno…' : '') + ' <button class="btn-testo" onclick="listoneLocale(true);disegna()">Aggiorna</button></p></div>';
+  return h + '<div id="grTab">' + grTabella() + '</div><div id="grBarra" class="barra-portati">' + grBarra() + '</div>';
+}
+function grTabella() {
+  var g = gr(), L = S.listone, arr = g.modo === 'arrivi', q = g.q.trim(), sez = null;
+  var l = q.length >= 2 ? cercaLocale(q, L) : L.pezzi.filter(function (p) { return !g.serie || p.scheda === g.serie; });
+  if (!l.length) return '<div class="vuoto"><b>Niente nel Listone</b>Prova con meno lettere.</div>';
+  var h = '<table class="gr-tab"><thead><tr><th>Nome</th>' + (arr ? '<th>TOT</th><th>Roma</th><th>Prato</th><th>Carte</th><th>Arrivati</th><th>Carte arrivate</th>'
+    : '<th>TOT</th><th>Roma</th><th>Prato</th><th>Carte</th><th>Venduto</th><th>€ pers.</th><th>€ carta</th><th>Note</th>') +
+    '</tr></thead><tbody onkeydown="grTasto(event)" oninput="grScrive(event)" onclick="grClic(event)" onfocusin="if(event.target.select)event.target.select()">';
+  l.forEach(function (p) {
+    var s = (g.serie && !q ? '' : p.serie + ' · ') + (p.popolo || '');
+    if (s !== sez) { sez = s; if (s) h += '<tr class="gr-sez"><td colspan="' + (arr ? 7 : 9) + '">' + esc(s) + '</td></tr>'; }
+    h += grRiga(p, arr);
+  });
+  return h + '</tbody></table>';
+}
+function grRiga(p, arr) {
+  var k = grK(p), id = 'gr-' + p.ordine + '-' + p.row + '-', st = grStato(p), n = function (x) { return x == null ? '–' : x; };
+  var cella = function (c, cls) {
+    if (!grC(p, c)) return '<td class="n">–</td>';
+    return '<td class="' + cls + '"><input id="' + id + c + '" data-c="' + c + '" class="' + (st.c[c] || '') + '" autocomplete="off"' + (c === 'note' ? '' : ' inputmode="decimal"') + ' value="' + esc(grTesto(p, c)) + '" aria-label="' + esc(GR_NOMI[c] + ' di ' + p.nome) + '"></td>';
+  };
+  var h = '<tr data-k="' + esc(k) + '" class="' + st.cls + '"><td class="gr-nome">' + esc(p.nome) + (p.signore ? ' <span class="signore">S</span>' : '') + '<span class="gr-err">' + st.err + '</span></td>';
+  if (arr) {
+    var a = gr().arr[k] || {}, ar = function (c, lab) {
+      return '<td class="n gr-arr"><input id="' + id + c + '" data-c="' + c + '" inputmode="numeric" autocomplete="off" class="' + (a[c] ? 'mod' : '') + '" value="' + esc(a[c] || '') + '" aria-label="' + esc(lab + ' di ' + p.nome) + '"><button tabindex="-1" class="gr-b" data-az="piu-' + c + '" aria-label="Una in più">+1</button></td>';
+    };
+    return h + '<td class="n">' + n(p.tot) + '</td><td class="n">' + n(p.roma) + '</td><td class="n">' + n(p.prato) + '</td><td class="n">' + n(p.carta) + '</td>' +
+      (p.tot == null ? '<td class="n">–</td>' : ar('pers', 'Copie arrivate')) + (p.carta == null ? '<td class="n">–</td>' : ar('carta', 'Carte arrivate')) + '</tr>';
+  }
+  var b = function (az, t, ok, tit) { return '<button tabindex="-1" class="gr-b" data-az="' + az + '"' + (ok ? '' : ' disabled') + ' title="' + tit + '">' + t + '</button>'; };
+  return h + cella('tot', 'n') + cella('roma', 'n') + '<td class="n gr-prato">' + n(st.prato) + '</td>' + cella('carta', 'n') +
+    '<td class="gr-azioni">' + b('roma', '−1 Roma', st.puoRoma, 'Venduto da Roma: TOT −1 e Roma −1') + b('prato', '−1 Prato', st.puoPrato, 'Venduto da Prato: TOT −1') + b('carta', '−1 Carta', st.puoCarta, 'Venduta la carta: Carte −1') + '</td>' +
+    cella('prezzoPers', 'n') + cella('prezzoCarta', 'n') + cella('note', 'gr-note') + '</tr>';
+}
+/** classi, avviso, Prato e bottoni di una riga, con le modifiche in corso */
+function grStato(p) {
+  var g = gr(), m = g.modo === 'correggi' && g.mod[grK(p)], out = { c: {}, cls: '', err: '' };
+  if (m) {
+    var pr = grProblema(p, m);
+    Object.keys(m.c).forEach(function (c) { out.c[c] = grLeggi(c, m.c[c].a) === undefined ? 'mod male' : 'mod'; });
+    out.cls = pr ? 'gr-no' : 'gr-si';
+    if (pr) out.err = esc(pr) + ' <button tabindex="-1" class="btn-testo" data-az="rifai">Togli la modifica</button>';
+  }
+  var t = grLeggi('tot', grTesto(p, 'tot')), r = grLeggi('roma', grTesto(p, 'roma')), c = grLeggi('carta', grTesto(p, 'carta'));
+  out.prato = t === undefined || r === undefined ? null : Math.max(0, t - r - 1);   // una copia è della collezione, come nel resto dell'app
+  out.puoRoma = t > 0 && r > 0; out.puoPrato = t > 0 && t > (r || 0); out.puoCarta = c > 0;
+  return out;
+}
+/** aggiorna la riga senza ridisegnare la tabella (il cursore resta dov'è) */
+function grAggiorna(p, tr) {
+  if (tr) {
+    var st = grStato(p), arr = gr().modo === 'arrivi', a = gr().arr[grK(p)] || {};
+    tr.className = st.cls; tr.querySelector('.gr-err').innerHTML = st.err;
+    Array.prototype.forEach.call(tr.querySelectorAll('input'), function (i) {
+      var c = i.getAttribute('data-c'), v = arr ? String(a[c] || '') : grTesto(p, c);
+      i.className = arr ? (a[c] ? 'mod' : '') : st.c[c] || ''; if (i.value !== v) i.value = v;
+    });
+    if (!arr) {
+      tr.querySelector('.gr-prato').textContent = st.prato == null ? '–' : st.prato;
+      [['roma', st.puoRoma], ['prato', st.puoPrato], ['carta', st.puoCarta]].forEach(function (x) { tr.querySelector('[data-az="' + x[0] + '"]').disabled = !x[1]; });
+    }
+  }
+  S.armato = null;
+  var b = document.getElementById('grBarra'); if (b) b.innerHTML = grBarra();
+}
+function grMettiArr(p, c, t) {
+  var g = gr(), k = grK(p), a = g.arr[k] || (g.arr[k] = {}), n = Math.min(99, Number(String(t).replace(/\D/g, '')) || 0);
+  if (n) a[c] = n; else delete a[c];
+  if (!a.pers && !a.carta) delete g.arr[k];
+  grRicorda();
+}
+function grScrive(e) {
+  var tr = e.target.closest('tr[data-k]'), c = e.target.getAttribute('data-c'), p = tr && grPezzo(tr.getAttribute('data-k')); if (!p || !c) return;
+  if (gr().modo === 'arrivi') grMettiArr(p, c, e.target.value); else grMetti(p, c, e.target.value);
+  grAggiorna(p, tr);
+}
+function grTasto(e) {
+  var i = e.target, c = i.getAttribute('data-c'), tr = i.closest('tr[data-k]'); if (!c || !tr || e.ctrlKey || e.metaKey || e.altKey) return;
+  var p = grPezzo(tr.getAttribute('data-k')), arr = gr().modo === 'arrivi';
+  if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    var su = e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey), t = tr, el = null;
+    while (!el && (t = su ? t.previousElementSibling : t.nextElementSibling)) el = t.querySelector('input[data-c="' + c + '"]');
+    if (el) el.focus();
+  } else if ((e.key === '+' || e.key === '-') && c !== 'note') {
+    e.preventDefault();
+    var v = arr ? Number(i.value) || 0 : grLeggi(c, i.value || '0'); if (v === undefined) return;
+    v = Math.max(0, v + (e.key === '+' ? 1 : -1));
+    if (arr) grMettiArr(p, c, v); else grMetti(p, c, grMostra(c, Math.round(v * 100) / 100));
+    grAggiorna(p, tr);
+  } else if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation();
+    if (arr) grMettiArr(p, c, 0); else { var m = gr().mod[grK(p)]; if (m) { delete m.c[c]; if (!Object.keys(m.c).length) delete gr().mod[grK(p)]; grRicorda(); } }
+    grAggiorna(p, tr); i.select();
+  }
+}
+function grClic(e) {
+  var b = e.target.closest('[data-az]'), tr = b && b.closest('tr[data-k]'), p = tr && grPezzo(tr.getAttribute('data-k')); if (!p || b.disabled) return;
+  var az = b.getAttribute('data-az'), k = grK(p), meno = function (c) { grMetti(p, c, String(grLeggi(c, grTesto(p, c)) - 1)); };
+  if (az === 'rifai') { delete gr().mod[k]; grRicorda(); }
+  else if (az === 'piu-pers' || az === 'piu-carta') { var c = az.slice(4); grMettiArr(p, c, ((gr().arr[k] || {})[c] || 0) + 1); }
+  else if (az === 'roma') { meno('tot'); meno('roma'); }
+  else if (az === 'prato') meno('tot');
+  else if (az === 'carta') meno('carta');
+  grAggiorna(p, tr);
+}
+function grModo(m) { gr().modo = m; grRicorda(); S.armato = null; disegna(); }
+function grSerie(s) { gr().serie = s; gr().q = ''; grRicorda(); disegna(); }
+var tGr = null;
+function grCerca(v) { gr().q = v; clearTimeout(tGr); tGr = setTimeout(function () { var t = document.getElementById('grTab'); if (t) t.innerHTML = grTabella(); }, 150); }
+/** modifiche pronte e ferme (tutte le serie, non solo quella aperta) */
+function grConta() {
+  var g = gr(), out = { pronte: [], ferme: [], copie: 0, arrivi: [] };
+  Object.keys(g.mod).forEach(function (k) { var p = grPezzo(k), m = g.mod[k], e = grProblema(p, m); (e ? out.ferme : out.pronte).push({ k: k, p: p, m: m, err: e }); });
+  Object.keys(g.arr).forEach(function (k) { var p = grPezzo(k); if (p) { out.arrivi.push({ k: k, p: p, a: g.arr[k] }); out.copie += (g.arr[k].pers || 0) + (g.arr[k].carta || 0); } });
+  return out;
+}
+function grBarra() {
+  var c = grConta(), arr = gr().modo === 'arrivi', n = arr ? c.arrivi.length : c.pronte.length + c.ferme.length;
+  if (!n) return '';
+  return '<div class="gr-barra"><button class="btn2" onclick="grSvuota()">' + (S.armato === 'griglia' ? 'Tocca di nuovo per svuotare' : 'Svuota') + '</button>' +
+    (!arr && c.ferme.length ? '<span class="gr-ferme">' + plur(c.ferme.length, 'pezzo da rivedere', 'pezzi da rivedere') + ': ' + esc(c.ferme.slice(0, 3).map(function (x) { return x.m.nome + ' (' + x.m.serie + ')'; }).join(', ')) + (c.ferme.length > 3 ? '…' : '') + '</span>' : '') +
+    '<button class="btn" id="grSalva" onclick="' + (arr ? 'grConfermaArrivi()' : 'grConferma()') + '"' + (arr || c.pronte.length ? '' : ' disabled') + '>' +
+    (arr ? 'Controlla ' + plur(c.copie, 'arrivo', 'arrivi') : 'Salva ' + plur(c.pronte.length, 'pezzo', 'pezzi')) + '</button></div>';
+}
+function grSvuota() {
+  if (S.armato !== 'griglia') { S.armato = 'griglia'; document.getElementById('grBarra').innerHTML = grBarra(); return; }
+  S.armato = null; if (gr().modo === 'arrivi') S.gr.arr = {}; else S.gr.mod = {}; grRicorda(); disegna();
+}
+function grConferma() {
+  var l = grConta().pronte; if (!l.length) return;
+  if (l.length > 300) { toast('Sono più di 300 pezzi: salvane 300 alla volta', true); return; }
+  apriFoglio('<p class="aiuto" style="margin-top:0">Cambio nel Listone:</p><div class="card" style="margin:8px 0 0">' + l.map(function (x) {
+    var v = function (c) { return grLeggi(c, grTesto(x.p, c)); }, t = v('tot'), r = v('roma');
+    return '<div class="gr-cambio"><b>' + esc(x.p.nome) + '</b> <span class="det">· ' + esc(x.p.serie) + '</span><br>' + GR_CAMPI.filter(function (c) { return x.m.c[c[0]]; }).map(function (c) {
+      var m = x.m.c[c[0]];
+      return c[0] === 'note' ? 'Note: ' + esc(m.a.trim() || 'vuote') : GR_NOMI[c[0]] + ' ' + (m.da == null ? 'vuoto' : grMostra(c[0], m.da)) + ' → <b>' + esc(m.a) + '</b>';
+    }).join(', ') + (t !== undefined && r !== undefined && r > t ? '<div class="msg-err">Roma è più del TOT: controlla</div>' : '') + '</div>';
+  }).join('') + '</div><label class="lab" for="grMotivo">Perché (facoltativo, va nello Storico)</label><input class="campo" id="grMotivo" placeholder="es. inventario di dicembre">' +
+    '<p class="aiuto">È un movimento solo: se ti sei sbagliato, lo annulli dallo Storico. Le vendite scritte nel Registro confermale da Vendite, non da qui, altrimenti si scalano due volte.</p>' +
+    '<button class="btn largo" style="margin-top:14px" id="grOk" onclick="grInvia()">Salva ' + plur(l.length, 'pezzo', 'pezzi') + '</button>', 'Controlla e salva');
+}
+function grInvia() {
+  var l = grConta().pronte, b = document.getElementById('grOk'); if (!l.length) return; b.disabled = true;
+  apiScrivi('correggiGruppo', { motivo: document.getElementById('grMotivo').value, pezzi: l.map(function (x) {
+    return { scheda: x.p.scheda, riga: x.p.row, nome: x.p.nome, campi: Object.keys(x.m.c).map(function (c) { return { campo: c, da: x.m.c[c].da, a: grLeggi(c, x.m.c[c].a) }; }) };
+  }) }).then(function (r) {
+    r.fatti.forEach(function (f) {   // subito anche nel Listone in memoria, poi si rilegge
+      var k = f.scheda + '|' + f.riga, p = grPezzo(k), m = S.gr.mod[k]; if (!p || !m) return;
+      Object.keys(m.c).forEach(function (c) { var v = grLeggi(c, m.c[c].a); if (c === 'prezzoPers') p.prezzo.pers = v; else if (c === 'prezzoCarta') p.prezzo.carta = v; else p[c] = v; });
+      if (p.tot != null && p.roma != null) p.prato = Math.max(0, p.tot - p.roma - 1);
+      delete S.gr.mod[k];
+    });
+    grRicorda();
+    if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
+    dimenticaStorico(); dimentica('oggi'); dimentica('portare'); chiudiFoglio(); listoneLocale(true); disegna();
+    toast(r.messaggio + (r.fermati.length ? '. Fermi: ' + r.fermati.slice(0, 3).map(function (f) { return f.nome + ' (' + f.errore + ')'; }).join(', ') + (r.fermati.length > 3 ? ' e altri ' + (r.fermati.length - 3) : '') : ''), !!r.fermati.length);
+  }).catch(function (e) { b.disabled = false; listoneLocale(true); errore(e); });
+}
+/** Arrivi: la stessa anteprima e conferma di Registra → Arrivo (regole del Listone, valori ricontrollati al momento di scrivere) */
+function grConfermaArrivi() {
+  var l = grConta().arrivi, righe = []; if (!l.length) return;
+  l.forEach(function (x) { ['pers', 'carta'].forEach(function (c) {
+    if (x.a[c]) righe.push({ scheda: x.p.scheda, row: x.p.row, nome: x.p.nome, serie: x.p.serie, scritto: '', cosa: c, qta: x.a[c], includi: true, stato: 'ok' });
+  }); });
+  S.registra = null;
+  apriFoglio('<div class="caricamento">Calcolo dove vanno…</div>', 'Arrivo');
+  apiScrivi('anteprima', { prop: { tipo: 'arrivo', testo: 'griglia dell\'app', origine: null, avvisi: [], righe: righe, griglia: true } }).then(function (p) { if (fogloAperto()) mostraProp(p); }).catch(function (e) { chiudiFoglio(); errore(e); });
+}
+function grArriviFatti(p) {
+  p.righe.forEach(function (x) { var k = x.scheda + '|' + x.row, a = gr().arr[k]; if (x.includi && a) { delete a[x.cosa]; if (!a.pers && !a.carta) delete S.gr.arr[k]; } });
+  grRicorda(); dimenticaStorico(); dimentica('portare'); listoneLocale(true);
 }
 
 // ======================= CONTI (dalla 2026-12-23.2): righe del Registro di ogni tipo, note, rimborsi, correzioni =======================

@@ -447,3 +447,33 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 /* ---------- C4 (dalla 2026-12-23.10): bottoni di riparazione in Sistema ---------- */
 .ctrl .azioni.ripara { padding: 8px 0 2px; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .ctrl .azioni.ripara .btn2 { font-size: 13.5px; }
+
+/* ---------- F2 (dalla 2026-12-24.2): griglia del magazzino su PC ---------- */
+.gr-su { padding: 12px 16px 0; }
+.gr-su .chips { gap: 6px; padding-left: 0; padding-right: 0; }
+.gr-su .chip { min-height: 30px; height: 30px; padding: 0 11px; font-size: 12.5px; }
+.gr-cambio { padding: 8px 0; line-height: 1.5; }
+.gr-cambio + .gr-cambio { border-top: 1px solid var(--riga); }
+.gr-su .cerca { margin-top: 10px; }
+.gr-su .nota { padding-left: 0; padding-right: 0; }
+#grTab { padding: 0 16px; }
+.gr-tab { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.gr-tab th { position: sticky; top: 0; z-index: 2; background: var(--fondo); color: var(--tenue); font-weight: 600; font-size: 13px; text-align: center; padding: 8px 6px; border-bottom: 1px solid var(--riga); white-space: nowrap; }
+.gr-tab th:first-child, .gr-tab th:last-child { text-align: left; }
+.gr-tab td { padding: 3px 5px; border-bottom: 1px solid var(--riga); }
+.gr-tab td.n { text-align: center; white-space: nowrap; }
+.gr-tab .gr-sez td { padding: 14px 5px 5px; font-weight: 600; color: var(--oro); }
+.gr-tab input { width: 54px; height: 32px; border: 1px solid var(--riga); border-radius: 7px; background: var(--campo); color: var(--testo); text-align: center; font: inherit; padding: 0 4px; }
+.gr-tab .gr-note input { width: 100%; min-width: 110px; text-align: left; padding: 0 8px; }
+.gr-tab input:focus { outline: 2px solid var(--spia); outline-offset: -1px; }
+.gr-tab input.mod { background: #fde68a; border-color: #f59e0b; color: #1c1917; font-weight: 600; }
+.gr-tab input.male { background: #fecaca; border-color: var(--rosso); }
+.gr-tab .gr-err { display: block; font-size: 12.5px; color: var(--urgente); }
+.gr-tab .gr-azioni { white-space: nowrap; }
+.gr-b { height: 32px; padding: 0 8px; border: 1px solid var(--riga); border-radius: 7px; background: var(--pannello); color: var(--testo); font-size: 12.5px; }
+.gr-b + .gr-b, .gr-arr .gr-b { margin-left: 4px; }
+.gr-b:hover:not([disabled]) { border-color: var(--spia); }
+.gr-b[disabled] { opacity: .35; cursor: default; }
+.gr-barra { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--riga); border-radius: 14px; background: var(--pannello); }
+.gr-barra .btn { order: -1; }
+.gr-ferme { max-width: 420px; font-size: 13.5px; color: var(--urgente); }
