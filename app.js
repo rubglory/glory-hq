@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.25';
+var VERSIONE_APP = '2026-12-24.26';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -1132,10 +1132,27 @@ function mandaPreventivo(b) {
     });
   }).then(function () { b.disabled = false; }, function (e) { b.disabled = false; errore(e); });
 }
+/** foto delle righe per l'immagine del cliente (H7, dalla 2026-12-24.26): le stesse della schermata, dalla memoria del dispositivo. Una che manca non ferma niente */
+function fotoRighe(righe) {
+  if (!window.caches) return Promise.resolve(righe.map(function () { return []; }));
+  return caches.open('foto').then(function (k) {
+    return Promise.all(righe.map(function (r) {
+      return Promise.all((miniPreventivo(r).match(/foto\/[0-9a-f]+\.webp/g) || []).filter(function (u, i, l) { return l.indexOf(u) === i; }).slice(0, 2).map(function (u) {
+        return k.match(u).then(function (x) { return x ? x.blob() : null; }).then(function (b) { return b ? createImageBitmap(b) : null; }).catch(function () { return null; });
+      })).then(function (l) { return l.filter(Boolean); });
+    }));
+  }).catch(function () { return righe.map(function () { return []; }); });
+}
+/** nome e riga sotto: «Mimeticus (carta) (B/W, errore di stampa) ×2» → «Mimeticus ×2» e «I serie · carta · B/W, errore di stampa», così non si taglia niente */
+function nomeCliente(r) {
+  var et = [], n = String(r.nome).replace(/\s*\((carta|carta \+ personaggio|b\/w, errore di stampa|errore di stampa)\)/gi, function (t, x) { et.push(x); return ''; });
+  return [n, [r.serie].concat(et).join(' · ')];
+}
 /** il disegno del preventivo (JPG 1080 px di larghezza), per Manda al cliente */
 function disegnoPreventivo(p) {
   var logo = S.filigranaImg || (S.prevFiligrana ? api('logo').then(function (l) { return new Promise(function (ok) { if (!l.logo) return ok(null); var im = new Image(); im.onload = function () { S.filigranaImg = im; ok(im); }; im.onerror = function () { ok(null); }; im.src = l.logo; }); }) : null);
-  return Promise.resolve(logo).then(function (im) {
+  return Promise.all([logo, fotoRighe(p.righe)]).then(function (z) {
+    var im = z[0], ff = z[1], lato = 80, xt = 60 + Math.max.apply(null, [0].concat(ff.map(function (l) { return l.length; }))) * (lato + 10); if (xt > 60) xt += 12;   // senza foto: come prima
     var W = 1080, rh = 96, top = 250, n = p.righe.length, H = top + n * rh + 230;
     var c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d');
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
@@ -1145,8 +1162,9 @@ function disegnoPreventivo(p) {
     g.font = '30px Lexend, sans-serif'; g.fillStyle = '#d6d3d1'; var pp = parti(new Date()); g.fillText(pp.g + ' ' + MESI[pp.m - 1] + ' ' + pp.a, 64, 172);
     p.righe.forEach(function (r, i) {
       var y = top + i * rh;
-      g.fillStyle = '#1c1917'; g.font = '600 38px Lexend, sans-serif'; g.fillText(taglia(g, r.nome, 640), 60, y + 40);
-      g.fillStyle = '#78716c'; g.font = '28px Lexend, sans-serif'; g.fillText(r.serie, 60, y + 76);
+      g.fillStyle = '#1c1917'; g.font = '600 38px Lexend, sans-serif'; var nq = nomeCliente(r)[0].match(/^(.*?)(\s*×\s*\d+)?$/), q = nq[2] || ''; g.fillText(taglia(g, nq[1], 790 - xt - g.measureText(q).width) + q, xt, y + 40);
+      ff[i].forEach(function (f, j) { var s = lato / Math.max(f.width, f.height), w = f.width * s, h = f.height * s; g.drawImage(f, 60 + j * (lato + 10) + (lato - w) / 2, y + 2 + (lato - h) / 2, w, h); });
+      g.fillStyle = '#78716c'; g.font = '28px Lexend, sans-serif'; g.fillText(taglia(g, nomeCliente(r)[1], 790 - xt), xt, y + 76);
       g.fillStyle = '#1c1917'; g.font = '600 40px Lexend, sans-serif'; g.textAlign = 'right'; g.fillText(r.prezzo == null ? '–' : euro(r.prezzo), W - 60, y + 54); g.textAlign = 'left';
       g.fillStyle = '#e7e5e4'; g.fillRect(60, y + rh - 4, W - 120, 2);
     });
