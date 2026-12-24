@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.19';
+var VERSIONE_APP = '2026-12-24.20';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -396,6 +396,9 @@ function vOggi() {
     righe += riga('#vendite/spedire', nPac, urg ? 'rosso' : 'ambra', 'Pacchi da spedire',
       (p.articoli[0] ? p.articoli[0].titolo.slice(0, 40) : 'Il primo') + (p.inRitardo ? ': in ritardo' : p.entroTesto ? ' va spedito entro ' + p.entroTesto : ''), urg);
   }
+  var vg = co && co.viaggio;
+  if (vg && vg.ritiri) { var gr = vg.primo.entro ? giornoDiff(new Date(vg.primo.entro)) : null, vicino = gr !== null && gr <= 2;
+    righe += riga('#vendite/pacchi', vg.ritiri, vicino ? 'rosso' : 'ambra', vg.ritiri > 1 ? 'Pacchi da ritirare' : 'Pacco da ritirare', vg.primo.titolo.slice(0, 40) + ' (' + vg.primo.corriere + ')' + (vg.primo.entro ? ', entro ' + (vg.primo.stima ? 'circa ' : '') + quandoGiorno(vg.primo.entro) : ''), vicino); }
   if (o.daConfermare) {
     var mk = {}; o.registro.forEach(function (x) { var k = x.tipo === 'arrivo' ? 'acquisti' : (x.marketplace || 'altro'); mk[k] = (mk[k] || 0) + 1; });
     righe += riga('#vendite/conferma', o.daConfermare, 'ambra', 'Vendite e acquisti da confermare',
@@ -440,11 +443,11 @@ function riga(href, n, col, t1, t2, rosso) {
 function vVendite() {
   var sotto = S.sotto || 'spedire';
   var sp = S.dati.daSpedire, o = S.dati.oggi, co = S.dati.contaOggi;
-  var sc = [['spedire', 'Da spedire', sp || co ? quantiPacchi(sp, co) : ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['posta', 'Dalle email', co ? co.posta : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
+  var sc = [['spedire', 'Da spedire', sp || co ? quantiPacchi(sp, co) : ''], ['pacchi', 'Pacchi', nPacchi(co) || ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['posta', 'Dalle email', co ? co.posta : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
   var h = testa('Vendite', '<div class="schede">' + sc.map(function (s) {
     return '<button class="' + (s[0] === sotto ? 'on' : '') + '" onclick="vai(\'vendite\',\'' + s[0] + '\')">' + s[1] + (s[2] ? '<b>' + s[2] + '</b>' : '') + '</button>';
   }).join('') + '</div>');
-  return h + ({ spedire: vSpedire, conferma: vConferma, posta: vPosta, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)();
+  return h + ({ spedire: vSpedire, pacchi: vPacchi, conferma: vConferma, posta: vPosta, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)();
 }
 
 // ---------- Da spedire ----------
@@ -465,6 +468,7 @@ function vSpedire() {
   if (!sp && !(pk && (pk.lista.length || ann.length))) return erroreBox('daSpedire', 'Chiedo gli ordini a eBay…');
   var h = ann.map(cartaAnnullata).join('') + (sp ? vecchio('daSpedire') : erroreBox('daSpedire', 'Chiedo gli ordini a eBay…')) + (pk ? vecchio('pacchi') : CFG.conta ? erroreBox('pacchi', 'Leggo i pacchi delle altre piattaforme…') : '') +
     '<div class="nota">Pacchi da spedire, il più urgente in cima. ' + '<button class="btn-testo" style="padding:0" onclick="aggiornaPacchi()">Aggiorna da eBay</button></div>';
+  if (S.dati.contaOggi && S.dati.contaOggi.viaggio && S.dati.contaOggi.viaggio.chiedi) h += '<a class="voce" href="#vendite/pacchi"><span class="corpo"><span class="t1">Un corriere ha un pacco che non so di chi è</span><span class="t2">Dimmi di quale ordine è</span></span><span class="chev">' + ICO.chev + '</span></a>';
   if (pk && pk.errore) h += '<div class="errore-box">La lettura delle email si è fermata: ' + esc(pk.errore) + '</div>';
   var ebay = sp ? cartePacchiEbay(sp) : [], altri = (pk ? pk.lista : []).map(function (p) { return { entro: p.entro, html: cartaPacco(p) }; });
   var tutte = ebay.slice(); altri.forEach(function (c) { var i = 0; while (i < tutte.length && !prima(c, tutte[i])) i++; tutte.splice(i, 0, c); });   // l'ordine di quelli eBay non cambia
@@ -512,7 +516,7 @@ function paccoSpedito(id, b, annulla) {
   contaScrivi('pacchiSpedito', { id: id, annulla: !!annulla }).then(function (r) {
     var co = S.dati.contaOggi, l = S.dati.pacchi, era = l && l.lista.some(function (p) { return p.id === id; });
     if (co && co.pacchi && l && era !== !!annulla) co.pacchi.n = Math.max(0, co.pacchi.n + (annulla ? (r.stato === 'daSpedire' ? 1 : 0) : -1));   // il numero cambia subito
-    dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
+    dimentica('viaggio'); dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
     toast(annulla ? (r.spedito ? 'Il corriere l\'ha già preso: resta spedito' : r.stato === 'annullato' ? 'La vendita è stata annullata' : 'Rimesso da spedire') : r.stato === 'annullato' ? 'Questa vendita è stata annullata: non spedirla' : 'Segnato spedito. Se hai sbagliato lo rimetti da qui sotto', !annulla && r.stato === 'annullato');
   }).catch(function (e) { b.disabled = false; errore(e); });
 }
@@ -550,6 +554,81 @@ function spedito(linea, b) {
 }
 
 // ---------- Da confermare ----------
+// ---------- Pacchi (versione C, dalla 2026-12-24.20) ----------
+/* In partenza e In arrivo: dove sono i pacchi, dalle email dei corrieri (azione viaggio della Contabilità). Il link apre il sito del corriere, il PIN resta nell'email. */
+var LINK_CORRIERE = {
+  Poste: 'https://www.poste.it/cerca/index.html#/risultati-spedizioni/', InPost: 'https://inpost.it/trova-il-tuo-pacco?number=', FedEx: 'https://www.fedex.com/fedextrack/?trknbr='
+};
+function nPacchi(co) { return co && co.viaggio ? co.viaggio.ritiri + co.viaggio.chiedi : 0; }
+function linkEmail(id) { return 'https://mail.google.com/mail/#all/' + encodeURIComponent(id); }
+/** { t: cosa succede, col: colore, det: spiegazione } */
+function statoPacco(x) {
+  var out = x.verso === 'out', oggi = giornoDiff(new Date(x.quando)) === 0, g = x.entro ? giornoDiff(new Date(x.entro)) : null, scaduto = x.entro && new Date(x.entro).getTime() < Date.now();
+  var entro = x.entro ? (scaduto ? 'scaduto ' : 'entro ' + (x.stima ? 'circa ' : '')) + quandoGiorno(x.entro) : '', col = scaduto || (g !== null && g <= 2) ? 'rosso' : 'ambra';
+  if (x.stato === 'consegnato') return { t: x.arrivato ? 'Arrivato' : 'Consegnato ' + quandoGiorno(x.quando), col: '' };
+  if (x.stato === 'ritiro') return { t: (x.torna ? 'Tornato indietro, da ritirare ' : out ? 'Al punto di ritiro ' : 'Da ritirare ') + entro, col: out && !x.torna ? '' : col };
+  if (x.stato === 'attesa') return { t: 'Non ancora ritirato', col: col, det: scaduto ? 'Il tempo per il ritiro è finito: dovrebbe tornare indietro' : x.entro ? 'L\'acquirente ha tempo fino a ' + quandoGiorno(x.entro) : '' };
+  if (x.stato === 'torna') return { t: 'Sta tornando indietro', col: 'rosso', det: 'Non è stato ritirato in tempo' };
+  if (x.fermo) return { t: 'Fermo da ' + x.fermo + ' giorni', col: 'ambra', det: 'Nessuna novità dal corriere' };
+  if (x.stato === 'consegna') return { t: oggi ? 'In consegna oggi' : 'Era in consegna ' + quandoGiorno(x.quando), col: oggi ? 'ambra' : '' };
+  if (x.stato === 'ritardo') return { t: 'In ritardo', col: 'ambra' };
+  if (x.stato === 'affidato') return { t: 'Affidato a ' + (x.corriere || 'un corriere') + ' ' + quandoGiorno(x.quando), col: '' };
+  if (x.stato === 'viaggio') return { t: 'In viaggio', col: '' };
+  return { t: out ? 'Spedito ' + quandoGiorno(x.quando) : 'Comprato ' + quandoGiorno(x.quando), col: '', det: out ? '' : 'Ancora nessuna email dal corriere' };
+}
+function cartaViaggio(x) {
+  var s = statoPacco(x), id = '\'' + esc(x.id) + '\'', bt = function (t, f, cls) { return '<button class="btn2 ' + (cls || '') + '" onclick="' + f + '">' + t + '</button>'; }, az = [];
+  if (x.nascosto) az.push(bt('Rimetti in lista', 'viaggioSegna(' + id + ',\'nascosto\',this,true)'));
+  else if (x.arrivato) az.push(bt('Non è arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this,true)'));
+  else {
+    if (x.verso === 'in' && x.ordine) { if (!x.categoria || /gormit/i.test(x.categoria)) az.push(bt('Arrivo: carica i pezzi', 'viaggioArrivo(' + id + ',this)', 'pieno')); az.push(bt('Arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this)')); }
+    else if (x.stato === 'ritiro') az.push(bt('Ritirato', 'viaggioSegna(' + id + ',\'arrivato\',this)'));
+    if (x.codice && LINK_CORRIERE[x.corriere]) az.push('<a class="btn2" href="' + LINK_CORRIERE[x.corriere] + encodeURIComponent(x.codice) + '" target="_blank" rel="noopener">Segui su ' + esc(x.corriere) + '</a>');
+    if (x.mail) az.push('<a class="btn2" href="' + linkEmail(x.mail) + '" target="_blank" rel="noopener">' + (x.stato === 'ritiro' && (x.verso === 'in' || x.torna) ? 'Apri l\'email con il PIN' : 'Apri l\'email') + '</a>');
+    if (x.aMano) az.push(bt('Non è questo pacco', 'viaggioDi(' + id + ',null,this)'));
+    az.push(bt('Nascondi', 'viaggioSegna(' + id + ',\'nascosto\',this)'));
+  }
+  var chi = [x.reso ? 'Reso' : '', x.conto, x.corriere, x.codice].filter(String).map(esc).join(' · ');
+  var html = '<div class="quando ' + s.col + '">' + esc(s.t) + '</div><div class="tit">' + esc(x.titolo) + '</div>' + (chi ? '<div class="det">' + chi + '</div>' : '') + (s.det ? '<div class="det">' + esc(s.det) + '</div>' : '') + (x.nota ? '<div class="det">' + esc(x.nota) + '</div>' : '');
+  return '<div class="card viaggio" data-viaggio="' + esc(x.id) + '"><button class="stella' + (x.stella ? ' on' : '') + '" aria-label="' + (x.stella ? 'Togli dai preferiti' : 'Metti nei preferiti') + '" aria-pressed="' + !!x.stella + '" onclick="viaggioSegna(' + id + ',\'stella\',this,' + !!x.stella + ')">' + (x.stella ? '★' : '☆') + '</button>' +
+    conFoto(x.titolo, x.foto, html) + (x.nascosto ? '' : domandaPacco(x)) + '<div class="azioni">' + az.join('') + '</div></div>';
+}
+/** il codice non è di nessun ordine: decide Ruben */
+function domandaPacco(x) {
+  if (!x.cand.length) return '';
+  var bt = function (t, v) { return '<button class="btn2" onclick="viaggioDi(\'' + esc(x.id) + '\',\'' + esc(v) + '\',this)">' + t + '</button>'; };
+  return '<div class="domanda"><b>' + (x.cand.length === 1 ? 'È il pacco di «' + esc(x.cand[0].titolo) + '»?' : 'Di quale ordine è?') + '</b><div class="azioni">' +
+    x.cand.map(function (c) { return bt((x.cand.length === 1 ? 'Sì, ' : esc(c.titolo) + ', ') + esc(c.conto) + ' del ' + giornoPosta(c.data), c.id); }).join('') + bt(x.cand.length === 1 ? 'No' : 'Nessuno di questi', '') + '</div></div>';
+}
+function vPacchi() {
+  if (!CFG.conta) return '<div class="vuoto"><b>Contabilità non collegata</b>Collegala da Impostazioni per vedere dove sono i pacchi.</div>';
+  var v = dato('viaggio', function () { return conta('viaggio'); });
+  if (!v) return erroreBox('viaggio', 'Cerco i pacchi…');
+  var sez = function (t, l, vuoto) { return '<h2 class="sez">' + t + (l.length ? ' (' + l.length + ')' : '') + '</h2>' + (l.length ? l.map(cartaViaggio).join('') : '<div class="nota">' + vuoto + '</div>'); };
+  return vecchio('viaggio') + (v.errore ? '<div class="errore-box">La lettura delle email si è fermata: ' + esc(v.errore) + '</div>' : '') +
+    (v.attiva ? '' : '<div class="nota">La lettura delle email dei pacchi è spenta.</div>') +
+    sez('In arrivo', v.arrivo, 'Nessun pacco in arrivo.') + sez('In partenza', v.partenza, 'Nessun pacco in viaggio verso chi ha comprato.') +
+    (v.nascosti.length ? '<button class="btn-testo" onclick="S.viaggioNascosti=!S.viaggioNascosti;disegna()">' + (S.viaggioNascosti ? 'Chiudi i nascosti' : 'Mostra i nascosti (' + v.nascosti.length + ')') + '</button>' + (S.viaggioNascosti ? v.nascosti.map(cartaViaggio).join('') : '') : '');
+}
+function viaggioTrova(id) { var v = S.dati.viaggio; return v ? v.partenza.concat(v.arrivo, v.nascosti).filter(function (x) { return x.id === id; })[0] : null; }
+function viaggioManda(azione, d, b) {
+  if (b) b.disabled = true;
+  return contaScrivi(azione, d).then(function (r) { ['viaggio', 'pacchi', 'contaOggi'].forEach(dimentica); disegna(); return r; }, function (e) { if (b) b.disabled = false; throw e; });
+}
+function viaggioSegna(id, cosa, b, togli) {
+  viaggioManda('viaggioSegna', { id: id, cosa: cosa, togli: !!togli }, b).then(function () {
+    if (!togli && cosa !== 'stella') toast(cosa === 'nascosto' ? 'Nascosto: lo ritrovi in fondo alla pagina' : 'Segnato arrivato: resta qui tre giorni');
+  }).catch(errore);
+}
+function viaggioDi(id, ordine, b) {
+  viaggioManda('viaggioDi', ordine === null ? { id: id, annulla: true } : { id: id, ordine: ordine }, b).then(function (r) { toast(r.collegato ? 'Collegato' : ordine === null ? 'Scollegato' : 'Va bene, non te lo chiedo più'); }).catch(errore);
+}
+/** il pacco è arrivato: si segna e si apre Registra, Arrivo. I pezzi li scrive Ruben; nel Registro non cambia niente */
+function viaggioArrivo(id, b) {
+  var x = viaggioTrova(id); if (!x) return;
+  viaggioManda('viaggioSegna', { id: id, cosa: 'arrivato' }, b).then(function () { apriRegistra('arrivo'); toast('Scrivi i pezzi di «' + x.titolo.slice(0, 60) + '»'); }).catch(errore);
+}
+
 function vConferma() {
   var st = dato('stato', function () { return api('stato'); });
   if (!st) return erroreBox('stato', 'Leggo il Registro…');
@@ -1505,7 +1584,7 @@ function codaInvia(tutte) {
   })().then(function () {
     S.codaInvio = false;
     if (fatte) {
-      ['oggi', 'contaOggi', 'stato', 'daSpedire', 'pacchi'].forEach(dimentica); contiCambiati(); listoneCambiato();
+      ['oggi', 'contaOggi', 'stato', 'daSpedire', 'pacchi', 'viaggio'].forEach(dimentica); contiCambiati(); listoneCambiato();
       toast((fatte === 1 ? 'Inviata la scrittura' : 'Inviate ' + fatte + ' scritture') + ' in attesa' + (vendite ? '. Conferma i pezzi da Vendite, Da confermare' : ''));
     }
     if ((fatte || codaLeggi().some(function (y) { return y.errore; }) || tutte) && !fogloAperto()) disegna();
@@ -2533,9 +2612,9 @@ document.addEventListener('keydown', tastiera);
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
-var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], annullata: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], annullata: ['vendite', 'spedire'], pacco: ['vendite', 'pacchi'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
 // titolo come nella push (Push.gs, PUSH_CFG.TITOLI): nella lista sta sopra all'ora, al posto della fonte
-var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare', annullata: 'Vendita annullata',
+var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare', annullata: 'Vendita annullata', pacco: 'Pacco',
   sera: 'Cervello', recap: 'Recap del lunedì', feedback: 'Feedback eBay', foto: 'Annunci' };
 function caricaNotifiche(forza) {
   var N = S.notif;

@@ -491,3 +491,11 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 /* Dalle email (dalla 2026-12-24.12): bottoni con dentro il titolo di una riga */
 .card.posta .btn2 { padding: 8px 14px; text-align: left; }
 .card.posta .tit { overflow-wrap: anywhere; }
+/* Pacchi (dalla 2026-12-24.20) */
+.card.viaggio { position: relative; }
+.card.viaggio .quando { padding-right: 40px; }
+.card.viaggio .tit, .card.viaggio .det { overflow-wrap: anywhere; }
+.card .stella { position: absolute; top: 2px; right: 2px; width: 48px; height: 48px; border: 0; background: none; color: var(--tenue); font-size: 22px; cursor: pointer; }
+.card .stella.on { color: var(--spia); }
+.domanda { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--riga); font-size: 14.5px; }
+.domanda .btn2 { padding: 8px 14px; text-align: left; }
