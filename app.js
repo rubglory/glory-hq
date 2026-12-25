@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.4';
+var VERSIONE_APP = '2026-12-25.5';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -617,7 +617,7 @@ function cartaPacco(p) {
     (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '')) +
     '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + esc(p.id) + '\',this)">Spedito</button>' +
     (p.registra ? '<a class="btn2" href="#vendite/posta">Registra la vendita</a>' : '') +
-    (p.mail ? '<a class="btn2" href="' + linkEmail(p.mail) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
+    (p.mail ? '<a class="btn2" href="' + (p.et ? 'https://drive.google.com/file/d/' + encodeURIComponent(p.et) + '/view' : linkEmail(p.mail)) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
 }
 function paccoSpedito(id, b, annulla) {
   b.disabled = true;
