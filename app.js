@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.11';
+var VERSIONE_APP = '2026-12-25.12';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-25.12', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -1113,22 +1113,29 @@ function soloRegistro() {
 }
 
 // ---------- Preventivi ----------
+/* Nome e piattaforma sono obbligatori (dalla 2026-12-25.12): finiscono nel nome del file. «Prova veloce» li salta, ma non si salva né si manda. */
 function vPreventivi() {
-  return '<div style="padding:16px 18px"><label class="lab" for="testoPrev" style="margin-top:0">Cosa chiede il cliente, scritto o dettato</label>' +
-    '<textarea class="campo" id="testoPrev" placeholder="es. gheos, poivrons, noctis 1s carta + personaggio">' + esc(S.prevTesto || '') + '</textarea>' +
+  return '<div style="padding:16px 18px"><label class="lab" for="prevCliente" style="margin-top:0">Nome del cliente</label>' +
+    '<input class="campo" id="prevCliente" maxlength="60" autocomplete="off" placeholder="es. Mario" value="' + esc(S.prevCliente || '') + '" oninput="S.prevCliente=this.value">' +
+    '<label class="lab">Piattaforma</label><div class="chips" id="prevMk" style="padding:0">' + MARKETPLACE.concat('eBay').map(function (m) {
+      return '<button class="chip' + (S.prevMk === m ? ' on' : '') + '" aria-pressed="' + (S.prevMk === m) + '" onclick="S.prevMk=\'' + escJs(m) + '\';disegna()">' + esc(m) + '</button>'; }).join('') + '</div>' +
+    '<label class="lab" for="testoPrev">Cosa chiede il cliente, scritto o dettato</label>' +
+    '<textarea class="campo" id="testoPrev" placeholder="es. gheos, poivrons, noctis 1s carta + personaggio" oninput="S.prevTesto=this.value">' + esc(S.prevTesto || '') + '</textarea>' +
     '<p class="aiuto">Uso le stesse regole della scheda PREVENTIVI: prezzi, copie che tieni da parte e nomi da chiarire.</p>' +
-    '<button class="btn largo" style="margin-top:14px" onclick="faiPreventivo()">Fai il preventivo</button></div>';
+    '<button class="btn largo" style="margin-top:14px" onclick="faiPreventivo()">Fai il preventivo</button>' +
+    '<button class="btn2 largo-n" style="margin-top:10px" onclick="faiPreventivo(false, true)">Prova veloce</button>' +
+    '<p class="aiuto">La prova veloce non chiede nome e piattaforma: vedi i prezzi, ma non si salva e non si manda.</p></div>';
 }
-function faiPreventivo(forza) {
-  var t = forza ? S.prevTesto : (document.getElementById('testoPrev').value || '').trim();
-  if (!t) { toast('Scrivi prima cosa chiede', true); return; }
-  S.prevTesto = t;
-  api('preventivo', { testo: t, forza: !!forza }).then(function (p) { S.prev = p; S.prevFiligrana = p.filigrana; vai('preventivo'); }).catch(errore);
+function faiPreventivo(forza, prova) {
+  var P = S.prev || {}, t = (forza ? P.testo : S.prevTesto || '').trim(), chi = forza ? P.cliente : prova ? '' : (S.prevCliente || '').replace(/\s+/g, ' ').trim(), mk = forza ? P.piattaforma : prova ? '' : S.prevMk || '';
+  var manca = !forza && !prova && (!chi ? ['prevCliente', 'Scrivi il nome del cliente, o usa «Prova veloce»'] : !mk ? ['', 'Scegli la piattaforma, o usa «Prova veloce»'] : null) || !t && ['testoPrev', 'Scrivi prima cosa chiede'];
+  if (manca) { toast(manca[1], true); var el = document.getElementById(manca[0]) || document.querySelector('#prevMk button'); if (el) el.focus(); return; }
+  api('preventivo', { testo: t, forza: !!forza }).then(function (p) { p.cliente = chi; p.piattaforma = mk; S.prev = p; S.prevFiligrana = p.filigrana; if (S.vista === 'preventivo') disegna(); else vai('preventivo'); }).catch(errore);
 }
 function vPreventivo() {
   var p = S.prev;
   if (!p) return testa('Preventivo', '', true) + '<div class="vuoto"><b>Nessun preventivo aperto</b><a href="#vendite/preventivi">Fanne uno</a></div>';
-  var h = testa('Preventivo', '<div class="sotto">' + esc(p.testo) + '</div>', true);
+  var h = testa('Preventivo', '<div class="sotto">' + (p.cliente ? '<b>' + esc(p.cliente + ' · ' + p.piattaforma) + '</b><br>' : '') + esc(p.testo) + '</div>', true);
   h += '<div class="prev-testa"><span>Il cliente vede nome, serie e prezzo</span><span>Copie tue</span></div>';
   h += p.righe.map(function (r) {
     return '<div class="prev-riga">' + miniPreventivo(r) +
@@ -1141,7 +1148,8 @@ function vPreventivo() {
   if (p.daChiarire && p.daChiarire.length) h += '<div class="avv" style="margin:10px 18px;width:auto">Da chiarire: ' + p.daChiarire.map(esc).join(' · ') + '</div>';
   h += '<div class="prev-tot"><span>Totale per il cliente' + (p.mancaPrezzo ? ' (manca qualche prezzo)' : '') + '</span><b>' + euro(p.totale) + '</b></div>';
   h += '<div class="imp"><span class="corpo"><span class="t1">Filigrana Rubenglory sull\'immagine</span></span><button class="interr" role="switch" aria-checked="' + !!S.prevFiligrana + '" onclick="S.prevFiligrana=!S.prevFiligrana;disegna()"></button></div>';
-  h += '<div style="display:flex;gap:10px;padding:16px 18px"><button class="btn" style="flex:1" onclick="mandaPreventivo(this)"' + (p.righe.length ? '' : ' disabled') + '>Manda al cliente</button>' +
+  if (!p.cliente) h += '<div class="avv info" style="margin:10px 18px;width:auto">Prova veloce: non si salva e non si manda. Per mandarlo servono nome e piattaforma.</div>';
+  h += '<div style="display:flex;gap:10px;padding:16px 18px">' + (p.cliente ? '<button class="btn" style="flex:1" onclick="mandaPreventivo(this)"' + (p.righe.length ? '' : ' disabled') + '>Manda al cliente</button>' : '<button class="btn" style="flex:1" onclick="history.back()">Metti nome e piattaforma</button>') +
     '<button class="btn2" style="min-height:48px" onclick="vendutoDaPreventivo()">Venduto, scala</button></div>';
   return h;
 }
@@ -1152,10 +1160,11 @@ function vendutoDaPreventivo() {
 }
 /** immagine del preventivo (stessa idea del menu Preventivi): JPG condiviso col tasto di Android, copia su Drive e nel telefono */
 function mandaPreventivo(b) {
-  var p = S.prev; b.disabled = true;
+  var p = S.prev; if (!p.cliente) return; b.disabled = true;
   disegnoPreventivo(p).then(function (x) {
-    var c = x.c, url = x.url, pp = x.pp, nome = 'Preventivo ' + pp.g + '-' + pp.m + ' ' + pp.ora.replace(':', '.') + '.jpg';
-    apiScrivi('preventivoSalva', { jpg: url, nome: nome }).then(function () { toast('Salvato anche su Drive, cartella Preventivi Gormiti'); }).catch(errore);
+    var c = x.c, url = x.url, pp = x.pp, nome = pp.a + '-' + ('0' + pp.m).slice(-2) + '-' + ('0' + pp.g).slice(-2) + ' ' + (p.cliente + ' ' + p.piattaforma).replace(/[\\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ') + '.jpg';
+    S.prevCliente = S.prevMk = '';   // il prossimo cliente non eredita il nome
+    apiScrivi('preventivoSalva', { jpg: url, cliente: p.cliente, piattaforma: p.piattaforma }).then(function (r) { toast('Salvato anche su Drive: ' + r.nome); }).catch(errore);
     return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.9); }).then(function (blob) {
       var file = new File([blob], nome, { type: 'image/jpeg' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove();
@@ -2861,7 +2870,7 @@ function apriCondiviso(d) {
 }
 function usaCondiviso(cosa) {
   var t = document.getElementById('condTesto').value.trim();
-  if (cosa === 'preventivo') { S.prevTesto = t; chiudiFoglio(); setTimeout(function () { vai('vendite', 'preventivi'); }, 50); return; }
+  if (cosa === 'preventivo') { S.prevTesto = t; S.prevCliente = ''; S.prevMk = S.cond.mk; chiudiFoglio(); setTimeout(function () { vai('vendite', 'preventivi'); }, 50); return; }
   apriRegistra(cosa, t);
   if (cosa === 'vendita' && S.cond.mk) { S.reg.mk = S.cond.mk; disegnaRegistra(); }
 }
