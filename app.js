@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.9';
+var VERSIONE_APP = '2026-12-25.10';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -1225,6 +1225,7 @@ function vMagazzino() {
   if (S.sotto === 'storico') return vStorico();
   if (S.sotto === 'ebay') return vVenditeEbay();   // B3 (dalla 2026-12-23.7)
   if (S.sotto === 'roma') return vPortare();
+  if (S.sotto === 'ricomprare') return vRicomprare();
   if (S.sotto === 'griglia') return vGriglia();   // F2 (dalla 2026-12-24.2)
   var h = '<header class="testa"><span class="strisce"></span><h1 style="margin-bottom:14px">Magazzino</h1>' +
     '<label class="cerca">' + ICO.cerca + '<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Cerca nel Listone" value="' + esc(S.cerca) + '" oninput="scriviCerca(this.value)" aria-label="Cerca nel Listone"></label></header>';
@@ -1253,6 +1254,7 @@ function vMagazzino() {
     h += '<a class="voce" href="#magazzino/griglia"><span class="corpo"><span class="t1">Griglia</span><span class="t2">' + (nGr ? plur(nGr, 'pezzo ancora da salvare', 'pezzi ancora da salvare') : 'Quantità, prezzi e arrivi di tanti pezzi insieme, come nel foglio') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   }
   h += '<a class="voce" href="#magazzino/roma"><span class="corpo"><span class="t1">Da portare a Roma</span><span class="t2">Personaggi con poche copie a Roma e altre a Prato</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  h += '<a class="voce" href="#magazzino/ricomprare"><span class="corpo"><span class="t1">Da ricomprare</span><span class="t2">Personaggi con 0, 1 o 2 copie a Roma, per serie</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/ebay"><span class="corpo"><span class="t1">Vendite eBay</span><span class="t2">Il registro delle vendite scalate dal Listone' + (suPC() ? ', in tabella' : '') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla con due tocchi</span></span><span class="chev">' + ICO.chev + '</span></a>';
   if (st) h += '<div class="voce"><span class="corpo"><span class="t1">Cesto Mystery Box</span><span class="t2">' + (st.mov.cestoContato ? 'Pezzi nel cesto' : 'Conta i pezzi già nel cesto e scrivi il numero') + '</span></span>' +
@@ -2068,6 +2070,32 @@ function vPortare() {
         : '<span class="da-portare"><b>' + x.porta + '</b>da portare</span>') + '</div>';
   }).join('');
   if (nSel) h += '<div class="barra-roma"><button class="btn largo" onclick="confermaPortati()">Portati a Roma <small>' + plur(nSel, 'copia', 'copie') + '</small></button></div>';
+  return h;
+}
+// ---------- Da ricomprare (dalla 2026-12-25.10) ----------
+/* Dal Listone in memoria, sola lettura: funziona anche senza rete. La priorità sono le copie a Roma. Di partenza le serie con almeno una copia in tutto;
+ * ORO/ARGENTO, Mini, esclusivi e pezzi a TOT 0 stanno dietro i filtri. */
+var RIC_PRIO = [['Subito', 'A Roma non ce n\'è nessuna: da ricomprare subito.'], ['Da ricomprare', 'A Roma ce n\'è una sola.'], ['Solo a poco', 'A Roma ce ne sono 2: solo se si trova a poco.']];
+var RIC_TIPI = [['serie', 'Serie'], ['ORO/ARGENTO', 'Oro/Argento'], ['MINIgormiti', 'Mini'], ['MAGAZINE & CO', 'Esclusivi'], ['zero', 'Nessuna copia']];
+function ricTipo(p) { return !p.tot ? 'zero' : RIC_TIPI.some(function (t) { return t[0] === p.scheda; }) ? p.scheda : 'serie'; }
+function vRicomprare() {
+  var L = listoneLocale(), pr = S.ricPrio || 0, tipo = S.ricTipo || 'serie';
+  if (!L) return testa('Da ricomprare', '', true) + (S.listoneErr ? '<div class="vuoto"><b>Listone non letto</b><button class="btn2" onclick="listoneLocale(true);disegna()">Riprova</button></div>' : '<div class="caricamento">Leggo il Listone…</div>');
+  var tutti = L.pezzi.filter(function (p) { return p.roma != null && p.tot != null && p.roma <= 2; });
+  var di = function (t, r) { return tutti.filter(function (p) { return ricTipo(p) === t && p.roma === r; }); };
+  if (tipo === 'zero') pr = 0;   // senza copie a Roma sono sempre 0
+  var l = di(tipo, pr).sort(function (a, b) { return a.ordine - b.ordine || a.row - b.row; });
+  var h = testa('Da ricomprare', '<div class="schede">' + RIC_PRIO.map(function (x, i) {
+    return '<button class="' + (i === pr ? 'on' : '') + '" onclick="S.ricPrio=' + i + ';disegna();scrollTo(0,0)">' + x[0] + '<b>' + di(tipo, i).length + '</b></button>'; }).join('') + '</div>', true);
+  h += '<div class="chips filtri-mag">' + RIC_TIPI.map(function (t) { return '<button class="chip' + (t[0] === tipo ? ' on' : '') + '" onclick="S.ricTipo=\'' + t[0] + '\';disegna()">' + t[1] + '</button>'; }).join('') + '</div>' +
+    '<p class="nota conta-mag">' + (tipo === 'zero' ? 'Pezzi che non hai, neanche in collezione.' : RIC_PRIO[pr][1]) + ' ' + plur(l.length, 'pezzo', 'pezzi') + '. Prato non conta la copia della collezione.</p>';
+  if (!l.length) return h + '<div class="vuoto"><b>Niente qui</b>Guarda le altre priorità o gli altri filtri.</div>';
+  S.risMag = l; var serie = null;
+  l.forEach(function (p, i) {
+    if (p.serie !== serie) { serie = p.serie; h += '<h2 class="sez">' + esc(serie) + '<span class="dx">' + l.filter(function (x) { return x.serie === serie; }).length + '</span></h2>'; }
+    h += '<button class="voce ricomprare" onclick="apriPezzo(' + i + ')">' + miniPezzo(p.scheda, p.nome, { popolo: p.popolo }) + '<span class="corpo"><span class="t1">' + esc(p.nome) + (p.signore ? ' <span class="signore">S</span>' : '') + '</span>' +
+      '<span class="t2">' + (p.popolo ? esc(p.popolo) + ' · ' : '') + 'in tutto ' + p.tot + '</span>' + (p.prato > 0 ? '<span class="a-prato">' + p.prato + ' a Prato</span>' : '') + '</span><span class="da-portare"><b>' + p.roma + '</b>a Roma</span></button>';
+  });
   return h;
 }
 function portatiScelti(l) {
