@@ -402,6 +402,7 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 .card.trovata { outline: 2px solid var(--spia); outline-offset: 2px; }
 
 /* Da ricomprare (dalla 2026-12-25.10) */
+.in-arrivo { display: inline-block; margin: 5px 6px 0 0; padding: 2px 10px; border-radius: 12px; background: #1e40af; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .a-prato { display: inline-block; margin-top: 5px; padding: 2px 10px; border-radius: 12px; background: #166534; color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; }
 
 /* Da portare a Roma (dalla 2026-12-23.4) */

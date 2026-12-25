@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.13';
+var VERSIONE_APP = '2026-12-25.15';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-25.13', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-25.15', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -430,6 +430,7 @@ function disegna() {
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   v.innerHTML = f();
+  if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
   if (foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
 function testa(titolo, extra, conIndietro) {
@@ -1087,7 +1088,7 @@ function applica() {
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
     dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
-    (R && R.prev || p.preventivo && S.prev || {}).venduto = true;   // il preventivo aperto non si scala due volte
+    (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();   // il preventivo aperto non si scala due volte
     if (S.postaPezzi) postaManda('postaSegna', { id: S.postaPezzi, cosa: 'pezzi' }).then(disegna).catch(function () { toast('Pezzi rimessi. Nella proposta tocca «Niente da rimettere», non rimetterli di nuovo', true); });   // vendita annullata: finita
     chiudiFoglio(); disegna();
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
@@ -1115,8 +1116,22 @@ function soloRegistro() {
 
 // ---------- Preventivi ----------
 /* Nome e piattaforma sono obbligatori (dalla 2026-12-25.12): finiscono nel nome del file. «Prova veloce» li salta, ma non si salva né si manda. */
+/* Il preventivo aperto e quello che stai scrivendo restano sul dispositivo (dalla 2026-12-25.15): a schermo spento Android può chiudere la pagina. Uno solo, finché non ne fai un altro o lo scarti */
+function prevSalva() {
+  var b = { p: S.prev, mod: S.prevMod, filigrana: S.prevFiligrana, testo: S.prevTesto, cliente: S.prevCliente, mk: S.prevMk };
+  try { if (b.p || b.testo || b.cliente || b.mk) localStorage.setItem('gloryPrev', JSON.stringify(b)); else localStorage.removeItem('gloryPrev'); } catch (e) {}
+}
+function prevRiprendi() {
+  try { var b = JSON.parse(localStorage.getItem('gloryPrev') || 'null'); if (!b) return;
+    if (b.p && b.p.righe && b.p.sconto) { S.prev = b.p; S.prevMod = b.mod; S.prevFiligrana = b.filigrana; }
+    S.prevTesto = b.testo; S.prevCliente = b.cliente; S.prevMk = b.mk; } catch (e) {}
+}
+function prevScarta() { if (!armato('prevScarta')) return; S.prev = null; S.prevMod = false; S.prevTesto = S.prevCliente = S.prevMk = ''; disegna(); }
 function vPreventivi() {
-  return '<div style="padding:16px 18px"><label class="lab" for="prevCliente" style="margin-top:0">Nome del cliente</label>' +
+  var p = S.prev;
+  return (p && !p.venduto ? '<div class="card"><b>' + (p.cliente ? esc(p.cliente + ' · ' + p.piattaforma) : 'Prova veloce') + '</b><p class="aiuto" style="margin:4px 0 12px">' + esc(p.righe.map(function (r) { return r.nome; }).join(', ').slice(0, 120)) + ' · ' + euro(p.totale) + '</p>' +
+    '<div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="vai(\'preventivo\')">Riprendi</button><button class="btn2" onclick="prevScarta()">' + (S.armato === 'prevScarta' ? 'Tocca ancora' : 'Scarta') + '</button></div></div>' : '') +
+    '<div style="padding:16px 18px"><label class="lab" for="prevCliente" style="margin-top:0">Nome del cliente</label>' +
     '<input class="campo" id="prevCliente" maxlength="60" autocomplete="off" placeholder="es. Mario" value="' + esc(S.prevCliente || '') + '" oninput="S.prevCliente=this.value">' +
     '<label class="lab">Piattaforma</label><div class="chips" id="prevMk" style="padding:0">' + MARKETPLACE.concat('eBay').map(function (m) {
       return '<button class="chip' + (S.prevMk === m ? ' on' : '') + '" aria-pressed="' + (S.prevMk === m) + '" onclick="S.prevMk=\'' + escJs(m) + '\';disegna()">' + esc(m) + '</button>'; }).join('') + '</div>' +
@@ -1131,6 +1146,10 @@ function faiPreventivo(forza, prova) {
   var P = S.prev || {}, t = (forza ? P.testo : S.prevTesto || '').trim(), chi = forza ? P.cliente : prova ? '' : (S.prevCliente || '').replace(/\s+/g, ' ').trim(), mk = forza ? P.piattaforma : prova ? '' : S.prevMk || '';
   var manca = !forza && !prova && (!chi ? ['prevCliente', 'Scrivi il nome del cliente, o usa «Prova veloce»'] : !mk ? ['', 'Scegli la piattaforma, o usa «Prova veloce»'] : null) || !t && ['testoPrev', 'Scrivi prima cosa chiede'];
   if (manca) { toast(manca[1], true); var el = document.getElementById(manca[0]) || document.querySelector('#prevMk button'); if (el) el.focus(); return; }
+  if (!forza && P.toccato && !P.venduto && (!P.mandato || chi === P.cliente)) {   // modificato e non ancora chiuso: non si rifà da capo
+    if (P.testo === t) { P.cliente = chi; P.piattaforma = mk; vai('preventivo'); return; }
+    if (!P.mandato && !armato('prevNuovo')) { toast('Il preventivo aperto ha delle modifiche: tocca ancora per farne uno nuovo', true); return; }
+  }
   api('preventivo', { testo: t, forza: !!forza }).then(function (p) { p.cliente = chi; p.piattaforma = mk; S.prevMod = false; S.prev = prevApri(p); S.prevFiligrana = p.filigrana; if (S.vista === 'preventivo') disegna(); else vai('preventivo'); }).catch(errore);
 }
 function vPreventivo() {
@@ -1209,7 +1228,7 @@ function prevCampo(i, k, el) {
   el.setAttribute('aria-invalid', !ok); el.style.borderColor = ok ? '' : 'var(--urgente)';
   prevAggiorna();
 }
-function prevAggiorna() { S.prev.toccato = true; prevConti(S.prev); var c = document.getElementById('prevConti'); if (c) c.innerHTML = prevTotale(S.prev); }
+function prevAggiorna() { S.prev.toccato = true; prevConti(S.prev); prevSalva(); var c = document.getElementById('prevConti'); if (c) c.innerHTML = prevTotale(S.prev); }
 function prevSconto(el) { var n = prevNumero(el.value), ok = !el.value.trim() || n != null; el.setAttribute('aria-invalid', !ok); el.style.borderColor = ok ? '' : 'var(--urgente)'; if (ok) S.prev.sconto.v = n || 0; prevAggiorna(); }
 function prevTogli(i) { S.prev.righe.splice(i, 1); prevAggiorna(); disegna(); }
 function prevTrovati() {
@@ -1255,7 +1274,7 @@ function mandaPreventivo(b) {
   var p = S.prev; if (!p.cliente) return; b.disabled = true;
   disegnoPreventivo(p).then(function (x) {
     var c = x.c, url = x.url, pp = x.pp, nome = pp.a + '-' + ('0' + pp.m).slice(-2) + '-' + ('0' + pp.g).slice(-2) + ' ' + (p.cliente + ' ' + p.piattaforma).replace(/[\\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ') + '.jpg';
-    S.prevCliente = S.prevMk = '';   // il prossimo cliente non eredita il nome
+    S.prevCliente = S.prevMk = ''; p.mandato = true; prevSalva();   // il prossimo cliente non eredita il nome
     apiScrivi('preventivoSalva', { jpg: url, cliente: p.cliente, piattaforma: p.piattaforma }).then(function (r) { toast('Salvato anche su Drive: ' + r.nome); }).catch(errore);
     return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.9); }).then(function (blob) {
       var file = new File([blob], nome, { type: 'image/jpeg' });
@@ -2203,6 +2222,18 @@ function vPortare() {
 var RIC_PRIO = [['Subito', 'A Roma non ce n\'è nessuna: da ricomprare subito.'], ['Da ricomprare', 'A Roma ce n\'è una sola.'], ['Solo a poco', 'A Roma ce ne sono 2: solo se si trova a poco.']];
 var RIC_TIPI = [['serie', 'Serie'], ['ORO/ARGENTO', 'Oro/Argento'], ['MINIgormiti', 'Mini'], ['MAGAZINE & CO', 'Esclusivi'], ['zero', 'Nessuna copia']];
 function ricTipo(p) { return !p.tot ? 'zero' : RIC_TIPI.some(function (t) { return t[0] === p.scheda; }) ? p.scheda : 'serie'; }
+/** pezzi in viaggio, per riga del Listone: { 'scheda|riga': ['Vinted'] }. Solo acquisti il cui titolo nomina pezzo e serie (cg_inArrivo_ del Listone); se manca qualcosa la lista esce senza */
+function ricInArrivo() {
+  if (!CFG.conta || erroreDi('viaggio') || erroreDi('inArrivo')) return {};
+  var v = dato('viaggio', function () { return conta('viaggio'); }), out = {};
+  var l = ((v && v.arrivo) || []).filter(function (x) { return x.ordine && x.categoria === 'Gormiti' && x.stato !== 'consegnato' && !x.reso && !x.torna; });
+  if (!l.length) return out;
+  var titoli = l.map(function (x) { return x.titolo; }), chiave = titoli.join('\n');
+  if (S.dati.inArrivo && S.dati.inArrivo.chiave !== chiave) dimentica('inArrivo');
+  var r = dato('inArrivo', function () { return apiScrivi('inArrivo', { titoli: titoli }).then(function (p) { return { chiave: chiave, pezzi: p }; }); });
+  if (r && r.chiave === chiave) r.pezzi.forEach(function (p, i) { if (p) { var k = p.scheda + '|' + p.row; (out[k] = out[k] || []).push(l[i].conto); } });
+  return out;
+}
 function vRicomprare() {
   var L = listoneLocale(), pr = S.ricPrio || 0, tipo = S.ricTipo || 'serie';
   if (!L) return testa('Da ricomprare', '', true) + (S.listoneErr ? '<div class="vuoto"><b>Listone non letto</b><button class="btn2" onclick="listoneLocale(true);disegna()">Riprova</button></div>' : '<div class="caricamento">Leggo il Listone…</div>');
@@ -2215,11 +2246,12 @@ function vRicomprare() {
   h += '<div class="chips filtri-mag">' + RIC_TIPI.map(function (t) { return '<button class="chip' + (t[0] === tipo ? ' on' : '') + '" onclick="S.ricTipo=\'' + t[0] + '\';disegna()">' + t[1] + '</button>'; }).join('') + '</div>' +
     '<p class="nota conta-mag">' + (tipo === 'zero' ? 'Pezzi che non hai, neanche in collezione.' : RIC_PRIO[pr][1]) + ' ' + plur(l.length, 'pezzo', 'pezzi') + '. Prato non conta la copia della collezione.</p>';
   if (!l.length) return h + '<div class="vuoto"><b>Niente qui</b>Guarda le altre priorità o gli altri filtri.</div>';
-  S.risMag = l; var serie = null;
+  S.risMag = l; var serie = null, arr = ricInArrivo();
   l.forEach(function (p, i) {
+    var via = arr[p.scheda + '|' + p.row];
     if (p.serie !== serie) { serie = p.serie; h += '<h2 class="sez">' + esc(serie) + '<span class="dx">' + l.filter(function (x) { return x.serie === serie; }).length + '</span></h2>'; }
     h += '<button class="voce ricomprare" onclick="apriPezzo(' + i + ')">' + miniPezzo(p.scheda, p.nome, { popolo: p.popolo }) + '<span class="corpo"><span class="t1">' + esc(p.nome) + (p.signore ? ' <span class="signore">S</span>' : '') + '</span>' +
-      '<span class="t2">' + (p.popolo ? esc(p.popolo) + ' · ' : '') + 'in tutto ' + p.tot + '</span>' + (p.prato > 0 ? '<span class="a-prato">' + p.prato + ' a Prato</span>' : '') + '</span><span class="da-portare"><b>' + p.roma + '</b>a Roma</span></button>';
+      '<span class="t2">' + (p.popolo ? esc(p.popolo) + ' · ' : '') + 'in tutto ' + p.tot + '</span>' + (via ? '<span class="in-arrivo">' + (via.length > 1 ? via.length + ' ' : '') + 'in arrivo · ' + esc(via.filter(function (c, j) { return via.indexOf(c) === j; }).join(', ')) + '</span>' : '') + (p.prato > 0 ? '<span class="a-prato">' + p.prato + ' a Prato</span>' : '') + '</span><span class="da-portare"><b>' + p.roma + '</b>a Roma</span></button>';
   });
   return h;
 }
@@ -2857,7 +2889,7 @@ function pulisciDispositivo(tieniCoda) {
   if (CFG.push) pushSpegniQui();
   CFG = { tema: CFG.tema, segui: CFG.segui };
   Object.keys(localStorage).forEach(function (k) { if (/^(gd:|glory)/.test(k) && !(tieniCoda && k === 'gloryCoda')) localStorage.removeItem(k); });
-  salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null;
+  salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.prev = S.prevTesto = S.prevCliente = S.prevMk = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null;
   if (window.caches) ['foto', 'condiviso'].forEach(function (c) { caches.delete(c); });
   history.replaceState({}, '', '#oggi'); instrada();
 }
@@ -3117,6 +3149,8 @@ function rinnovaPush() {
 }
 
 // ======================= AVVIO =======================
+window.addEventListener('pagehide', function () { if (CFG.base) prevSalva(); });
+document.addEventListener('visibilitychange', function () { if (document.hidden && CFG.base) prevSalva(); });
 document.addEventListener('visibilitychange', function () {
   if (document.hidden || !CFG.base || fogloAperto()) return;
   Object.keys(S.quando).forEach(function (k) { if (Date.now() - S.quando[k] > 60000) dimentica(k); });
@@ -3145,6 +3179,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.tipo === 'push') { S.notif.quando = 0; caricaNotifiche(true); } });
 }
 (function avvio() {
+  if (CFG.base) prevRiprendi();
   applicaTema();
   // link aperto dal Listone o dall'email: ...#collega=<link App telefono>
   var m = location.hash.match(/^#collega=(.+)$/);
