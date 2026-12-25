@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-24.26';
+var VERSIONE_APP = '2026-12-25.4';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -617,7 +617,7 @@ function cartaPacco(p) {
     (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '')) +
     '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + esc(p.id) + '\',this)">Spedito</button>' +
     (p.registra ? '<a class="btn2" href="#vendite/posta">Registra la vendita</a>' : '') +
-    (p.mail ? '<a class="btn2" href="https://mail.google.com/mail/#all/' + encodeURIComponent(p.mail) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
+    (p.mail ? '<a class="btn2" href="' + linkEmail(p.mail) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
 }
 function paccoSpedito(id, b, annulla) {
   b.disabled = true;
@@ -668,7 +668,13 @@ var LINK_CORRIERE = {
   Poste: 'https://www.poste.it/cerca/index.html#/risultati-spedizioni/', InPost: 'https://inpost.it/trova-il-tuo-pacco?number=', FedEx: 'https://www.fedex.com/fedextrack/?trknbr='
 };
 function nPacchi(co) { return co && co.viaggio ? co.viaggio.ritiri + co.viaggio.chiedi : 0; }
+/** resta il sito anche sul telefono: l'app Gmail rifiuta i link a un'email precisa */
 function linkEmail(id) { return 'https://mail.google.com/mail/#all/' + encodeURIComponent(id); }
+/** Su Android prova l'app di eBay sull'elenco dei programmati (un annuncio preciso non lo apre); se manca o rifiuta, Chrome apre la modifica sul sito. Altrove il sito */
+function linkProgrammato(id) {
+  var sito = 'https://www.ebay.it/sl/list?mode=ReviseItem&itemId=' + encodeURIComponent(id);
+  return /Android/.test(navigator.userAgent) ? 'intent://www.ebay.it/mys/scheduled#Intent;scheme=https;package=com.ebay.mobile;S.browser_fallback_url=' + encodeURIComponent(sito) + ';end' : sito;
+}
 /** { t: cosa succede, col: colore, det: spiegazione } */
 function statoPacco(x) {
   var out = x.verso === 'out', oggi = giornoDiff(new Date(x.quando)) === 0, g = x.entro ? giornoDiff(new Date(x.entro)) : null, scaduto = x.entro && new Date(x.entro).getTime() < Date.now();
@@ -2353,7 +2359,7 @@ function vProgrammati(pr) {
   if (!pr.lista.length) return h + '<div class="vuoto"><b>Nessun annuncio programmato</b>Quelli creati con la spunta "Crea su eBay" compaiono qui fino all\'uscita.</div>';
   var l = pr.lista.slice().sort(function (a, b) { return (b.provvisoria - a.provvisoria) || (new Date(a.inizio) - new Date(b.inizio)); });
   return h + l.map(function (x) {
-    var esce = quandoGiorno(x.inizio) + ' alle ' + parti(new Date(x.inizio)).ora, rev = 'https://www.ebay.it/sl/list?mode=ReviseItem&itemId=' + encodeURIComponent(x.id);
+    var esce = quandoGiorno(x.inizio) + ' alle ' + parti(new Date(x.inizio)).ora, rev = linkProgrammato(x.id);
     if (x.provvisoria) {
       return '<div class="card urgente" style="border-color:var(--spia)"><div class="riga"><span class="mini g foto-da-fare">FOTO<br>DA FARE</span><div style="flex:1;min-width:0">' +
         '<div class="tit">' + esc(x.titolo) + '</div><div class="det">' + (x.prezzo ? euro(x.prezzo) + ', ' : '') + 'esce ' + esc(esce) + (x.rinviata ? ' (rinviato)' : '') + '</div>' +
