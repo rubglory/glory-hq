@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.6';
+var VERSIONE_APP = '2026-12-25.8';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -2840,9 +2840,9 @@ document.addEventListener('keydown', tastiera);
 // ======================= NOTIFICHE (dal 22/12/2026) =======================
 /* Coda "_Notifiche" della Contabilità: il Listone dà quelle di Cervello e Annunci (recap, pacchi, foto provvisoria), la Contabilità
  * quelle di Feedback. Si leggono all'apertura (badge sulla campanella e sull'icona); toccarne una la segna letta e apre la schermata. */
-var NOTIF_DOVE = { vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], annullata: ['vendite', 'spedire'], pacco: ['vendite', 'pacchi'], venduto: ['vendite', 'spedire'], scadenza: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
+var NOTIF_DOVE = { roma: ['magazzino', 'storico'], vendita: ['vendite', 'spedire'], 'vendita-carta': ['vendite', 'spedire'], 'vendita-mano': ['annunci', 'collega'], pacchi: ['vendite', 'spedire'], annullata: ['vendite', 'spedire'], pacco: ['vendite', 'pacchi'], venduto: ['vendite', 'spedire'], scadenza: ['vendite', 'spedire'], feedback: ['vendite', 'feedback'], foto: ['annunci', ''], recap: ['sistema', ''], sera: ['oggi', ''] };
 // titolo come nella push (Push.gs, PUSH_CFG.TITOLI): nella lista sta sopra all'ora, al posto della fonte
-var NOTIF_TITOLI = { vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare', annullata: 'Vendita annullata', pacco: 'Pacco', venduto: 'Dalle email', scadenza: 'Da spedire',
+var NOTIF_TITOLI = { roma: 'Portati a Roma', cervello: 'Lotto quasi completo', vendita: 'Venduto su eBay', 'vendita-carta': 'Venduta carta eBay', 'vendita-mano': 'Da scalare a mano', pacchi: 'Pacchi da fare', annullata: 'Vendita annullata', pacco: 'Pacco', venduto: 'Dalle email', scadenza: 'Da spedire',
   sera: 'Cervello', recap: 'Recap del lunedì', feedback: 'Feedback eBay', foto: 'Annunci' };
 function caricaNotifiche(forza) {
   var N = S.notif;
