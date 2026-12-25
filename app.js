@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.8';
+var VERSIONE_APP = '2026-12-25.9';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -2067,7 +2067,7 @@ function vPortare() {
       (on ? '<span class="passo-mini"><button onclick="passoPortato(\'' + escJs(k) + '\',-1,' + max + ')" aria-label="Una in meno">−</button><b>' + n + '</b><button onclick="passoPortato(\'' + escJs(k) + '\',1,' + max + ')" aria-label="Una in più">+</button></span>'
         : '<span class="da-portare"><b>' + x.porta + '</b>da portare</span>') + '</div>';
   }).join('');
-  if (nSel) h += '<div class="barra-portati"><button class="btn largo" onclick="confermaPortati()">Portati a Roma · ' + plur(nSel, 'copia', 'copie') + '</button></div>';
+  if (nSel) h += '<div class="barra-roma"><button class="btn largo" onclick="confermaPortati()">Portati a Roma <small>' + plur(nSel, 'copia', 'copie') + '</small></button></div>';
   return h;
 }
 function portatiScelti(l) {
