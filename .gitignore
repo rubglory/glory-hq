@@ -1,0 +1,13 @@
+# Chiavi e accessi: mai su GitHub
+.env
+.env.*
+.clasprc.json
+credentials*.json
+client_secret*.json
+*service-account*.json
+*service_account*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+*.p12
+*.pfx
