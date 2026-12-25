@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.12';
+var VERSIONE_APP = '2026-12-25.13';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-25.12', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-25.13', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -430,7 +430,7 @@ function disegna() {
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   v.innerHTML = f();
-  if (foc && document.getElementById(foc) && /^(q|qGr|testoPrev|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+  if (foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
 function testa(titolo, extra, conIndietro) {
   return '<header class="testa"><span class="strisce"></span>' +
@@ -1063,7 +1063,7 @@ function pezzo(x, i, arr) {
 var tRic = null;
 function ricalcola() {
   clearTimeout(tRic);
-  tRic = setTimeout(function () { (S.prop.griglia ? apiScrivi : api)('anteprima', { prop: S.prop }).then(function (p) { if (S.prop) mostraProp(p); }).catch(errore); }, 150);
+  tRic = setTimeout(function () { (S.prop.griglia || S.prop.preventivo ? apiScrivi : api)('anteprima', { prop: S.prop }).then(function (p) { if (S.prop) mostraProp(p); }).catch(errore); }, 150);
 }
 function setRiga(i, k, v) { S.prop.righe[i][k] = v; S.prop.cambiato = ''; mostraProp(S.prop); ricalcola(); }
 function setAvv(i) { S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraProp(S.prop); ricalcola(); }
@@ -1087,6 +1087,7 @@ function applica() {
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
     dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
+    (R && R.prev || p.preventivo && S.prev || {}).venduto = true;   // il preventivo aperto non si scala due volte
     if (S.postaPezzi) postaManda('postaSegna', { id: S.postaPezzi, cosa: 'pezzi' }).then(disegna).catch(function () { toast('Pezzi rimessi. Nella proposta tocca «Niente da rimettere», non rimetterli di nuovo', true); });   // vendita annullata: finita
     chiudiFoglio(); disegna();
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
@@ -1104,7 +1105,7 @@ function ignora() {
 function soloRegistro() {
   var R = S.registra; if (!R) return;
   scriviRegistro(R).then(function (x) {
-    S.registra = null;
+    S.registra = null; if (R.prev) R.prev.venduto = true;
     return x.o ? apiScrivi('ignora', { origine: x.o }) : null;
   }).then(function (st) {
     if (st) { S.dati.stato = st; S.quando.stato = Date.now(); }
@@ -1130,33 +1131,124 @@ function faiPreventivo(forza, prova) {
   var P = S.prev || {}, t = (forza ? P.testo : S.prevTesto || '').trim(), chi = forza ? P.cliente : prova ? '' : (S.prevCliente || '').replace(/\s+/g, ' ').trim(), mk = forza ? P.piattaforma : prova ? '' : S.prevMk || '';
   var manca = !forza && !prova && (!chi ? ['prevCliente', 'Scrivi il nome del cliente, o usa «Prova veloce»'] : !mk ? ['', 'Scegli la piattaforma, o usa «Prova veloce»'] : null) || !t && ['testoPrev', 'Scrivi prima cosa chiede'];
   if (manca) { toast(manca[1], true); var el = document.getElementById(manca[0]) || document.querySelector('#prevMk button'); if (el) el.focus(); return; }
-  api('preventivo', { testo: t, forza: !!forza }).then(function (p) { p.cliente = chi; p.piattaforma = mk; S.prev = p; S.prevFiligrana = p.filigrana; if (S.vista === 'preventivo') disegna(); else vai('preventivo'); }).catch(errore);
+  api('preventivo', { testo: t, forza: !!forza }).then(function (p) { p.cliente = chi; p.piattaforma = mk; S.prevMod = false; S.prev = prevApri(p); S.prevFiligrana = p.filigrana; if (S.vista === 'preventivo') disegna(); else vai('preventivo'); }).catch(errore);
 }
 function vPreventivo() {
   var p = S.prev;
   if (!p) return testa('Preventivo', '', true) + '<div class="vuoto"><b>Nessun preventivo aperto</b><a href="#vendite/preventivi">Fanne uno</a></div>';
   var h = testa('Preventivo', '<div class="sotto">' + (p.cliente ? '<b>' + esc(p.cliente + ' · ' + p.piattaforma) + '</b><br>' : '') + esc(p.testo) + '</div>', true);
-  h += '<div class="prev-testa"><span>Il cliente vede nome, serie e prezzo</span><span>Copie tue</span></div>';
-  h += p.righe.map(function (r) {
+  if (S.prevMod) h += vPrevModifica(p);
+  else h += '<div class="prev-testa"><span>Il cliente vede nome, serie e prezzo</span><span>Copie tue</span></div>';
+  if (!S.prevMod) h += p.righe.map(function (r) {
     return '<div class="prev-riga">' + miniPreventivo(r) +
       '<span class="c"><b>' + esc(r.nome) + '</b><span>' + esc(r.serie) + '</span>' + (r.livello !== 'ok' && r.disp ? '<span class="disp ' + r.livello + '">' + esc(r.disp) + '</span>' : '') + '</span>' +
       '<span class="euro">' + (r.prezzo == null ? 'senza prezzo' : euro(r.prezzo)) + '</span>' +
-      '<span class="copie ' + (r.livello === 'rosso' ? 'rosso' : r.livello === 'ambra' ? 'ambra' : '') + '">' + esc(copieDi(r.disp)) + '</span></div>';
+      '<span class="copie ' + (r.livello === 'rosso' || r.qta > Number(copieDi(r.disp)) ? 'rosso' : r.livello === 'ambra' ? 'ambra' : '') + '">' + esc(copieDi(r.disp)) + '</span></div>';
   }).join('');
   if (p.nonDisp && p.nonDisp.length) h += '<div class="avv info" style="margin:10px 18px;width:auto">Non disponibili: ' + p.nonDisp.map(function (x) { return esc(x.nome + ' (' + x.serie + '): ' + x.motivo); }).join(' · ') +
-    ' <button class="btn-testo" onclick="faiPreventivo(true)">Mettili lo stesso</button></div>';
+    (p.toccato ? ' Se li vuoi, aggiungili da Modifica.' : ' <button class="btn-testo" onclick="faiPreventivo(true)">Mettili lo stesso</button>') + '</div>';
   if (p.daChiarire && p.daChiarire.length) h += '<div class="avv" style="margin:10px 18px;width:auto">Da chiarire: ' + p.daChiarire.map(esc).join(' · ') + '</div>';
-  h += '<div class="prev-tot"><span>Totale per il cliente' + (p.mancaPrezzo ? ' (manca qualche prezzo)' : '') + '</span><b>' + euro(p.totale) + '</b></div>';
+  h += '<div id="prevConti">' + prevTotale(p) + '</div>';
+  if (!p.venduto) h += '<div style="padding:0 18px 14px"><button class="btn2 largo-n" onclick="S.prevMod=!S.prevMod;disegna()">' + (S.prevMod ? 'Fine modifiche' : 'Modifica righe e sconto') + '</button></div>';
   h += '<div class="imp"><span class="corpo"><span class="t1">Filigrana Rubenglory sull\'immagine</span></span><button class="interr" role="switch" aria-checked="' + !!S.prevFiligrana + '" onclick="S.prevFiligrana=!S.prevFiligrana;disegna()"></button></div>';
   if (!p.cliente) h += '<div class="avv info" style="margin:10px 18px;width:auto">Prova veloce: non si salva e non si manda. Per mandarlo servono nome e piattaforma.</div>';
   h += '<div style="display:flex;gap:10px;padding:16px 18px">' + (p.cliente ? '<button class="btn" style="flex:1" onclick="mandaPreventivo(this)"' + (p.righe.length ? '' : ' disabled') + '>Manda al cliente</button>' : '<button class="btn" style="flex:1" onclick="history.back()">Metti nome e piattaforma</button>') +
-    '<button class="btn2" style="min-height:48px" onclick="vendutoDaPreventivo()">Venduto, scala</button></div>';
+    '<button class="btn2" style="min-height:48px" onclick="vendutoDaPreventivo()"' + (p.venduto || !p.righe.length ? ' disabled' : '') + '>' + (p.venduto ? 'Già registrato' : 'Venduto, scala') + '</button></div>';
   return h;
 }
 function copieDi(disp) { var m = String(disp || '').match(/vendibil\w*\s*(\d+)/i) || String(disp || '').match(/^\s*(\d+)\s*$/); return m ? m[1] : '–'; }
+/* Modifica del preventivo (E, dalla 2026-12-25.13): vale solo per quello aperto. Schermata, immagine e «Venduto, scala» usano le stesse righe:
+ * base = nome senza quantità, uno = prezzo di una copia (null = senza prezzo); nome, prezzo e totali li ricalcola prevConti. */
+function prevCent(n) { return Math.round(n * 100) / 100; }
+function prevNumero(t) { t = String(t).replace(/[€%\s]/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? prevCent(Number(t)) : null; }
+function prevApri(p) {
+  p.sconto = { v: 0, perc: false };
+  p.righe.forEach(function (r) {
+    var m = r.nome.match(/^(.*?)\s*×\s*(\d+)$/);
+    r.base = r.base0 = m ? m[1] : r.nome; r.qta = m ? Number(m[2]) : 1; r.serie0 = r.serie; r.uno = r.prezzo == null ? null : r.prezzo / r.qta;
+  });
+  return prevConti(p);
+}
+function prevConti(p) {
+  p.parziale = 0; p.mancaPrezzo = false;
+  p.righe.forEach(function (r) {
+    r.nome = r.base + (r.qta > 1 ? ' ×' + r.qta : ''); r.prezzo = r.uno == null ? null : prevCent(r.uno * r.qta);
+    if (r.prezzo == null) p.mancaPrezzo = true; else p.parziale += r.prezzo;
+  });
+  p.parziale = prevCent(p.parziale);
+  p.tolto = Math.min(p.parziale, prevCent(p.sconto.perc ? p.parziale * Math.min(100, p.sconto.v) / 100 : p.sconto.v));
+  p.totale = prevCent(p.parziale - p.tolto);
+  return p;
+}
+function prevScontoNome(p) { return 'Sconto' + (p.sconto.perc ? ' ' + String(Math.min(100, p.sconto.v)).replace('.', ',') + '%' : ''); }
+function prevTotale(p) {
+  return (p.tolto ? '<div class="prev-tot" style="padding-bottom:0"><span>Parziale</span><span>' + euro(p.parziale) + '</span></div><div class="prev-tot" style="padding-bottom:0"><span>' + prevScontoNome(p) + '</span><span>' + euro(-p.tolto) + '</span></div>' : '') +
+    '<div class="prev-tot"><span>Totale per il cliente' + (p.mancaPrezzo ? ' (manca qualche prezzo)' : '') + '</span><b>' + euro(p.totale) + '</b></div>';
+}
+function prevIn(n) { return n == null ? '' : String(prevCent(n)).replace('.', ','); }
+function vPrevModifica(p) {
+  return p.righe.map(function (r, i) {
+    var c = function (k, v, et, extra) { return '<label>' + et + '<input class="campo' + (extra || '') + '" id="pm-' + k + '-' + i + '" value="' + esc(v) + '" oninput="prevCampo(' + i + ',\'' + k + '\',this)"' + (extra ? ' inputmode="decimal"' : '') + '></label>'; };
+    return '<div class="pm"><div class="largo-3"><input class="campo" id="pm-base-' + i + '" aria-label="Nome" maxlength="80" value="' + esc(r.base) + '" oninput="prevCampo(' + i + ',\'base\',this)">' +
+      '<button class="icona" onclick="prevTogli(' + i + ')" aria-label="Togli ' + esc(r.base) + '">' + ICO.x + '</button></div>' +
+      c('serie', r.serie, 'Serie') + c('qta', r.qta, 'Quantità', ' num') + c('uno', prevIn(r.uno), 'Prezzo l\'uno', ' num') + '</div>';
+  }).join('') +
+    '<div style="padding:14px 18px"><label class="lab" for="pm-cerca" style="margin-top:0">Aggiungi un pezzo</label><input class="campo" id="pm-cerca" autocomplete="off" placeholder="es. gheos 1s" value="' + esc(S.prevCerca || '') + '" oninput="S.prevCerca=this.value;document.getElementById(\'pmTrovati\').innerHTML=prevTrovati()">' +
+    '<div id="pmTrovati">' + prevTrovati() + '</div>' +
+    '<label class="lab" for="pm-sconto">Sconto</label><div style="display:flex;gap:8px"><input class="campo num" style="flex:1;min-width:0" id="pm-sconto" inputmode="decimal" placeholder="0" value="' + (p.sconto.v ? prevIn(p.sconto.v) : '') + '" oninput="prevSconto(this)">' +
+    [[false, '€', 'Sconto in euro'], [true, '%', 'Sconto in percentuale']].map(function (x) { return '<button class="chip' + (p.sconto.perc === x[0] ? ' on' : '') + '" aria-label="' + x[2] + '" aria-pressed="' + (p.sconto.perc === x[0]) + '" onclick="S.prev.sconto.perc=' + x[0] + ';prevConti(S.prev);disegna()">' + x[1] + '</button>'; }).join('') + '</div></div>';
+}
+/** quello che si scrive aggiorna solo i totali: la schermata non si ridisegna sotto le dita. Un numero non valido resta com'era e il campo lo segnala */
+function prevCampo(i, k, el) {
+  var p = S.prev, r = p.righe[i], v = el.value, ok = true, n;
+  if (k === 'qta') { n = /^\s*\d{1,2}\s*$/.test(v) ? Number(v) : 0; if (ok = n > 0) r.qta = n; }
+  else if (k === 'uno') { n = prevNumero(v); ok = !v.trim() || n != null; if (ok) r.uno = v.trim() ? n : null;
+    if (r.uno != null && /^PREZZO DA INSERIRE/.test(r.disp)) { r.disp = r.disp.replace(/^PREZZO DA INSERIRE nel Listone( · )?/, ''); r.livello = /NON DISPONIBILE/.test(r.disp) ? 'rosso' : 'ok'; } }
+  else if (k === 'base') { if (ok = !!v.trim()) r.base = v.trim(); }
+  else r[k] = v.trim();
+  el.setAttribute('aria-invalid', !ok); el.style.borderColor = ok ? '' : 'var(--urgente)';
+  prevAggiorna();
+}
+function prevAggiorna() { S.prev.toccato = true; prevConti(S.prev); var c = document.getElementById('prevConti'); if (c) c.innerHTML = prevTotale(S.prev); }
+function prevSconto(el) { var n = prevNumero(el.value), ok = !el.value.trim() || n != null; el.setAttribute('aria-invalid', !ok); el.style.borderColor = ok ? '' : 'var(--urgente)'; if (ok) S.prev.sconto.v = n || 0; prevAggiorna(); }
+function prevTogli(i) { S.prev.righe.splice(i, 1); prevAggiorna(); disegna(); }
+function prevTrovati() {
+  var q = (S.prevCerca || '').trim(), L = listoneLocale(); if (!q) return '';
+  return (L ? cercaLocale(q, L).slice(0, 6) : []).map(function (x) {
+    return '<div class="pm-piu"><span>' + esc(x.nome) + '<small>' + esc(x.serie) + '</small></span>' + ['pers', 'carta'].map(function (c) {
+      if (x.vendibili[c] == null) return '';
+      return '<button class="btn2" onclick="prevAggiungi(\'' + escJs(x.scheda) + '\',' + x.row + ',\'' + c + '\')">' + (c === 'carta' ? 'Carta' : 'Pers.') + (x.prezzo[c] ? ' ' + euro(x.prezzo[c]) : '') + '</button>'; }).join('') + '</div>';
+  }).join('') + '<button class="btn-testo" onclick="prevAggiungi()">Aggiungi «' + esc(q) + '» come riga scritta a mano</button>';
+}
+function prevAggiungi(scheda, row, cosa) {
+  var x = scheda && S.listone.pezzi.filter(function (p) { return p.scheda === scheda && p.row === row; })[0], r;
+  if (x) { var n = x.vendibili[cosa] || 0; r = { base: x.nome + (cosa === 'carta' ? ' (carta)' : ''), serie: x.serie, uno: x.prezzo[cosa] ? Number(x.prezzo[cosa]) : null, disp: 'vendibili ' + n, livello: n > 0 ? 'ok' : 'rosso', scheda: scheda, row: row, cosa: cosa }; }
+  else r = { base: S.prevCerca.trim().slice(0, 80), serie: '', uno: null, disp: '', livello: 'ok' };
+  r.qta = 1; r.base0 = r.base; r.serie0 = r.serie; S.prev.righe.push(r); S.prevCerca = ''; prevAggiorna(); disegna();
+}
+/** righe per l'anteprima della vendita. La riga del Listone vale solo se nome e serie non sono stati cambiati; se no si sceglie il pezzo, mai da solo */
+function prevPezzi(p) {
+  var L = listoneLocale(), righe = [];
+  p.righe.forEach(function (r) {
+    var certo = r.scheda && r.base === r.base0 && r.serie === r.serie0, nudo = r.base.replace(/\([^)]*\)/g, ' ').trim();
+    var cosa = certo ? r.cosa : /\(carta \+ personaggio\)/i.test(r.base) ? 'both' : /\bcarta\b/i.test(r.base) ? 'carta' : 'pers';
+    var opz = certo || !L ? [] : cercaLocale(nudo.replace(/\bcarta\b/gi, ' '), L).sort(function (a, b) { return (b.serie === r.serie) - (a.serie === r.serie); }).slice(0, 5);
+    (cosa === 'both' ? ['pers', 'carta'] : [cosa]).forEach(function (c) {
+      var x = { k: 'r' + righe.length, cosa: c, qta: r.qta, includi: true, scritto: certo && !fotoBw(r.base) ? '' : r.base };
+      if (certo) { x.stato = 'ok'; x.scheda = r.scheda; x.row = r.row; x.nome = nudo; x.serie = r.serie; }
+      else if (opz.length) { x.stato = 'scegli'; x.msg = 'Da scegliere: quale pezzo è?'; x.opzioni = opz.map(function (o) { return { scheda: o.scheda, row: o.row, nome: o.nome, serie: o.serie }; }); }
+      else { x.stato = 'errore'; x.msg = 'Non è nel Listone: togli la spunta, non c\'è niente da scalare'; }
+      righe.push(x);
+    });
+  });
+  return righe;
+}
 function vendutoDaPreventivo() {
   var p = S.prev;
-  apriRegistra('vendita', p.righe.map(function (r) { return r.nome + ' ' + r.serie; }).join(', '), p.totale);
+  if (p.piattaforma === 'eBay') { toast('Le vendite eBay entrano da sole nel Registro e nel Listone: qui non serve', true); return; }
+  apriRegistra('vendita', p.righe.map(function (r) { return r.base + (r.serie ? ' ' + r.serie : '') + (r.qta > 1 ? ' x' + r.qta : ''); }).join(', '), p.totale || null);
+  S.reg.prev = p; S.reg.testo0 = S.reg.testo; if (p.piattaforma) S.reg.mk = p.piattaforma;
+  disegnaRegistra();
 }
 /** immagine del preventivo (stessa idea del menu Preventivi): JPG condiviso col tasto di Android, copia su Drive e nel telefono */
 function mandaPreventivo(b) {
@@ -1193,7 +1285,7 @@ function disegnoPreventivo(p) {
   var logo = S.filigranaImg || (S.prevFiligrana ? api('logo').then(function (l) { return new Promise(function (ok) { if (!l.logo) return ok(null); var im = new Image(); im.onload = function () { S.filigranaImg = im; ok(im); }; im.onerror = function () { ok(null); }; im.src = l.logo; }); }) : null);
   return Promise.all([logo, fotoRighe(p.righe)]).then(function (z) {
     var im = z[0], ff = z[1], lato = 80, xt = 60 + Math.max.apply(null, [0].concat(ff.map(function (l) { return l.length; }))) * (lato + 10); if (xt > 60) xt += 12;   // senza foto: come prima
-    var W = 1080, rh = 96, top = 250, n = p.righe.length, H = top + n * rh + 230;
+    var W = 1080, rh = 96, top = 250, n = p.righe.length, sc = p.tolto ? 96 : 0, H = top + n * rh + 230 + sc;
     var c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d');
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#1c1917'; g.fillRect(0, 0, W, 190);
@@ -1208,10 +1300,11 @@ function disegnoPreventivo(p) {
       g.fillStyle = '#1c1917'; g.font = '600 40px Lexend, sans-serif'; g.textAlign = 'right'; g.fillText(r.prezzo == null ? '–' : euro(r.prezzo), W - 60, y + 54); g.textAlign = 'left';
       g.fillStyle = '#e7e5e4'; g.fillRect(60, y + rh - 4, W - 120, 2);
     });
-    var yt = top + n * rh + 90;
+    var yt = top + n * rh + 90 + sc;
+    if (sc) [['Parziale', p.parziale], [prevScontoNome(p), -p.tolto]].forEach(function (x, i) { var y = top + n * rh + 52 + i * 46; g.fillStyle = '#57534e'; g.font = '32px Lexend, sans-serif'; g.fillText(x[0], 60, y); g.textAlign = 'right'; g.fillText(euro(x[1]), W - 60, y); g.textAlign = 'left'; });
     g.fillStyle = '#1c1917'; g.font = '36px Lexend, sans-serif'; g.fillText('Totale', 60, yt);
     g.font = '80px Anton, Impact, sans-serif'; g.textAlign = 'right'; g.fillText(euro(p.totale), W - 60, yt + 14); g.textAlign = 'left';
-    g.fillStyle = '#78716c'; g.font = '26px Lexend, sans-serif'; g.fillText('Rubenglory', 60, H - 40);
+    g.fillStyle = '#78716c'; g.font = '26px Lexend, sans-serif'; if (S.prevFiligrana) g.fillText('Rubenglory', 60, H - 40);   // senza filigrana niente firma (dalla 2026-12-25.13)
     if (im && S.prevFiligrana) { var s = Math.min(W * 0.7 / im.width, (H - 200) * 0.7 / im.height); g.globalAlpha = 0.12; g.drawImage(im, (W - im.width * s) / 2, 200 + (H - 200 - im.height * s) / 2, im.width * s, im.height * s); g.globalAlpha = 1; }
     return { c: c, url: c.toDataURL('image/jpeg', 0.9), pp: pp };
   });
@@ -1770,7 +1863,7 @@ function codaElimina(id) { if (S.armato !== id) { S.armato = id; disegna(); retu
 /** Registra senza rete: la vendita va in coda, i pezzi si leggono dopo */
 function codaVendita(R) {
   codaAggiungi('vendita', R.idOp, { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }, 'Vendita ' + R.marketplace + ': ' + R.testo + ', ' + euro(R.incasso));
-  S.registra = null; if (S.reg) { S.reg.testo = ''; S.reg.incasso = ''; }
+  S.registra = null; if (R.prev) R.prev.venduto = true; if (S.reg) { S.reg.testo = ''; S.reg.incasso = ''; }
   chiudiFoglio(); disegna(); toast('Sei senza rete: la vendita è in attesa e parte da sola');
 }
 function oggiIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -2834,10 +2927,11 @@ function leggiRegistra() {
     if (!r.mk) { toast('Scegli dove l\'hai venduta', true); return; }
     if (!(inc > 0)) { toast('Scrivi l\'incasso per la riga del Registro', true); return; }
     if (!CFG.conta) { toast('Per scrivere nel Registro collega la Contabilità da Impostazioni', true); return; }
-    S.registra = { marketplace: r.mk, incasso: inc, testo: testo, idOp: nuovoId(), data: oggiIso() };
+    S.registra = { marketplace: r.mk, incasso: inc, testo: testo, idOp: nuovoId(), data: oggiIso(), prev: r.prev };
   } else S.registra = null;
   var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>';
-  api('leggi', { tipo: r.tipo, testo: testo }).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
+  var daPrev = r.prev && r.tipo === 'vendita' && testo === r.testo0;   // testo del preventivo non toccato: i pezzi esatti, senza rileggere i nomi
+  (daPrev ? apiScrivi('anteprima', { prop: { tipo: 'vendita', testo: testo, origine: null, avvisi: [], righe: prevPezzi(r.prev), preventivo: true } }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
 }
 
 // ======================= D2 (dalla 2026-12-24.5): CONDIVIDI VERSO GLORY HQ =======================

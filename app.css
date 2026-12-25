@@ -386,6 +386,18 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 .reg-tab sup { color: var(--spia); margin-left: 2px; }
 .stat-conti .n { font-family: inherit; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* preventivo in modifica (dalla 2026-12-25.13) */
+.pm { padding: 12px 18px; border-bottom: 1px solid var(--riga); display: grid; grid-template-columns: minmax(0, 1fr) 64px 84px; gap: 8px; align-items: end; }
+.pm .campo { padding: 9px 10px; }
+.pm .largo-3 { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+.pm .largo-3 .campo { flex: 1; min-width: 0; font-weight: 600; }
+.pm label { display: block; font-size: 12px; color: var(--tenue); min-width: 0; }
+.pm .num { text-align: right; }
+.pm .icona { color: var(--testo); }
+.pm-piu { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--riga); flex-wrap: wrap; }
+.pm-piu > span { flex: 1 1 130px; min-width: 0; }
+.pm-piu small { display: block; color: var(--tenue); }
+
 /* vendita aperta da una notifica (dalla 2026-12-25.11) */
 .card.trovata { outline: 2px solid var(--spia); outline-offset: 2px; }
 
