@@ -1,5 +1,5 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-25.5';
+var CACHE = 'glory-2026-12-25.6';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
@@ -28,11 +28,11 @@ self.addEventListener('fetch', function (e) {
     // dalla 2026-12-23.3 senza la cache del browser (GitHub la tiene 10 minuti): chiede sempre a GitHub se il file è cambiato
     // (le navigazioni restano come prima: una risposta con redirect non si può dare a una navigazione)
     e.respondWith((e.request.mode === 'navigate' ? fetch(e.request) : fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })).then(function (r) {
-      var c = r.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); return r;
+      if (r.ok) { var c = r.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); } return r;   // un errore del sito non sostituisce la copia buona
     }).catch(function () { return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); }); }));
   } else if (/fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) {
     e.respondWith(caches.match(e.request).then(function (r) {
-      return r || fetch(e.request).then(function (n) { var c = n.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); return n; });
+      return r || fetch(e.request).then(function (n) { if (n.ok || n.type === 'opaque') { var c = n.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); } return n; });
     }));
   }
 });

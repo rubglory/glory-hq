@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.5';
+var VERSIONE_APP = '2026-12-25.6';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -160,6 +160,8 @@ function avvisoPorte() {
   }).join('');
 }
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+/** testo tra apici dentro un onclick: prima per JavaScript, poi per l'HTML (con il solo esc un apostrofo rompe il bottone) */
+function escJs(s) { return esc(String(s == null ? '' : s).replace(/[\\']/g, '\\$&').replace(/\r/g, '\\r').replace(/\n/g, '\\n')); }
 function euro(n, dec) {
   if (n == null || n === '' || isNaN(n)) return '–';
   var d = dec === 0 ? 0 : 2, t = Math.abs(Number(n)).toFixed(d).split('.');
@@ -578,7 +580,7 @@ function vSpedire() {
   h += tutte.length ? tutte.map(function (c) { return c.html; }).join('') : sp && (pk || !CFG.conta) ? '<div class="vuoto"><b>Nessun pacco da spedire</b>Quando arriva un ordine pagato lo trovi qui.</div>' : '';
   if (pk && pk.spediti.length) h += '<h2 class="sez">Segnati spediti</h2>' + pk.spediti.map(function (p) {
     return '<div class="card" data-pacco="' + esc(p.id) + '"><div class="tit">' + esc(p.titolo) + '</div><div class="det">' + esc(p.conto) + ', spedito ' + (giornoDiff(new Date(p.spedito)) === 0 ? 'oggi alle ' + parti(new Date(p.spedito)).ora : quandoGiorno(p.spedito)) + '</div>' +
-      '<div class="azioni"><button class="btn2" onclick="paccoSpedito(\'' + esc(p.id) + '\',this,true)">Rimetti da spedire</button></div></div>';
+      '<div class="azioni"><button class="btn2" onclick="paccoSpedito(\'' + escJs(p.id) + '\',this,true)">Rimetti da spedire</button></div></div>';
   }).join('');
   return h;
 }
@@ -595,7 +597,7 @@ function cartaAnnullata(p) {
     '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
     '<div class="det">' + esc(p.conto) + ', annullata ' + quandoGiorno(p.quando) + (p.codice ? '. Codice ' + esc(p.codice) : '') + '</div>' +
     '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>') +
-    '<div class="azioni"><button class="btn2 pieno" onclick="annullataVista(\'' + esc(p.id) + '\',this)">Visto</button></div></div>';
+    '<div class="azioni"><button class="btn2 pieno" onclick="annullataVista(\'' + escJs(p.id) + '\',this)">Visto</button></div></div>';
 }
 function annullataVista(id, b) {
   b.disabled = true;
@@ -615,7 +617,7 @@ function cartaPacco(p) {
     '<div class="det">' + esc(p.conto) + (p.prezzo != null ? ', ' + euro(p.prezzo) : '') + (p.codice ? '. Codice ' + esc(p.codice) : p.conto === 'Wallapop' ? '. Le istruzioni per spedire sono nell\'app di Wallapop' : '. Etichetta non ancora arrivata') + '</div>' +
     (p.nota ? '<div class="det"><b>Attenzione:</b> ' + esc(p.nota) + '</div>' : '') +
     (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '')) +
-    '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + esc(p.id) + '\',this)">Spedito</button>' +
+    '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + escJs(p.id) + '\',this)">Spedito</button>' +
     (p.registra ? '<a class="btn2" href="#vendite/posta">Registra la vendita</a>' : '') +
     (p.mail ? '<a class="btn2" href="' + (p.et ? 'https://drive.google.com/file/d/' + encodeURIComponent(p.et) + '/view' : linkEmail(p.mail)) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
 }
@@ -640,7 +642,7 @@ function cartePacchiEbay(sp) {
     var righeArt = art.map(function (a) {
       var fatto = a.casa || S.spediti[a.linea];
       var btn = a.riga && a.tipo !== 'carta' ? (fatto ? '<span class="btn2 fatto">' + ICO.ok + 'Da casa</span>' :
-        '<button class="btn2" onclick="spedito(\'' + esc(a.linea) + '\', this)">Spedito da casa</button>') : '';
+        '<button class="btn2" onclick="spedito(\'' + escJs(a.linea) + '\', this)">Spedito da casa</button>') : '';
       return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + '</span>' + btn + '</div>' : '';
     }).join('');
     return { entro: x.entro, html: '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '"><div class="riga">' + pila + '<div style="flex:1;min-width:0"><div class="quando ' + cls + '">' + esc(quando) + '</div>' +
@@ -691,7 +693,7 @@ function statoPacco(x) {
   return { t: out ? 'Spedito ' + quandoGiorno(x.quando) : 'Comprato ' + quandoGiorno(x.quando), col: '', det: out ? '' : 'Ancora nessuna email dal corriere' };
 }
 function cartaViaggio(x) {
-  var s = statoPacco(x), id = '\'' + esc(x.id) + '\'', bt = function (t, f, cls) { return '<button class="btn2 ' + (cls || '') + '" onclick="' + f + '">' + t + '</button>'; }, az = [];
+  var s = statoPacco(x), id = '\'' + escJs(x.id) + '\'', bt = function (t, f, cls) { return '<button class="btn2 ' + (cls || '') + '" onclick="' + f + '">' + t + '</button>'; }, az = [];
   if (x.nascosto) az.push(bt('Rimetti in lista', 'viaggioSegna(' + id + ',\'nascosto\',this,true)'));
   else if (x.arrivato) az.push(bt('Non è arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this,true)'));
   else {
@@ -710,7 +712,7 @@ function cartaViaggio(x) {
 /** il codice non è di nessun ordine: decide Ruben */
 function domandaPacco(x) {
   if (!x.cand.length) return '';
-  var bt = function (t, v) { return '<button class="btn2" onclick="viaggioDi(\'' + esc(x.id) + '\',\'' + esc(v) + '\',this)">' + t + '</button>'; };
+  var bt = function (t, v) { return '<button class="btn2" onclick="viaggioDi(\'' + escJs(x.id) + '\',\'' + escJs(v) + '\',this)">' + t + '</button>'; };
   return '<div class="domanda"><b>' + (x.cand.length === 1 ? 'È il pacco di «' + esc(x.cand[0].titolo) + '»?' : 'Di quale ordine è?') + '</b><div class="azioni">' +
     x.cand.map(function (c) { return bt((x.cand.length === 1 ? 'Sì, ' : esc(c.titolo) + ', ') + esc(c.conto) + ' del ' + giornoPosta(c.data), c.id); }).join('') + bt(x.cand.length === 1 ? 'No' : 'Nessuno di questi', '') + '</div></div>';
 }
@@ -1197,9 +1199,9 @@ function vFeedback() {
     return '<div class="card"><div class="riga">' + miniPezzo('', x.oggetto, { foto: foto }) + '<div style="flex:1;min-width:0"><div class="quando">' + esc(x.cliente) + ' · ' + esc(x.data) + '</div>' +
       '<div class="tit">' + esc(x.acquirente) + (x.paese ? ' <span class="det" style="display:inline">da ' + esc(x.paese) + '</span>' : '') + '</div>' +
       '<div class="det">' + esc(x.oggetto) + '</div>' + (x.ricevuto ? '<div class="det" style="color:var(--medio)">Ti ha scritto: "' + esc(x.ricevuto) + '"</div>' : '') + '</div></div>' +
-      frasi.map(function (f, j) { return '<button class="frase' + (sc.testo == null && j === sc.i ? ' on' : '') + '" onclick="sceltaFb(\'' + esc(x.id) + '\',' + j + ')">' + esc(f) + '</button>'; }).join('') +
+      frasi.map(function (f, j) { return '<button class="frase' + (sc.testo == null && j === sc.i ? ' on' : '') + '" onclick="sceltaFb(\'' + escJs(x.id) + '\',' + j + ')">' + esc(f) + '</button>'; }).join('') +
       '<div class="azioni"><button class="btn2 pieno" onclick="lasciaFb(' + i + ',this)"' + (testo ? '' : ' disabled') + '>Lascia feedback</button>' +
-      '<button class="btn2" onclick="altraLingua(\'' + esc(x.id) + '\')">' + (sc.altra ? (x.lingua === 'IT' ? 'In italiano' : 'In inglese') : (x.lingua === 'IT' ? 'In inglese' : 'In italiano')) + '</button>' +
+      '<button class="btn2" onclick="altraLingua(\'' + escJs(x.id) + '\')">' + (sc.altra ? (x.lingua === 'IT' ? 'In italiano' : 'In inglese') : (x.lingua === 'IT' ? 'In inglese' : 'In italiano')) + '</button>' +
       (x.ebay ? '<a class="btn2" href="' + esc(x.ebay) + '" target="_blank" rel="noopener">Ordine</a>' : '') + '</div></div>';
   }).join('');
 }
@@ -1404,7 +1406,7 @@ function schedaPezzo(p) {
   if (pr.length) t.push('Stima ' + pr.join(', ') + '.');
   if (!p.ebay.annunci) t.push('Nessun annuncio eBay collegato.');
   return h + (t.length ? '<p class="pezzo-txt">' + esc(t.join(' ')) + '</p>' : '') +
-    '<div class="azioni"><button class="btn2" onclick="apriCorreggi(\'' + esc(registraPezzo(p)) + '\')">Correggi</button><button class="btn2" onclick="apriRegistra(\'vendita\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Venduto</button><button class="btn2" onclick="apriRegistra(\'arrivo\',\'' + esc(p.nome + ' ' + p.serie) + '\')">Arrivato</button></div></div>';
+    '<div class="azioni"><button class="btn2" onclick="apriCorreggi(\'' + escJs(registraPezzo(p)) + '\')">Correggi</button><button class="btn2" onclick="apriRegistra(\'vendita\',\'' + escJs(p.nome + ' ' + p.serie) + '\')">Venduto</button><button class="btn2" onclick="apriRegistra(\'arrivo\',\'' + escJs(p.nome + ' ' + p.serie) + '\')">Arrivato</button></div></div>';
 }
 // ======================= C1 · CORREGGI UN PEZZO (dalla 2026-12-23.2) =======================
 /* TOT, ROMA, Carte e Note di un pezzo, per le cose che non sono una vendita o un arrivo (conteggio sbagliato, carta ritrovata…).
@@ -1422,7 +1424,7 @@ function apriCorreggi(k) {
     num('cTot', 'TOT', p.tot) + num('cRoma', 'Roma', p.roma) + num('cCarta', 'Carte', p.carta) +
     '<label class="lab" for="cNote">Note</label><input class="campo" id="cNote" value="' + esc(p.note || '') + '" data-da="' + esc(p.note || '') + '">' +
     '<label class="lab" for="cMotivo">Perché (facoltativo, va nello Storico)</label><input class="campo" id="cMotivo" placeholder="es. ricontati, carta ritrovata">' +
-    '<button class="btn largo" style="margin-top:16px" id="cSalva" onclick="salvaCorreggi(\'' + esc(k) + '\')">Salva</button>';
+    '<button class="btn largo" style="margin-top:16px" id="cSalva" onclick="salvaCorreggi(\'' + escJs(k) + '\')">Salva</button>';
   apriFoglio(h, 'Correggi');
 }
 function passo(id, d) { var el = document.getElementById(id); el.value = Math.max(0, (Number(el.value) || 0) + d); }
@@ -1726,7 +1728,7 @@ function codaInvia(tutte) {
 function codaBox() {
   var l = codaLeggi(); if (!l.length) return '';
   return '<div class="card coda"><div class="tit">' + plur(l.length, 'scrittura da inviare', 'scritture da inviare') + '</div><div class="det">Restano su questo dispositivo e partono da sole quando torna la rete.</div>' + l.map(function (x) {
-    return '<div class="art"><span style="flex:1">' + esc(x.testo) + (x.errore ? '<span class="msg-err" style="display:block">' + esc(x.errore) + '</span>' : '') + '</span><button class="btn2" onclick="codaElimina(\'' + esc(x.id) + '\')">' +
+    return '<div class="art"><span style="flex:1">' + esc(x.testo) + (x.errore ? '<span class="msg-err" style="display:block">' + esc(x.errore) + '</span>' : '') + '</span><button class="btn2" onclick="codaElimina(\'' + escJs(x.id) + '\')">' +
       (S.armato === x.id ? 'Tocca di nuovo' : 'Elimina') + '</button></div>';
   }).join('') + '<div class="azioni"><button class="btn2 pieno" onclick="codaInvia(true)">Invia ora</button></div></div>';
 }
@@ -1883,7 +1885,7 @@ function disegnaNuovaRiga() {
   var cats = (ca ? ca.categorie.map(function (x) { return x[0]; }) : ['Gormiti']).slice(0, 10), mks = (ca ? ca.marketplace.map(function (x) { return x[0]; }) : MARKETPLACE).slice(0, 9);
   if (cats.indexOf(n.categoria) < 0) cats.push(n.categoria); if (n.marketplace && mks.indexOf(n.marketplace) < 0) mks.push(n.marketplace);
   var chips = function (campo, lista, domanda) {
-    return '<div class="chips">' + lista.map(function (x) { return '<button class="chip' + (n[campo] === x ? ' on' : '') + '" onclick="sceltaNr(\'' + campo + '\',\'' + esc(x).replace(/\\/g, '') + '\')">' + esc(x) + '</button>'; }).join('') +
+    return '<div class="chips">' + lista.map(function (x) { return '<button class="chip' + (n[campo] === x ? ' on' : '') + '" onclick="sceltaNr(\'' + campo + '\',\'' + escJs(x) + '\')">' + esc(x) + '</button>'; }).join('') +
       '<button class="chip" onclick="altroNr(\'' + campo + '\',\'' + domanda + '\')">Altro…</button></div>';
   };
   var acq = n.tipo === 'Acquisto';
@@ -1949,7 +1951,7 @@ function vVenditeEbay() {
     esc(c.q) + '" oninput="cercaB3(\'veb\', this.value)" aria-label="Cerca nelle vendite eBay"></label>', true);
   var mesi = x && x.mesi || [], m = c.mese, i = mesi.map(function (y) { return y.m; }).indexOf(m);
   h += '<div class="chips filtri-mag"><button class="chip' + (!m ? ' on' : '') + '" onclick="S.veb.mese=\'\';disegna()">Ultime</button>' +
-    '<button class="chip' + (m ? ' on' : '') + '" onclick="S.veb.mese=S.veb.mese||\'' + esc(mesi.length ? mesi[0].m : '') + '\';S.veb.q=\'\';disegna()"' + (mesi.length ? '' : ' disabled') + '>Mese</button>' +
+    '<button class="chip' + (m ? ' on' : '') + '" onclick="S.veb.mese=S.veb.mese||\'' + escJs(mesi.length ? mesi[0].m : '') + '\';S.veb.q=\'\';disegna()"' + (mesi.length ? '' : ' disabled') + '>Mese</button>' +
     (m ? '<span class="periodo-mini"><button onclick="spostaMeseVeb(1)" aria-label="Mese prima"' + (i < mesi.length - 1 ? '' : ' disabled') + '>' + ICO.sx + '</button><b>' + esc(nomeMeseIt(m)) +
       '</b><button onclick="spostaMeseVeb(-1)" aria-label="Mese dopo"' + (i > 0 ? '' : ' disabled') + '>' + ICO.dx + '</button></span>' : '') +
     '<button class="chip' + (c.solo ? ' on' : '') + '" onclick="S.veb.solo=!S.veb.solo;disegna()">Da controllare</button></div>';
@@ -2011,8 +2013,8 @@ function vStorico() {
   if (!l) return h + erroreBox(k, q ? 'Cerco in tutto lo Storico…' : 'Leggo i movimenti…');
   if (!l.length) return h + (q ? '<div class="vuoto"><b>Niente nello Storico</b>Prova con altre parole.</div>' : '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>');
   var azione = function (x) {
-    if (x.annullabile) return '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="event.stopPropagation();annulla(\'' + esc(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
-    if (x.ignorata && x.ripristinabile) return '<button class="btn2" onclick="event.stopPropagation();ripristina(\'' + esc(x.id) + '\')">Rimetti da confermare</button>';
+    if (x.annullabile) return '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="event.stopPropagation();annulla(\'' + escJs(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
+    if (x.ignorata && x.ripristinabile) return '<button class="btn2" onclick="event.stopPropagation();ripristina(\'' + escJs(x.id) + '\')">Rimetti da confermare</button>';
     return '';
   };
   var quanti = function (x) { return x.ignorata ? 'niente scalato' : x.celle ? 'incolla nel foglio' : plur(x.righe.length, 'pezzo', 'pezzi'); };
@@ -2059,10 +2061,10 @@ function vPortare() {
     '<p class="nota conta-mag">' + plur(l.length, 'personaggio', 'personaggi') + ', ' + plur(tot, 'copia', 'copie') + ' da portare. Spunta quelli che porti davvero, poi «Portati a Roma».</p>';
   h += l.map(function (x) {
     var k = x.scheda + '|' + x.row, n = S.portati[k], on = n > 0, max = Math.max(1, x.tot - x.roma);
-    return '<div class="voce portare' + (on ? ' on' : '') + '"><button class="spunta' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" aria-label="Portato ' + esc(x.nome) + '" onclick="spuntaPortato(\'' + esc(k) + '\',' + x.porta + ')">' + ICO.ok + '</button>' +
-      miniPezzo(x.scheda, x.nome) + '<span class="corpo" onclick="spuntaPortato(\'' + esc(k) + '\',' + x.porta + ')"><span class="t1">' + esc(x.nome) + '</span><span class="t2">' + esc(x.serie) +
+    return '<div class="voce portare' + (on ? ' on' : '') + '"><button class="spunta' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" aria-label="Portato ' + esc(x.nome) + '" onclick="spuntaPortato(\'' + escJs(k) + '\',' + x.porta + ')">' + ICO.ok + '</button>' +
+      miniPezzo(x.scheda, x.nome) + '<span class="corpo" onclick="spuntaPortato(\'' + escJs(k) + '\',' + x.porta + ')"><span class="t1">' + esc(x.nome) + '</span><span class="t2">' + esc(x.serie) +
       ' · a Roma <b>' + x.roma + '</b> di ' + x.cap + (x.signore ? ' (Signore)' : '') + ' · in tutto <b>' + x.tot + '</b>, 1 in collezione</span></span>' +
-      (on ? '<span class="passo-mini"><button onclick="passoPortato(\'' + esc(k) + '\',-1,' + max + ')" aria-label="Una in meno">−</button><b>' + n + '</b><button onclick="passoPortato(\'' + esc(k) + '\',1,' + max + ')" aria-label="Una in più">+</button></span>'
+      (on ? '<span class="passo-mini"><button onclick="passoPortato(\'' + escJs(k) + '\',-1,' + max + ')" aria-label="Una in meno">−</button><b>' + n + '</b><button onclick="passoPortato(\'' + escJs(k) + '\',1,' + max + ')" aria-label="Una in più">+</button></span>'
         : '<span class="da-portare"><b>' + x.porta + '</b>da portare</span>') + '</div>';
   }).join('');
   if (nSel) h += '<div class="barra-portati"><button class="btn largo" onclick="confermaPortati()">Portati a Roma · ' + plur(nSel, 'copia', 'copie') + '</button></div>';
@@ -2392,7 +2394,7 @@ function voceAttesa() {
   return '<a class="voce" href="#numeri/attesa"><span class="corpo"><span class="t1">Soldi in attesa' + (a && a.n ? ': ' + euro(a.totale) : '') + '</span><span class="t2">' + (a ? a.n ? plur(a.n, 'vendita', 'vendite') + ' ancora da incassare su Vinted, Wallapop e Subito' : 'Niente da incassare al momento' : 'Vendite Vinted, Wallapop e Subito ancora da incassare') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
 }
 function cartaSoldi(x) {
-  var id = '\'' + esc(x.id) + '\'', det = [], bt = function (t, annulla) { return '<div class="azioni"><button class="btn2' + (x.conto === 'Wallapop' && !annulla ? ' pieno' : '') + '" onclick="soldiRicevuti(' + id + ',this,' + !!annulla + ')">' + t + '</button></div>'; };
+  var id = '\'' + escJs(x.id) + '\'', det = [], bt = function (t, annulla) { return '<div class="azioni"><button class="btn2' + (x.conto === 'Wallapop' && !annulla ? ' pieno' : '') + '" onclick="soldiRicevuti(' + id + ',this,' + !!annulla + ')">' + t + '</button></div>'; };
   if (x.ricevuto) det.push(x.aMano ? 'Segnati ricevuti ' + quandoGiorno(x.ricevuto) : 'Accreditati ' + quandoGiorno(x.ricevuto));
   else {
     if (x.problema) det.push('C\'è un problema aperto: potrebbero non arrivare');
@@ -2579,7 +2581,7 @@ function vSistema() {
   h += brutti.map(function (c) {
     return '<div class="ctrl"><span class="pallino ' + esc(c.stato) + '"></span><div><div class="n">' + esc(c.nome) + '</div>' +
       (c.righe.length ? c.righe : [c.info]).map(function (r) { return '<div class="r' + (c.stato === 'critico' ? ' err' : '') + '">' + esc(r) + '</div>'; }).join('') +
-      (c.azioni && c.azioni.length ? '<div class="azioni ripara">' + c.azioni.map(function (a) { return '<button class="btn2 pieno" onclick="ripara(\'' + esc(a.az) + '\', this)">' + esc(a.testo) + '</button>'; }).join('') + '</div>' : '') + '</div></div>';
+      (c.azioni && c.azioni.length ? '<div class="azioni ripara">' + c.azioni.map(function (a) { return '<button class="btn2 pieno" onclick="ripara(\'' + escJs(a.az) + '\', this)">' + esc(a.testo) + '</button>'; }).join('') + '</div>' : '') + '</div></div>';
   }).join('');
   var mostra = S.tuttiControlli ? buoni : buoni.slice(0, 4);
   h += mostra.map(function (c) { return '<div class="ctrl"><span class="pallino"></span><div><div class="n">' + esc(c.nome) + '</div>' + (c.info ? '<div class="r">' + esc(c.info) + '</div>' : '') + '</div></div>'; }).join('');
@@ -2699,6 +2701,7 @@ function cambiaChiavi() {
 }
 /** toglie da questo dispositivo tutto quello che l'app ha salvato (resta il tema) */
 function pulisciDispositivo(tieniCoda) {
+  if (CFG.push) pushSpegniQui();
   CFG = { tema: CFG.tema, segui: CFG.segui };
   Object.keys(localStorage).forEach(function (k) { if (/^(gd:|glory)/.test(k) && !(tieniCoda && k === 'gloryCoda')) localStorage.removeItem(k); });
   salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null;
@@ -2738,7 +2741,7 @@ function disegnaRegistra() {
   if (v) {
     var mks = MARKETPLACE.slice(); if (r.mk && mks.indexOf(r.mk) < 0) mks.push(r.mk);
     h += '<label class="lab">Dove l\'hai venduta</label><div class="chips">' + mks.map(function (m) {
-      return '<button class="chip' + (r.mk === m ? ' on' : '') + '" onclick="S.reg.mk=\'' + esc(m) + '\';leggiCampiReg();disegnaRegistra()">' + esc(m) + '</button>';
+      return '<button class="chip' + (r.mk === m ? ' on' : '') + '" onclick="S.reg.mk=\'' + escJs(m) + '\';leggiCampiReg();disegnaRegistra()">' + esc(m) + '</button>';
     }).join('') + '<button class="chip" onclick="altroMk()">Altro…</button></div>';
   }
   h += '<label class="lab" for="regTesto">' + (v ? 'Cosa hai venduto, scritto o dettato' : 'Cosa è arrivato, scritto o dettato') + '</label>' +
@@ -2917,10 +2920,16 @@ function firebaseToken() {
     });
   }).then(function (t) { if (!t) throw new Error('Firebase non ha dato il codice del telefono: riprova'); return t; });
 }
+/** toglie l'iscrizione alle push da questo dispositivo: vale anche senza rete, quando il Listone non lo viene a sapere
+ * (al primo invio Firebase gli risponde che il codice non esiste più e lui lo toglie) */
+function pushSpegniQui() {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.getRegistration().then(function (r) { return r && r.pushManager && r.pushManager.getSubscription(); }).then(function (s) { return s && s.unsubscribe(); }).catch(function () {});
+}
 function cambiaPush() {
   if (S.pushInCorso) return;
   if (pushAttiva()) {
-    var vecchio = CFG.push.token; CFG.push = null; salvaCfg(); disegna();
+    var vecchio = CFG.push.token; CFG.push = null; salvaCfg(); pushSpegniQui(); disegna();
     apiScrivi('pushTogli', { token: vecchio }).then(function () { toast('Notifiche push spente su questo telefono'); }).catch(errore);
     return;
   }
