@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.10';
+var VERSIONE_APP = '2026-12-25.11';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-24.3', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -391,12 +391,14 @@ function instrada() {
     history.replaceState(history.state, '', '#oggi'); h.sotto = '';
     setTimeout(leggiCondiviso, 0);
   }
+  var ven = h.vista === 'vendite' && h.sotto.match(/^spedire\/([\w-]+)(?:\/([\w-]+))?$/);   // da una notifica: quella vendita (dalla 2026-12-25.11)
+  if (ven) { history.replaceState(history.state, '', '#vendite/spedire'); h.sotto = 'spedire'; setTimeout(function () { apriVendita(ven[1], ven[2]); }, 0); }
   if (S.vista !== h.vista) { S.armato = null; window.scrollTo(0, 0); }
   S.vista = h.vista; S.sotto = h.sotto;
   disegna();
 }
 window.addEventListener('popstate', function () {
-  if (fogloAperto()) { chiudiFoglio(true); return; }
+  if (fogloAperto()) { chiudiFoglio(true); var h = leggiHash(); if (h.vista === S.vista && h.sotto === S.sotto) return; }   // indirizzo diverso: è il tocco su una notifica
   instrada();
 });
 document.addEventListener('click', function (ev) {
@@ -612,7 +614,7 @@ function cartaPacco(p) {
   var x = pacchettoTempi(p), cosa = p.reso ? 'Reso da spedire' : 'Da spedire', circa = p.stima ? 'circa ' : '';
   var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? cosa + ' entro ' + circa + x.entroTesto + (x.urgente || x.entroTesto === 'domani' ? ' alle ' + parti(new Date(p.entro)).ora : '') : cosa;
   if (p.stima) quando = quando.replace(/ alle \d\d:\d\d$/, '');
-  return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '" data-pacco="' + esc(p.id) + '">' + conFoto(p.titolo, p.foto, '<div class="quando ' + (x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '') + '">' + esc(quando) + '</div>' +
+  return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + (S.trovata === p.id ? ' trovata' : '') + '" data-pacco="' + esc(p.id) + '">' + conFoto(p.titolo, p.foto, '<div class="quando ' + (x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '') + '">' + esc(quando) + '</div>' +
     '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
     '<div class="det">' + esc(p.conto) + (p.prezzo != null ? ', ' + euro(p.prezzo) : '') + (p.codice ? '. Codice ' + esc(p.codice) : p.conto === 'Wallapop' ? '. Le istruzioni per spedire sono nell\'app di Wallapop' : '. Etichetta non ancora arrivata') + '</div>' +
     (p.nota ? '<div class="det"><b>Attenzione:</b> ' + esc(p.nota) + '</div>' : '') +
@@ -645,10 +647,31 @@ function cartePacchiEbay(sp) {
         '<button class="btn2" onclick="spedito(\'' + escJs(a.linea) + '\', this)">Spedito da casa</button>') : '';
       return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + '</span>' + btn + '</div>' : '';
     }).join('');
-    return { entro: x.entro, html: '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + '"><div class="riga">' + pila + '<div style="flex:1;min-width:0"><div class="quando ' + cls + '">' + esc(quando) + '</div>' +
+    return { entro: x.entro, html: '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + (S.trovata === x.ordine ? ' trovata' : '') + '" data-ordine="' + esc(x.ordine) + '"><div class="riga">' + pila + '<div style="flex:1;min-width:0"><div class="quando ' + cls + '">' + esc(quando) + '</div>' +
       '<div class="tit">' + esc(titolo) + '</div><div class="det">' + dett + '</div></div></div>' + righeArt +
       '<div class="azioni"><a class="btn2 pieno" href="https://www.ebay.it/sh/ord/details?orderid=' + encodeURIComponent(x.ordine) + '" target="_blank" rel="noopener">Compra etichetta</a></div></div>' };
   });
+}
+/** porta in vista la vendita di una notifica: ordine eBay o pacco «P-…». Se non è nella lista la rilegge una volta. linea: chiede la conferma di «Spedito da casa» */
+function apriVendita(id, linea, riletta) {
+  if (!CFG.base || S.vista !== 'vendite' || S.sotto !== 'spedire') return;
+  var pacco = /^P-/.test(id), c = document.querySelector('#vista [data-' + (pacco ? 'pacco' : 'ordine') + '="' + id + '"]');
+  if (c) {
+    S.trovata = id; c.classList.add('trovata'); c.scrollIntoView({ block: 'center' });
+    var art = linea && [].concat.apply([], S.dati.daSpedire.lista.map(function (x) { return x.articoli; })).filter(function (a) { return a.linea === linea; })[0];
+    if (!art) return;
+    if (art.casa || S.spediti[linea]) { toast('Già segnato «Spedito da casa»'); return; }
+    S.vebAperta = { linea: linea };   // spedito() chiude questo foglio
+    apriFoglio('<p class="aiuto" style="margin-top:0">Hai spedito <b>' + esc(art.titolo) + (art.variante ? ' · ' + esc(art.variante) : '') + (art.qta > 1 ? ' ×' + art.qta : '') + '</b> da casa? Rimetto la copia su ROMA nel Listone.</p>' +
+      '<button class="btn largo" id="okCasa" style="margin-top:14px" onclick="spedito(\'' + escJs(linea) + '\', this)">Sì, spedito da casa</button>', 'Spedito da casa');
+    return;
+  }
+  if (riletta) { toast('Questa vendita non è tra i pacchi da spedire'); return; }
+  toast('Cerco la vendita…');
+  (pacco ? conta('pacchi') : api('daSpedire', { aggiorna: true })).then(function (v) {
+    var k = pacco ? 'pacchi' : 'daSpedire'; S.dati[k] = v; S.quando[k] = Date.now();
+    if (S.vista === 'vendite' && S.sotto === 'spedire') { if (!fogloAperto()) disegna(); badge(); apriVendita(id, linea, true); }
+  }).catch(errore);
 }
 function aggiornaPacchi() {
   api('daSpedire', { aggiorna: true }).then(function (v) { S.dati.daSpedire = v; S.quando.daSpedire = Date.now(); disegna(); badge(); toast('Ordini letti da eBay'); }).catch(errore);
@@ -2889,9 +2912,10 @@ function caricaNotifiche(forza) {
     badge(); if (fogloAperto() && document.getElementById('listaNotifiche')) apriNotifiche(); else if (!fogloAperto()) disegna();
   });
 }
-/** l'ultima riga può essere la foto (come push_pezzi_ di Push.gs); venduto e scadenza: prima riga in evidenza */
+var NOTIF_RIF = /^#(P-[\w-]+|\d[\d-]+)(?:\/([\w-]+))?$/;   // uguale a PUSH_RIF di Push.gs
+/** in fondo possono esserci «#ordine» e la foto (come push_pezzi_ di Push.gs); venduto e scadenza: prima riga in evidenza */
 function corpoNotifica(x) {
-  var r = x.testo.split('\n'), f = r.length > 1 && /^(https:\/\/\S+|foto\/[0-9a-f]{10}\.webp)$/.test(r[r.length - 1]) ? r.pop() : '', due = /^(venduto|scadenza)$/.test(x.tipo), tit = due ? r[1] || r[0] : r.join(' ');
+  var r = x.testo.split('\n'), f = r.length > 1 && /^(https:\/\/\S+|foto\/[0-9a-f]{10}\.webp)$/.test(r[r.length - 1]) ? r.pop() : '', rif = r.length > 1 && NOTIF_RIF.test(r[r.length - 1]) && r.pop(), due = /^(venduto|scadenza)$/.test(x.tipo), tit = due ? r[1] || r[0] : r.join(' ');
   if (/^foto/.test(f) && !FOTO_HO[f.slice(5, -5)]) f = '';   // non ancora su questo dispositivo
   var m = f || fotoArchivio('', tit) ? miniPezzo('', tit, { foto: f }) : '';
   if (!due) return m + '<span class="corpo"><span class="t1">' + esc(r.join('\n')) + '</span>';
@@ -2901,7 +2925,7 @@ function apriNotifiche() {
   var l = S.notif.lista;
   apriFoglio('<div id="listaNotifiche">' + (l.length ? l.map(function (x, i) {
     return '<button class="voce notifica" type="button" onclick="leggiNotifica(' + i + ')">' + corpoNotifica(x) +
-      '<span class="t2">' + esc(NOTIF_TITOLI[x.tipo] || x.fonte) + ' · ' + quandoGiorno(x.ts) + ' alle ' + parti(new Date(x.ts)).ora + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
+      '<span class="t2">' + esc(x.tipo === 'venduto' && x.fonte === 'eBay' ? 'eBay' : NOTIF_TITOLI[x.tipo] || x.fonte) + ' · ' + quandoGiorno(x.ts) + ' alle ' + parti(new Date(x.ts)).ora + '</span></span><span class="chev">' + ICO.chev + '</span></button>';
   }).join('') + '<button class="btn2 largo-n" type="button" style="margin-top:14px" onclick="leggiTutte()">Segna tutte come lette</button>'
     : '<div class="vuoto"><b>Nessuna notifica</b>Qui arrivano vendite eBay, recap, pacchi da fare, feedback e foto provvisorie.</div>') + '</div>', 'Notifiche');
 }
@@ -2912,7 +2936,8 @@ function segnaLetta(x) {
 function leggiNotifica(i) {
   var x = S.notif.lista[i]; if (!x) return;
   segnaLetta(x).catch(errore);
-  var d = NOTIF_DOVE[x.tipo] || ['oggi', ''];
+  var d = NOTIF_DOVE[x.tipo] || ['oggi', ''], rif = x.testo.split('\n').map(function (r) { return r.match(NOTIF_RIF); }).filter(Boolean).pop();
+  if (rif) d = [d[0], d[1] + '/' + rif[1]];
   var foglio = history.state && history.state.foglio;
   chiudiFoglio(true);   // chiude senza history.back (asincrono): la voce del foglio diventa la schermata di arrivo
   if (foglio) { history.replaceState({ v: 1 }, '', '#' + d[0] + (d[1] ? '/' + d[1] : '')); instrada(); } else vai(d[0], d[1]);

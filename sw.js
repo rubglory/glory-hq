@@ -1,5 +1,5 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-25.10';
+var CACHE = 'glory-2026-12-25.11';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
@@ -43,7 +43,8 @@ self.addEventListener('push', function (e) {
   var j = {};
   try { j = e.data ? e.data.json() : {}; } catch (x) { j = { data: { testo: e.data ? e.data.text() : '' } }; }
   var d = j.data || {}, n = j.notification || {};
-  var titolo = d.titolo || n.title || 'Glory HQ', opz = { body: d.testo || n.body || '', icon: 'icona-192.png', data: { dove: d.dove || '#oggi' } };
+  var titolo = d.titolo || n.title || 'Glory HQ', opz = { body: d.testo || n.body || '', icon: 'icona-192.png', data: { dove: d.dove || '#oggi', casa: d.casa || '' } };
+  if (d.casa) opz.actions = [{ action: 'casa', title: 'Spedito da casa' }];   // apre l'app, che chiede conferma
   var ic = /^foto\/[0-9a-f]+\.webp$/.test(d.foto || '') ? fotoDati(d.foto) : Promise.resolve(/^https:\/\//.test(d.foto || '') ? d.foto : '');   // foto dell'annuncio venduto (dalla 2026-12-24.23)
   opz.badge = 'icona-192.png';
   if (d.tag) { opz.tag = d.tag; opz.renotify = true; }
@@ -61,7 +62,7 @@ function fotoDati(u) {
 // tocco su una notifica di sistema: apre (o riporta davanti) l'app alla schermata indicata.
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
-  var dove = (e.notification.data && e.notification.data.dove) || '#oggi';
+  var dati = e.notification.data || {}, dove = (e.action === 'casa' && dati.casa) || dati.dove || '#oggi';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (l) {
     for (var i = 0; i < l.length; i++) if ('focus' in l[i]) { if (l[i].navigate) l[i].navigate('./' + dove); return l[i].focus(); }
     return self.clients.openWindow('./' + dove);
