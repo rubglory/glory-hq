@@ -180,10 +180,14 @@ function euro(n, dec) {
 }
 function euroTondo(n) { return Math.abs(n) >= 100 ? euro(Math.round(n), 0) : euro(n); }
 function norm(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
-function toast(m, err) {
+/** annulla: funzione che torna indietro (solo dove il server lo sa fare): aggiunge il bottone «Annulla» */
+function toast(m, err, annulla) {
   if (err) { clearTimeout(tVibra); if (toccoQuando && performance.now() - toccoQuando < 30000) vibra([40, 60, 40]); }   // solo se l'ha chiesto un dito, non per un dato in sottofondo
   var t = document.getElementById('toast'); t.textContent = m; t.className = 'toast su' + (err ? ' err' : '');
-  clearTimeout(t._h); t._h = setTimeout(function () { t.className = 'toast' + (err ? ' err' : ''); }, err ? 6000 : 3500);
+  if (annulla) {
+    var b = document.createElement('button'); b.id = 'toastAnnulla'; b.type = 'button'; b.textContent = 'Annulla'; b.onclick = annulla; t.appendChild(b); t.className += ' con';
+  }
+  clearTimeout(t._h); t._h = setTimeout(function () { t.className = 'toast' + (err ? ' err' : ''); }, err || annulla ? 6000 : 3500);
 }
 function errore(e) { toast((e && e.message) || String(e), true); }
 var GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -409,7 +413,7 @@ function aggiornaFigli(el, nuovo) {
 }
 function aggiornaUno(v, f) {
   if (v.nodeType !== 1) { if (v.data !== f.data) v.data = f.data; return; }
-  if (v.hasAttribute('data-invio')) { v._poi = f; return; }   // sta scrivendo: si aggiorna quando ha finito
+  if (v.hasAttribute('data-invio') || v.hasAttribute('data-presa') || v._arma && v._arma === S.armato) { v._poi = f; return; }   // sta scrivendo, è sotto il dito o aspetta il secondo tocco: si aggiorna dopo
   var im = v._ko && f.querySelector('img');
   if (im && im.getAttribute('src') === v._ko) {   // fotoKo ha già messo la riserva, o l'iniziale: resta quella
     var mia = v.querySelector('img'); f.className = v.className;
@@ -432,6 +436,7 @@ var PICCOLI = '.interr, .stella, .spunta, .passo .btn2, .passo-mini button';
 function vibra(come) { try { if (navigator.vibrate) navigator.vibrate(come); } catch (e) {} }
 document.addEventListener('click', function (ev) {
   var b = ev.target.closest && ev.target.closest('button'); if (!b) return;
+  if (!confermato(b)) { ev.stopImmediatePropagation(); ev.preventDefault(); return; }
   tocco = b; toccoQuando = performance.now(); setTimeout(function () { if (tocco === b) tocco = null; }, 0);
   if (b.matches(PICCOLI)) vibra(10);
 }, true);
@@ -470,6 +475,62 @@ function finche(b, testo, fa) {
   var fine = blocca(b, testo);
   return fa().then(function (x) { fine(!(x && x.ok === false)); return x; }, function (e) { fine(false); throw e; });
 }
+// ---------- scorri per confermare, tieni premuto per cancellare ----------
+/* Solo col dito. Il bottone tiene il suo onclick: qui si decide quando il clic vale. Mouse, tastiera e lettore dello schermo: scorri = clic normale,
+ * tieni premuto = «Tocca di nuovo» (data-tieni è la stessa chiave di S.armato, così le funzioni non cambiano). Tutti e due partono quando si alza il dito.
+ * Vanno solo dove dice la tabella in .claude/rules/app.md. */
+var TIENI_MS = 900;
+function colDito() { return !window.matchMedia('(hover: hover) and (pointer: fine)').matches; }
+function scorri(id, testo, testoDito, fn, spento) {
+  return '<button class="btn largo scorri" id="' + id + '" aria-label="' + testo + '"' + (spento ? ' disabled' : '') + ' onclick="' + fn + '"><span class="sc-pieno"></span><span class="sc-testo">' + (colDito() ? testoDito : testo) + '</span><span class="sc-cursore">' + ICO.chev + '</span></button>';
+}
+/** un clic su questi bottoni vale se il gesto è finito, o se non arriva da un dito */
+function confermato(b) {
+  if (!b.matches('.scorri, [data-tieni]') || b._ok) return true;
+  if (!b._dito || performance.now() - b._dito > 700) return true;
+  b._dito = 0;
+  if (b.dataset.tieni) toast('Tieni premuto finché si riempie'); else { b.classList.remove('invito'); void b.offsetWidth; b.classList.add('invito'); }   // il cursore fa vedere dove andare
+  return false;
+}
+(function () {
+  var b = null, x0, largo, t, fatto;
+  function molla() {
+    if (!b) return; clearTimeout(t);
+    b._dito = performance.now(); b.removeAttribute('data-presa'); b.classList.remove('preso', 'pieno'); b.style.removeProperty('--x');
+    if (b._poi) { aggiornaUno(b, b._poi); b._poi = null; }
+    b = null;
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var q = e.target.closest && e.target.closest('.scorri, [data-tieni]');
+    if (b) { molla(); return; }   // un secondo dito annulla
+    if (!q || q.disabled || e.pointerType === 'mouse' || !colDito()) return;
+    q._dito = Infinity; fatto = false; x0 = e.clientX;
+    if (!q.dataset.tieni) {
+      var c = q.querySelector('.sc-cursore').getBoundingClientRect(); largo = q.offsetWidth - c.width - 12;
+      if (x0 > c.right + 16) { q._dito = performance.now() + 5000; return; }   // si parte dal cursore: altrove è solo un tocco
+    }
+    b = q; b.setAttribute('data-presa', ''); b.classList.add('preso'); b.classList.remove('invito');
+    if (b.dataset.tieni) t = setTimeout(function () { fatto = true; b.classList.add('pieno'); vibra(30); }, TIENI_MS);
+    try { b.setPointerCapture(e.pointerId); } catch (x) {}
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!b) return;
+    var r = b.getBoundingClientRect();
+    if (e.clientY < r.top - 48 || e.clientY > r.bottom + 48 || b.dataset.tieni && (e.clientX < r.left - 16 || e.clientX > r.right + 16)) { molla(); return; }   // il dito è uscito: ci ha ripensato
+    if (b.dataset.tieni) return;
+    var dx = Math.max(0, Math.min(largo, e.clientX - x0)), ora = dx > largo * .95; b.style.setProperty('--x', dx + 'px');
+    if (ora !== fatto) { fatto = ora; b.classList.toggle('pieno', ora); if (ora) vibra(30); }
+  });
+  document.addEventListener('pointerup', function () {
+    if (!b) return;
+    var q = b, prima = q.textContent, si = fatto; molla();
+    if (!si || !q.isConnected || q.disabled || q.textContent !== prima) return;   // intanto è cambiato quello che si stava confermando
+    if (q.dataset.tieni) S.armato = q.dataset.tieni;
+    q._ok = true; q.click(); q._ok = false; q._dito = performance.now();   // il clic del browser che segue non conta
+  });
+  document.addEventListener('pointercancel', molla);
+  document.addEventListener('contextmenu', function (e) { if (colDito() && e.target.closest && e.target.closest('.scorri, [data-tieni]')) e.preventDefault(); });
+})();
 function inPiede() { return !!document.querySelector('#foglio .f-piede [data-invio]'); }   // una conferma dei pezzi è in corso
 
 // ======================= NAVIGAZIONE =======================
@@ -500,7 +561,8 @@ function instrada() {
   }
   var ven = h.vista === 'vendite' && h.sotto.match(/^spedire\/([\w-]+)(?:\/([\w-]+))?$/);   // da una notifica: quella vendita (dalla 2026-12-25.11)
   if (ven) { history.replaceState(history.state, '', '#vendite/spedire'); h.sotto = 'spedire'; setTimeout(function () { apriVendita(ven[1], ven[2]); }, 0); }
-  if (S.vista !== h.vista) { S.armato = null; window.scrollTo(0, 0); }
+  if (S.vista !== h.vista || S.sotto !== h.sotto) S.armato = null;
+  if (S.vista !== h.vista) window.scrollTo(0, 0);
   S.vista = h.vista; S.sotto = h.sotto; scordaErrori();
   disegna();
 }
@@ -755,7 +817,8 @@ function paccoSpedito(id, b, annulla) {
     var co = S.dati.contaOggi, l = S.dati.pacchi, era = l && l.lista.some(function (p) { return p.id === id; });
     if (co && co.pacchi && l && era !== !!annulla) co.pacchi.n = Math.max(0, co.pacchi.n + (annulla ? (r.stato === 'daSpedire' ? 1 : 0) : -1));   // il numero cambia subito
     dimentica('viaggio'); dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
-    toast(annulla ? (r.spedito ? 'Il corriere l\'ha già preso: resta spedito' : r.stato === 'annullato' ? 'La vendita è stata annullata' : 'Rimesso da spedire') : r.stato === 'annullato' ? 'Questa vendita è stata annullata: non spedirla' : 'Segnato spedito. Se hai sbagliato lo rimetti da qui sotto', !annulla && r.stato === 'annullato');
+    toast(annulla ? (r.spedito ? 'Il corriere l\'ha già preso: resta spedito' : r.stato === 'annullato' ? 'La vendita è stata annullata' : 'Rimesso da spedire') : r.stato === 'annullato' ? 'Questa vendita è stata annullata: non spedirla' : 'Segnato spedito', !annulla && r.stato === 'annullato',
+      annulla || r.stato === 'annullato' ? null : function () { paccoSpedito(id, null, true); });
   }).catch(errore);
 }
 /** le carte degli ordini eBay, nell'ordine del Listone: [{ entro, html }] */
@@ -880,7 +943,9 @@ function viaggioManda(azione, d) {
 }
 function viaggioSegna(id, cosa, b, togli) {
   viaggioManda('viaggioSegna', { id: id, cosa: cosa, togli: !!togli }).then(function () {
-    if (!togli && cosa !== 'stella') toast(cosa === 'nascosto' ? 'Nascosto: lo ritrovi in fondo alla pagina' : 'Segnato arrivato: resta qui tre giorni');
+    if (cosa === 'stella') return;
+    if (togli) toast(cosa === 'nascosto' ? 'Rimesso in lista' : 'Rimesso tra quelli non arrivati');
+    else toast(cosa === 'nascosto' ? 'Nascosto: lo ritrovi in fondo alla pagina' : 'Segnato arrivato: resta qui tre giorni', false, function () { viaggioSegna(id, cosa, null, true); });
   }).catch(errore);
 }
 function viaggioDi(id, ordine, b) {
@@ -939,13 +1004,13 @@ function indizioPosta(x) { var l = []; if (x.pezzi) l.push(plur(x.pezzi, 'pezzo'
 /** pezzi scritti: separati da virgola o a capo, "x2" o "2x" vale due */
 function contaScritti(t) { return t.split(/[,;\n]+/).filter(function (s) { return s.trim(); }).reduce(function (n, s) { var q = s.match(/(?:^|\s)x\s?(\d{1,2})(?:\s|$)/i) || s.match(/(?:^|\s)(\d{1,2})\s?x(?:\s|$)/i); return n + (q ? Number(q[1]) : 1); }, 0); }
 function cartaPosta(p, i) {
-  var bt = function (testo, js, cls) { return '<button class="btn2' + (cls ? ' ' + cls : '') + '" onclick="' + js + '">' + testo + '</button>'; };
+  var bt = function (testo, js, cls, tieni) { return '<button class="btn2' + (cls ? ' ' + cls : '') + '"' + (tieni ? ' data-tieni="' + esc(tieni) + '"' : '') + ' onclick="' + js + '">' + testo + '</button>'; };
   var testa_ = function (html) { return p.cosa === 'guarda' ? html : conFoto(p.titolo || p.descrizione, p.foto, html); };   // da guardare: non c'è un articolo sicuro
   var carta = function (su, colore, titolo, det, azioni) {
     return '<div class="card posta" data-posta="' + esc(p.id) + '">' + testa_('<div class="quando ' + (colore || '') + '">' + esc(su) + '</div><div class="tit">' + esc(titolo) + '</div>' +
       det.filter(Boolean).map(function (t) { return '<div class="det">' + t + '</div>'; }).join('')) + '<div class="azioni">' + azioni.filter(Boolean).join('') + '</div></div>';
   };
-  var testa = p.conto + ' · ' + giornoPosta(p.data), scarta = bt('Scarta', 'postaScarta(' + i + ',this)', 'pericolo');
+  var testa = p.conto + ' · ' + giornoPosta(p.data), scarta = bt('Scarta', 'postaScarta(' + i + ',this)', 'pericolo', 'scarta' + p.id);
   if (p.cosa === 'guarda') {
     var e = p.evs[p.evs.length - 1] || {}, soldi = e.rimborso || e.totale || e.prezzo;
     return carta(testa, 'ambra', p.oggetto, [esc(p.motivo), soldi ? euro(soldi) + (e.trans ? ', transazione ' + esc(e.trans) : '') : ''],
@@ -958,7 +1023,7 @@ function cartaPosta(p, i) {
     if (p.passo === 'pezzi') return carta(testa + ' · annullata', 'rosso', p.registro.descrizione, ['Riga cancellata dal Registro. Se avevi scalato i pezzi, ora rimettili nel Listone.'],
       [bt('Rimetti i pezzi', 'postaRimetti(' + i + ')', 'pieno'), bt('Niente da rimettere', 'postaSegna(' + i + ',\'pezzi\')')]);
     return carta(testa + ' · annullata', 'rosso', p.titolo, [p.dove ? 'È nel Registro: "' + esc(p.dove.descrizione) + '", ' + euro(p.importo) + '.' : 'Non trovo più la riga "' + esc(p.registro.descrizione) + '" nel Registro.'],
-      p.dove ? [bt('Cancella la riga', 'postaTogli(' + i + ',this)', 'pericolo')] : [bt('L\'ho già tolta io', 'postaTogli(' + i + ',this,true)')]);
+      p.dove ? [bt('Cancella la riga', 'postaTogli(' + i + ',this)', 'pericolo', 'togli' + p.id)] : [bt('L\'ho già tolta io', 'postaTogli(' + i + ',this,true)')]);
   }
   var righe = [], su = testa, col = '';
   if (p.cosa === 'vendita') {
@@ -999,10 +1064,11 @@ function postaOrdine(i, j) {
   postaSegna(i, 'ordine', { ordine: c.id }).then(function () { toast('Collegata: l\'ordine si aggiorna alla prossima lettura delle email, entro un\'ora'); });
 }
 function armaPosta(b, chiave, testo) {   // secondo tocco per le scelte che non si annullano
-  if (S.armato === chiave) { S.armato = null; return true; }
+  if (S.armato === chiave) { S.armato = null; if (b._disarma) b._disarma(); return true; }
   var prima = b.textContent, cls = b.className;
-  S.armato = chiave; b.className = 'btn2 armato'; b.textContent = testo;
-  setTimeout(function () { if (S.armato === chiave) { S.armato = null; b.className = cls; b.textContent = prima; } }, 4000);
+  S.armato = b._arma = chiave; b.className = cls.replace(/pieno|pericolo/, '') + ' armato'; b.textContent = testo;
+  b._disarma = function () { b._disarma = b._arma = null; b.className = cls; b.textContent = prima; if (b._poi) { aggiornaUno(b, b._poi); b._poi = null; } };
+  setTimeout(function () { if (S.armato === chiave) S.armato = null; if (b._disarma && S.armato !== chiave) b._disarma(); }, 4000);
   return false;
 }
 function postaSostituisce(i, b) {
@@ -1137,9 +1203,9 @@ function mostraProp(p) {
   h += '<p class="aiuto">Tocca la spunta per togliere un pezzo. Dopo la conferma eBay si aggiorna da solo entro 15 minuti.</p></div>';
   var nPezzi = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
   var motivo = p.bloccanti ? (p.bloccanti === 1 ? 'Resta 1 punto da sistemare' : 'Restano ' + p.bloccanti + ' punti da sistemare') : (!p.nMov ? 'Nessun pezzo del Listone' : '');
-  var testoBtn = arr ? 'Carica ' + plur(nPezzi, 'pezzo', 'pezzi') : 'Scala ' + plur(nPezzi, 'pezzo', 'pezzi');
+  var quanti = plur(nPezzi, 'pezzo', 'pezzi');
   h += '<div class="f-piede">' + (motivo ? '<div class="riassunto blocco">' + esc(motivo) + '</div>' : R ? '<div class="riassunto">Scrive anche la riga nel Registro</div>' : '') +
-    '<button class="btn largo" id="applica" ' + (p.pronta ? '' : 'disabled') + ' onclick="applica()">' + testoBtn + '</button>' +
+    scorri('applica', (arr ? 'Carica ' : 'Scala ') + quanti, 'Scorri per ' + (arr ? 'caricare ' : 'scalare ') + quanti, 'applica()', !p.pronta) +
     (o ? '<button class="btn-testo" id="ignora" onclick="ignora()">' + (arr ? 'Niente da caricare' : 'Niente da scalare') + '</button>' : '') +
     (R ? '<button class="btn-testo" id="soloReg" onclick="soloRegistro()">Solo nel Registro, niente da scalare</button>' : '') + '</div>';
   if (!fogloAperto()) apriFoglio('');
@@ -1259,7 +1325,7 @@ function prevScarta() { if (!armato('prevScarta')) return; S.prev = null; S.prev
 function vPreventivi() {
   var p = S.prev;
   return (p && !p.venduto ? '<div class="card"><b>' + (p.cliente ? esc(p.cliente + ' · ' + p.piattaforma) : 'Prova veloce') + '</b><p class="aiuto" style="margin:4px 0 12px">' + esc(p.righe.map(function (r) { return r.nome; }).join(', ').slice(0, 120)) + ' · ' + euro(p.totale) + '</p>' +
-    '<div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="vai(\'preventivo\')">Riprendi</button><button class="btn2" onclick="prevScarta()">' + (S.armato === 'prevScarta' ? 'Tocca ancora' : 'Scarta') + '</button></div></div>' : '') +
+    '<div style="display:flex;gap:10px"><button class="btn" style="flex:1" onclick="vai(\'preventivo\')">Riprendi</button><button class="btn2' + (S.armato === 'prevScarta' ? ' armato' : '') + '" data-tieni="prevScarta" onclick="prevScarta()">' + (S.armato === 'prevScarta' ? 'Tocca ancora' : 'Scarta') + '</button></div></div>' : '') +
     '<div style="padding:16px 18px"><label class="lab" for="prevCliente" style="margin-top:0">Nome del cliente</label>' +
     '<input class="campo" id="prevCliente" maxlength="60" autocomplete="off" placeholder="es. Mario" value="' + esc(S.prevCliente || '') + '" oninput="S.prevCliente=this.value">' +
     '<label class="lab">Piattaforma</label><div class="chips" id="prevMk" style="padding:0">' + MARKETPLACE.concat('eBay').map(function (m) {
@@ -1300,7 +1366,7 @@ function vPreventivo() {
   if (!p.venduto) h += '<div style="padding:0 18px 14px"><button class="btn2 largo-n" onclick="S.prevMod=!S.prevMod;disegna()">' + (S.prevMod ? 'Fine modifiche' : 'Modifica righe e sconto') + '</button></div>';
   h += '<div class="imp"><span class="corpo"><span class="t1">Filigrana Rubenglory sull\'immagine</span></span><button class="interr" role="switch" aria-checked="' + !!S.prevFiligrana + '" onclick="S.prevFiligrana=!S.prevFiligrana;disegna()"></button></div>';
   if (!p.cliente) h += '<div class="avv info" style="margin:10px 18px;width:auto">Prova veloce: non si salva e non si manda. Per mandarlo servono nome e piattaforma.</div>';
-  h += '<div style="display:flex;gap:10px;padding:16px 18px">' + (p.cliente ? '<button class="btn" style="flex:1" onclick="mandaPreventivo(this)"' + (p.righe.length ? '' : ' disabled') + '>Manda al cliente</button>' : '<button class="btn" style="flex:1" onclick="history.back()">Metti nome e piattaforma</button>') +
+  h += '<div class="prev-azioni">' + (p.cliente ? scorri('mandaPrev', 'Manda al cliente', 'Scorri per mandarlo', 'mandaPreventivo(this)', !p.righe.length) : '<button class="btn" style="flex:1" onclick="history.back()">Metti nome e piattaforma</button>') +
     '<button class="btn2" style="min-height:48px" onclick="vendutoDaPreventivo()"' + (p.venduto || !p.righe.length ? ' disabled' : '') + '>' + (p.venduto ? 'Già registrato' : 'Venduto, scala') + '</button></div>';
   return h;
 }
@@ -1528,7 +1594,7 @@ function vMagazzino() {
   h += '<a class="voce" href="#magazzino/roma"><span class="corpo"><span class="t1">Da portare a Roma</span><span class="t2">Personaggi con poche copie a Roma e altre a Prato</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/ricomprare"><span class="corpo"><span class="t1">Da ricomprare</span><span class="t2">Personaggi con 0, 1 o 2 copie a Roma, per serie</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/ebay"><span class="corpo"><span class="t1">Vendite eBay</span><span class="t2">Il registro delle vendite scalate dal Listone' + (suPC() ? ', in tabella' : '') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
-  h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla con due tocchi</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla ' + (colDito() ? 'tenendo premuto' : 'con due tocchi') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   if (st) h += '<div class="voce"><span class="corpo"><span class="t1">Cesto Mystery Box</span><span class="t2">' + (st.mov.cestoContato ? 'Pezzi nel cesto' : 'Conta i pezzi già nel cesto e scrivi il numero') + '</span></span>' +
     '<span class="num" style="width:auto">' + st.mov.cesto + '</span><button class="btn2" onclick="correggiCesto()">Correggi</button></div>';
   return h;
@@ -2004,11 +2070,11 @@ function codaInvia(tutte) {
 function codaBox() {
   var l = codaLeggi(); if (!l.length) return '';
   return '<div class="card coda"><div class="tit">' + plur(l.length, 'scrittura da inviare', 'scritture da inviare') + '</div><div class="det">Restano su questo dispositivo e partono da sole quando torna la rete.</div>' + l.map(function (x) {
-    return '<div class="art"><span style="flex:1">' + esc(x.testo) + (x.errore ? '<span class="msg-err" style="display:block">' + esc(x.errore) + '</span>' : '') + '</span><button class="btn2" onclick="codaElimina(\'' + escJs(x.id) + '\')">' +
+    return '<div class="art"><span style="flex:1">' + esc(x.testo) + (x.errore ? '<span class="msg-err" style="display:block">' + esc(x.errore) + '</span>' : '') + '</span><button class="btn2' + (S.armato === x.id ? ' armato' : '') + '" data-tieni="' + esc(x.id) + '" onclick="codaElimina(\'' + escJs(x.id) + '\')">' +
       (S.armato === x.id ? 'Tocca di nuovo' : 'Elimina') + '</button></div>';
   }).join('') + '<div class="azioni"><button class="btn2 pieno" onclick="codaInvia(true)">Invia ora</button></div></div>';
 }
-function codaElimina(id) { if (S.armato !== id) { S.armato = id; disegna(); return; } S.armato = null; codaTogli(id); disegna(); }
+function codaElimina(id) { if (armato(id)) { codaTogli(id); disegna(); } }
 /** Registra senza rete: la vendita va in coda, i pezzi si leggono dopo */
 function codaVendita(R) {
   codaAggiungi('vendita', R.idOp, { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }, 'Vendita ' + R.marketplace + ': ' + R.testo + ', ' + euro(R.incasso));
@@ -2083,7 +2149,7 @@ function apriRigaConti(i) {
   h += '<div class="azioni"><button class="btn2 pieno" id="rcSalva" onclick="salvaNotaConti()">Salva nota' + (r.tipo === 'Vendita' && !r.ebay ? ' / rimborso' : '') + '</button>' +
     (r.tipo === 'Acquisto' ? '<button class="btn2" onclick="rimborsoRicevuto()">Rimborso ricevuto…</button>' : '') +
     '<button class="btn2" onclick="apriCorreggiRiga()">Correggi</button>' +
-    (r.ebay ? '' : '<button class="btn2 pericolo" id="rcElimina" onclick="eliminaRigaConti()">Cancella la riga</button>') + '</div>' +
+    (r.ebay ? '' : '<button class="btn2 pericolo" id="rcElimina" data-tieni="riga" onclick="eliminaRigaConti()">Cancella la riga</button>') + '</div>' +
     (r.ebay ? '<p class="aiuto">Riga scritta da eBay (ContabilitaSync): dall\'app si cambiano solo le note.</p>' : '');
   apriFoglio(h, r.scheda + ', riga ' + r.riga);
 }
@@ -2140,12 +2206,7 @@ function salvaCorreggiRiga() {
 }
 function eliminaRigaConti() {
   var r = S.rigaConti, b = document.getElementById('rcElimina');
-  if (S.armato !== 'riga') {
-    S.armato = 'riga'; b.className = 'btn2 armato'; b.textContent = 'Tocca di nuovo per cancellare';
-    setTimeout(function () { if (S.armato === 'riga' && b) { S.armato = null; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga'; } }, 4000);
-    return;
-  }
-  S.armato = null; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga';
+  if (!armaPosta(b, 'riga', 'Tocca di nuovo per cancellare')) return;
   var k = 'elimina|' + r.scheda + '|' + r.riga + '|' + r.descrizione + '|' + r.data;
   finche(b, 'Cancello…', function () { return contaScrivi('registroElimina', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, data: r.data, idOp: idOpDi(k) }); }).then(function () {
     delete S.idOp[k]; contiCambiati(); chiudiFoglio(); disegna();
@@ -2298,7 +2359,7 @@ function vStorico() {
   if (!l.length) return h + (q ? '<div class="vuoto"><b>Niente nello Storico</b>Prova con altre parole.</div>' : '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>');
   var azione = function (x) {
     if (S.annullo === x.id) return '<button class="btn2" disabled>Annullo…</button>';
-    if (x.annullabile) return '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="event.stopPropagation();annulla(\'' + escJs(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
+    if (x.annullabile) return '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" data-tieni="' + esc(x.id) + '" onclick="event.stopPropagation();annulla(\'' + escJs(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
     if (x.ignorata && x.ripristinabile) return '<button class="btn2" onclick="event.stopPropagation();ripristina(\'' + escJs(x.id) + '\')">Rimetti da confermare</button>';
     return '';
   };
@@ -2408,7 +2469,7 @@ function confermaPortati() {
   apriFoglio('<p class="aiuto" style="margin-top:0">Aggiungo a ROMA nel Listone:</p><div class="card" style="margin:8px 0 0">' + sel.map(function (s) {
     return '<div class="art"><b>+' + s.n + '</b>&nbsp;' + esc(s.x.nome) + ' <span class="det">· ' + esc(s.x.serie) + ' · Roma ' + s.x.roma + ' → ' + (s.x.roma + s.n) + '</span></div>';
   }).join('') + '</div><p class="aiuto">Va nello Storico come «A Roma»: se ti sei sbagliato, lo annulli da lì con un tocco. Ti arriva anche una notifica di riepilogo.</p>' +
-    '<button class="btn largo" style="margin-top:14px" id="okPortati" onclick="salvaPortati()">Sì, li ho portati (' + plur(n, 'copia', 'copie') + ')</button>', 'Portati a Roma');
+    '<div style="margin-top:14px">' + scorri('okPortati', 'Sì, li ho portati (' + plur(n, 'copia', 'copie') + ')', 'Scorri: ' + plur(n, 'copia portata', 'copie portate'), 'salvaPortati()') + '</div>', 'Portati a Roma');
 }
 function salvaPortati() {
   var sel = portatiScelti(S.dati.portare);
@@ -2510,7 +2571,7 @@ function disegnaScelto() {
 }
 function confermaCollega() {
   var c = S.cg; if (c.qta === null) return;
-  if (!c.armato) { c.armato = true; disegnaScelto(); setTimeout(function () { if (S.cg === c && c.armato && !c.manda) { c.armato = false; disegnaScelto(); } }, 5000); return; }
+  if (!c.armato) { c.armato = true; disegnaScelto(); setTimeout(function () { if (S.cg === c && c.armato && !c.manda) { c.armato = false; disegnaScelto(); } }, 4000); return; }
   if (c.manda) return;
   c.manda = true;
   finche('cgOk', 'Collego…', function () { return apiScrivi('collegaAnnuncio', argCollega()); }).then(function (r) {
@@ -2741,7 +2802,7 @@ function vAttesa() {
   return h + (x.ricevuti.length ? '<h2 class="sez">Ricevuti negli ultimi 30 giorni</h2>' + x.ricevuti.map(cartaSoldi).join('') : '');
 }
 function soldiRicevuti(id, b, annulla) {
-  contaScrivi('soldiRicevuti', { id: id, annulla: !!annulla }).then(function () { dimentica('soldi'); dimentica('contaOggi'); disegna(); toast(annulla ? 'Rimessi in attesa' : 'Segnati ricevuti'); }).catch(errore);
+  contaScrivi('soldiRicevuti', { id: id, annulla: !!annulla }).then(function () { dimentica('soldi'); dimentica('contaOggi'); disegna(); toast(annulla ? 'Rimessi in attesa' : 'Segnati ricevuti', false, annulla ? null : function () { soldiRicevuti(id, null, true); }); }).catch(errore);
 }
 
 function vNumeri() {
@@ -2993,7 +3054,7 @@ function cambiaOra(o) {
 // ---------- Sicurezza (dalla 2026-12-24.24) ----------
 /* Chi ha la chiave usa le tre porte. Qui si cambiano tutte e tre insieme (telefono perso) o si pulisce questo dispositivo. */
 function vSicurezza() {
-  var n = codaLeggi().length, b = function (az, fn, t, s) { return '<button id="sic-' + az + '" class="btn2 ' + (S.armato === az ? 'armato' : '') + '"' + (S.chiaviInCorso ? ' disabled' : '') + ' onclick="' + fn + '">' + (S.armato === az ? s : t) + '</button></div>'; };
+  var n = codaLeggi().length, b = function (az, fn, t, s) { return '<button id="sic-' + az + '" data-tieni="' + az + '" class="btn2 ' + (S.armato === az ? 'armato' : '') + '"' + (S.chiaviInCorso ? ' disabled' : '') + ' onclick="' + fn + '">' + (S.armato === az ? s : t) + '</button></div>'; };
   return '<h2 class="sez">Sicurezza</h2>' +
     '<div class="imp"><span class="corpo"><span class="t1">Telefono perso o rubato</span><span class="t2">Cambia le chiavi di Listone, Contabilità e Annunci e ferma le notifiche sugli altri dispositivi. Qui l\'app continua a funzionare, gli altri vanno ricollegati con il link nuovo</span></span>' +
       b('chiave', 'cambiaChiavi()', 'Scollega gli altri', 'Sicuro? Tocca ancora') +

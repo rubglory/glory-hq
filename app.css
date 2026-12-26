@@ -556,3 +556,33 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 [data-invio="ok"]:not(.interr):not(.stella)::before { content: ''; position: absolute; left: 50%; top: 46%; width: 7px; height: 14px; margin: -8px -4px; border: solid #f6f1e9; border-width: 0 3px 3px 0; transform: rotate(45deg); }
 html[data-tema="chiaro"] .btn2[data-invio]:not(.pieno):not(.armato)::before, html[data-tema="chiaro"] .btn-testo[data-invio]::before { border-color: var(--testo); }
 html[data-tema="chiaro"] .btn2[data-invio]:not([data-invio="ok"]):not(.pieno):not(.armato)::before, html[data-tema="chiaro"] .btn-testo[data-invio]:not([data-invio="ok"])::before { border-top-color: transparent; }
+
+/* Scorri per confermare (solo col dito; col mouse è un bottone normale) */
+.scorri { --x: 0px; position: relative; overflow: hidden; }
+.sc-cursore, .sc-pieno { display: none; }
+.prev-azioni { display: flex; gap: 10px; padding: 16px 18px; }
+.prev-azioni .btn { flex: 1; } .prev-azioni .btn2 { min-height: 48px; }
+@media not ((hover: hover) and (pointer: fine)) {
+  .scorri { height: 58px; padding: 0 16px 0 70px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .sc-cursore { position: absolute; left: 6px; top: 6px; bottom: 6px; width: 54px; display: grid; place-items: center; border-radius: 9px; background: #f6f1e9; color: #12100e; transform: translateX(var(--x)); transition: transform .28s cubic-bezier(.3, 1.3, .6, 1); }
+  .sc-pieno { display: block; position: absolute; inset: 0; background: rgba(255,255,255,.16); transform-origin: left; transform: translateX(calc(var(--x) + 60px - 100%)); transition: transform .28s; }
+  .scorri.preso .sc-cursore, .scorri.preso .sc-pieno { transition: none; }
+  .sc-testo { transition: opacity .15s; } .scorri.preso .sc-testo { opacity: .35; }
+  .scorri.pieno .sc-cursore { background: #7fd6a0; }
+  .scorri.invito .sc-cursore { animation: invito .5s ease-out; }
+  .prev-azioni { flex-wrap: wrap; } .prev-azioni .scorri { flex: 1 0 100%; } .prev-azioni .scorri + .btn2 { flex: 1; }
+  /* tieni premuto: si riempie di rosso */
+  [data-tieni] { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+}
+@keyframes invito { 40% { transform: translateX(26px); } }
+[data-tieni] { position: relative; z-index: 0; overflow: hidden; }
+[data-tieni]:not([data-invio])::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--rosso); opacity: .8; transform: scaleX(0); transform-origin: left; transition: transform .18s; }
+[data-tieni].preso:not([data-invio])::before { transform: scaleX(1); transition: transform .9s linear; }
+/* «Tocca di nuovo»: la barra dice quanto resta dei 4 secondi */
+.btn2.armato { position: relative; overflow: hidden; }
+.btn2.armato::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #fff; transform-origin: left; animation: scade 4s linear forwards; }
+@keyframes scade { to { transform: scaleX(0); } }
+/* «Annulla» nel messaggio */
+.toast.con { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; }
+.toast.con.su { pointer-events: auto; }
+.toast button { margin-left: auto; min-height: 48px; padding: 0 16px; border: 0; border-radius: 9px; background: none; color: #9a3412; font-weight: 600; flex: none; }
