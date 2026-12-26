@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-25.15';
+var VERSIONE_APP = '2026-12-26.1';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-25.15', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -449,18 +449,31 @@ function vBenvenuto() {
     '<p class="aiuto">Il link resta solo su questo telefono. Chi lo ha può scalare il magazzino: se perdi il telefono cambia la chiave dal Listone.</p>' +
     '<button class="btn largo" style="margin-top:16px" onclick="collega()">Collega</button></div></div>';
 }
+/** legge il link (incollato o da #collega=) e chiede conferma: qui non cambia niente e non parte nessuna chiamata */
 function collega(testoLink) {
   var t = String(testoLink || (document.getElementById('link') || {}).value || '').trim();
-  var m = t.match(/(https:\/\/script\.google\.com\/(?:a\/[^\/\s]+\/)?macros\/s\/[\w-]+\/exec)\?[^\s]*?\bk=([^&\s#]+)/);
-  if (!m) { toast('Non è il link dell\'App telefono: deve contenere /exec e k=', true); return; }
+  var m = t.match(/^(https:\/\/script\.google\.com\/(?:a\/[^\/\s]+\/)?macros\/s\/[\w-]+\/exec)\?(?:[^\s#]*&)?k=([^&\s#]+)/), k = '';
+  try { k = m ? decodeURIComponent(m[2]) : ''; } catch (e) {}
+  if (!k) { toast('Link rifiutato: quello dell\'App telefono inizia con https://script.google.com e contiene /exec e k=', true); return; }
+  S.linkNuovo = { base: m[1], k: k };
+  var ind = function (nome, u) { return '<div class="imp"><span class="corpo"><span class="t1">' + nome + '</span><span class="t2">' + esc(u) + '</span></span></div>'; };
+  apriFoglio('<p style="margin-top:0">' + (!CFG.base ? 'Vuoi collegare l\'app a questo indirizzo?' : CFG.base === m[1] ? 'È lo stesso indirizzo di adesso: si rinnova solo il collegamento.' : '<b>L\'indirizzo è diverso da quello di adesso.</b> Se confermi, l\'app userà quello nuovo.') +
+    ' Conferma solo se il link l\'hai preso tu dal Listone (menu App telefono).</p>' +
+    ind('Indirizzo nuovo', m[1]) + ind('Indirizzo attuale', CFG.base || 'Nessuno') +
+    '<button class="btn largo" style="margin-top:16px" onclick="collegaSi()">' + (CFG.base ? 'Sostituisci il collegamento' : 'Collega') + '</button>' +
+    '<button class="btn2 largo-n" style="margin-top:10px" onclick="indietro()">Annulla</button>', CFG.base ? 'Cambiare collegamento?' : 'Collegare l\'app?');
+}
+/** il bottone di conferma: l'unico punto che cambia il collegamento al Listone */
+function collegaSi() {
   var vecchioCfg = CFG; S.provaLink = true;
-  CFG = { base: m[1], k: decodeURIComponent(m[2]), tema: vecchioCfg.tema, segui: vecchioCfg.segui };
+  chiudiFoglio();
+  CFG = { base: S.linkNuovo.base, k: S.linkNuovo.k, tema: vecchioCfg.tema, segui: vecchioCfg.segui };
   api('ping').then(function () {
     salvaCfg(); S.dati = {}; S.quando = {};
     Object.keys(localStorage).forEach(function (k) { if (/^gd:/.test(k)) localStorage.removeItem(k); });
     S.provaLink = false; toast('Collegata al Listone'); setTimeout(fotoPrepara, 3000);
     return collegaConta();
-  }).then(function () { history.replaceState({}, '', '#oggi'); instrada(); }).catch(function (e) { S.provaLink = false; CFG = vecchioCfg; errore(e); });
+  }).then(function () { history.replaceState({}, '', '#oggi'); instrada(); }).catch(function (e) { S.provaLink = false; CFG = vecchioCfg; salvaCfg(); errore(e); });
 }
 /** link e chiave della Contabilità: li dà il Listone (dalle Analitiche collegate nell'App telefono) */
 function collegaConta(urlAnalitiche) {
@@ -3183,7 +3196,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   applicaTema();
   // link aperto dal Listone o dall'email: ...#collega=<link App telefono>
   var m = location.hash.match(/^#collega=(.+)$/);
-  if (m) { history.replaceState({}, '', '#oggi'); collega(decodeURIComponent(m[1])); }
+  if (m) { history.replaceState({}, '', '#oggi'); try { m = decodeURIComponent(m[1]); } catch (e) { m = 'x'; } collega(m); }
   var h = leggiHash();
   if (h.vista !== 'oggi' && !history.state) { history.replaceState({}, '', '#oggi'); history.pushState({ v: 1 }, '', '#' + h.vista + (h.sotto ? '/' + h.sotto : '')); }
   instrada(); badge(); codaInvia();
