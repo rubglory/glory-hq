@@ -447,7 +447,6 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 .carta-gira img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; backface-visibility: hidden; filter: drop-shadow(0 3px 8px rgba(0,0,0,.35)); }
 .carta-gira .dietro { transform: rotateY(180deg); }
 .carta-gira .bollo-tipo { left: 50%; top: auto; bottom: -6px; transform: translateX(-50%); font-size: 11px; padding: 2px 8px; }
-@media (prefers-reduced-motion: reduce) { .carta-gira > span { transition: none; } }
 .mini-pila .con-carta + .mini, .mini-pila .mini + .con-carta, .mini-pila .con-carta + .con-carta { margin-left: -14px; }
 .mini-pila .con-carta .mini { border: 2px solid var(--pannello); }
 .bollo-carta { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: #7c3aed; color: #fff;
@@ -631,3 +630,12 @@ p.msg-err { margin: 6px 0 0; } .pm > .msg-err { grid-column: 1 / -1; }
 
 /* Passaggi tra schermate (app.js, passaggio e volaFoto): lo scorrimento breve non deve allargare la pagina */
 main { overflow-x: clip; }
+
+/* Movimento ridotto: tutto arriva subito. Restano, più lenti, solo i segni che dicono «sto lavorando» e il riempimento di «tieni premuto» */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+  [data-tieni].preso:not([data-invio])::before { transition-duration: .9s !important; }
+  [data-invio]:not([data-invio="ok"])::before, .barra-car, #tira.gira span, .icona.gira svg { animation-duration: 1.4s !important; animation-iteration-count: infinite !important; }
+  .btn2.armato::after { animation-duration: 4s !important; }
+  .btn:active, .btn2:active, .chip:active, .icona:active, .spunta:active, .schede button:active, .seg button:active, .opz:active, .pill-b:active, .frase:active, .passo-mini button:active, .periodo button:active, .periodo-mini button:active, .btn-testo:active, .fab:active, .stella:active, .tabbar a:active { transform: none; }
+}
