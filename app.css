@@ -629,13 +629,15 @@ p.msg-err { margin: 6px 0 0; } .pm > .msg-err { grid-column: 1 / -1; }
 @keyframes trema { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 
 /* Passaggi tra schermate (app.js, passaggio e volaFoto): lo scorrimento breve non deve allargare la pagina */
-main { overflow-x: clip; }
+#riquadro, main { overflow-x: clip; }   /* riquadro: se main spostato esce dallo schermo Chrome allarga la pagina e la barra in basso si muove */
 /* Il riquadro della scheda aperta che scivola (cambiaScheda): sta dietro ai testi e si vede solo mentre si muove */
 .schede { isolation: isolate; }
 .schede button { position: relative; }
 .schede button.on { isolation: isolate; }
 .schede button.on::before { content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: 18px; background: #f5f5f4; transform-origin: left; opacity: 0; }
 
+/* Vibrazione, in Sistema */
+.seg.vib { margin: 0 16px 8px; } .seg.vib button { padding: 0; font-size: 14px; white-space: nowrap; }
 /* Numeri a scatto (app.js, scatta): la cifra vera tiene il posto, trasparente; la colonna 0-9 le scorre sopra */
 .ru { position: relative; display: inline-block; clip-path: inset(0 -.08em); -webkit-text-fill-color: transparent; }
 .ru::before { content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9'; position: absolute; top: 0; left: -.2em; right: -.2em; text-align: center; white-space: pre; -webkit-text-fill-color: currentColor; }

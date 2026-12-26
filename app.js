@@ -3180,7 +3180,7 @@ function erroriBox() {
 /** quanto forte vibra questo telefono: toccando una scelta si sentono il tocco e poi la conferma */
 function vibraBox() {
   if (!colDito()) return '';
-  return '<h2 class="sez">Vibrazione</h2><p class="nota">Tocca per provarla: prima il tocco, poi la conferma di Google. Vale su questo telefono.</p><div class="seg" style="margin:0 16px 8px">' + VIBRA.forze.map(function (x, i) {
+  return '<h2 class="sez">Vibrazione</h2><p class="nota">Tocca per provarla: prima il tocco, poi la conferma di Google. Vale su questo telefono.</p><div class="seg vib">' + VIBRA.forze.map(function (x, i) {
     return '<button aria-pressed="' + (x === forza()) + '" class="' + (x === forza() ? 'on' : '') + '" onclick="scegliVibra(' + i + ')">' + x[0] + '</button>'; }).join('') + '</div>';
 }
 function scegliVibra(i) { CFG.vibra = i; salvaCfg(); disegna(); vibra([forza()[1], 400, forza()[2]]); }
