@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-26.5';
+var VERSIONE_APP = '2026-12-26.6';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-26.4', dati: '2026-12-26.4' };   // 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -576,12 +576,19 @@ function leggiHash() {
 /** Indietro di Android: chiude il foglio, poi torna alla schermata prima, poi a Oggi */
 function vai(dove, sotto) {
   var h = '#' + dove + (sotto ? '/' + sotto : '');
+  if (tTorna) { poi = h; return; }   // sta tornando indietro: ci va appena arriva, vale l'ultimo tocco
   if (h === location.hash) { window.scrollTo(0, 0); return; }
-  var daOggi = S.vista === 'oggi', aTab = TAB.indexOf(dove) >= 0, daTab = TAB.indexOf(S.vista) >= 0;
-  if (aTab && daTab && !daOggi && dove !== 'oggi') history.replaceState({ v: 1 }, '', h);
-  else if (dove === 'oggi' && history.state && history.state.v) { history.back(); return; }
-  else history.pushState({ v: 1 }, '', h);
+  var da = leggiHash().vista, liv = history.state && history.state.v || 0, trA = TAB.indexOf(dove) >= 0 && TAB.indexOf(da) >= 0 && da !== 'oggi';
+  if (dove === 'oggi' && liv) { poi = h; torna(liv); return; }
+  if (trA) history.replaceState({ v: liv || 1 }, '', h); else history.pushState({ v: liv + 1 }, '', h);
   instrada();
+}
+/* history.state.v = quante voci ci sono sopra Oggi. Tornare indietro è asincrono: finché non arriva popstate un altro vai() aspetta in «poi» */
+var tTorna = null, poi = null;
+function torna(n) {
+  if (tTorna) return;
+  tTorna = setTimeout(function () { var h = poi; tTorna = poi = null; if (h) { history.replaceState(history.state, '', h); instrada(); } }, 700);   // non c'era niente dietro
+  history.go(-(n || 1));
 }
 function instrada() {
   var h = leggiHash();
@@ -601,7 +608,10 @@ function instrada() {
   disegna();
 }
 window.addEventListener('popstate', function () {
-  if (fogloAperto()) { chiudiFoglio(true); var h = leggiHash(); if (h.vista === S.vista && h.sotto === S.sotto) return; }   // indirizzo diverso: è il tocco su una notifica
+  var p = poi; clearTimeout(tTorna); tTorna = poi = null;
+  var era = fogloAperto(), h = leggiHash(); if (era) chiudiFoglio(true);
+  if (p && p !== location.hash) { p = p.slice(1).split('/'); vai(p[0], p.slice(1).join('/')); return; }
+  if (era && h.vista === S.vista && h.sotto === S.sotto) return;   // indirizzo diverso: è il tocco su una notifica
   S.torna = true; instrada(); S.torna = false;
 });
 document.addEventListener('click', function (ev) {
@@ -648,13 +658,17 @@ function disegna() {
   if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
   if (foc && document.activeElement.id !== foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
-/** da una schermata all'altra: dissolvenza tra le voci della barra, uno scorrimento breve dentro la stessa sezione (al contrario tornando) */
+/* Movimenti (dalla 2026-12-26.6, docs/audit/design-nuovo/movimenti/MOVIMENTI.md): partono solo quando cambia la schermata, mai da un ridisegno */
+var CURVA = 'cubic-bezier(.2, .8, .3, 1)';
+/** el entra di 34 px: verso 1 da destra, -1 da sinistra */
+function entra(el, verso, ms) { if (!fermo()) el.animate([{ opacity: 0, transform: 'translateX(' + 34 * verso + 'px)' }, { opacity: 1, transform: 'none' }], { duration: ms, easing: CURVA }); }
+/** tra le voci della barra conta il loro ordine; dentro e fuori: da destra entrando, da sinistra tornando */
 function passaggio(v, da, a) {
   if (!da || fermo()) return;
   da = da.split('/'); a = a.split('/');
-  if (v.querySelector('.barra-roma') || da[0] !== a[0] && TAB.indexOf(da[0]) >= 0 && TAB.indexOf(a[0]) >= 0) { v.animate([{ opacity: 0 }, { opacity: 1 }], 120); return; }
-  var torna = S.torna || !a[1] && da[0] === a[0];
-  v.animate([{ opacity: .3, transform: 'translateX(' + (torna ? -20 : 20) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
+  var d = TAB.indexOf(a[0]) - TAB.indexOf(da[0]), barra = da[0] !== a[0] && TAB.indexOf(da[0]) >= 0 && TAB.indexOf(a[0]) >= 0;
+  if (v.querySelector('.barra-roma')) { v.animate([{ opacity: 0 }, { opacity: 1 }], 220); return; }   // spostando la schermata si sposterebbe anche la barra fissa
+  entra(v, barra ? d > 0 ? 1 : -1 : S.torna || !a[1] && da[0] === a[0] ? -1 : 1, 220);
 }
 function fermo() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 /** la scheda aperta scorre in vista, con un pezzo di quella accanto */
@@ -664,7 +678,7 @@ function schedaInVista(on) {
 }
 function testa(titolo, extra, conIndietro) {
   return '<header class="testa"><span class="strisce"></span>' +
-    (conIndietro ? '<div class="indietro"><button class="icona" onclick="history.back()" aria-label="Indietro">' + ICO.sx + '</button><h1>' + titolo + '</h1></div>' : '<h1>' + titolo + '</h1>') +
+    (conIndietro ? '<div class="indietro"><button class="icona" onclick="torna()" aria-label="Indietro">' + ICO.sx + '</button><h1>' + titolo + '</h1></div>' : '<h1>' + titolo + '</h1>') +
     (extra || '') + '</header>';
 }
 
@@ -1230,13 +1244,13 @@ function apriFoglio(html, titolo) {
   if (fogloAperto() && S.foglio === titolo) aggiornaVista(f, tutto); else f.innerHTML = tutto;   // stessa finestra ridisegnata: restano il cursore e il punto in cui si era
   S.foglio = titolo; riblocca();
   if (!fogloAperto()) {
-    history.pushState({ v: 1, foglio: 1 }, '', location.hash);
+    history.pushState({ v: (history.state && history.state.v || 0) + 1, foglio: 1 }, '', location.hash);
     document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden';
   }
 }
-function indietro() { if (fogloAperto()) history.back(); }
+function indietro() { if (fogloAperto()) torna(); }
 function chiudiFoglio(daIndietro) {
-  if (!daIndietro && fogloAperto() && history.state && history.state.foglio) { history.back(); return; }
+  if (!daIndietro && fogloAperto() && history.state && history.state.foglio) { torna(); return; }
   volaFoto(false); S.prop = null; S.postaPezzi = null; S.regAnt = null;
   document.getElementById('velo').className = 'velo'; document.getElementById('foglio').className = 'foglio'; document.body.style.overflow = '';
 }
@@ -1476,7 +1490,7 @@ function vPreventivo() {
   if (!p.venduto) h += '<div style="padding:0 18px 14px"><button class="btn2 largo-n" onclick="S.prevMod=!S.prevMod;disegna()">' + (S.prevMod ? 'Fine modifiche' : 'Modifica righe e sconto') + '</button></div>';
   h += '<div class="imp"><span class="corpo"><span class="t1">Filigrana Rubenglory sull\'immagine</span></span><button class="interr" role="switch" aria-checked="' + !!S.prevFiligrana + '" onclick="S.prevFiligrana=!S.prevFiligrana;disegna()"></button></div>';
   if (!p.cliente) h += '<div class="avv info" style="margin:10px 18px;width:auto">Prova veloce: non si salva e non si manda. Per mandarlo servono nome e piattaforma.</div>';
-  h += '<div class="prev-azioni">' + (p.cliente ? scorri('mandaPrev', 'Manda al cliente', 'Scorri per mandarlo', 'mandaPreventivo(this)', !p.righe.length) : '<button class="btn" style="flex:1" onclick="history.back()">Metti nome e piattaforma</button>') +
+  h += '<div class="prev-azioni">' + (p.cliente ? scorri('mandaPrev', 'Manda al cliente', 'Scorri per mandarlo', 'mandaPreventivo(this)', !p.righe.length) : '<button class="btn" style="flex:1" onclick="torna()">Metti nome e piattaforma</button>') +
     '<button class="btn2" style="min-height:48px" onclick="vendutoDaPreventivo()"' + (p.venduto || !p.righe.length ? ' disabled' : '') + '>' + (p.venduto ? 'Già registrato' : 'Venduto, scala') + '</button></div>';
   return h;
 }
@@ -3378,7 +3392,7 @@ function tastiera(e) {
 function vaiACerca() {
   if (fogloAperto()) chiudiFoglio();
   if (S.vista !== 'magazzino' || S.sotto) vai('magazzino');
-  setTimeout(function () { var q = document.getElementById('q'); if (q) { q.focus(); q.select(); } }, 30);
+  setTimeout(function metti() { var q = document.getElementById('q'); if (tTorna) setTimeout(metti, 30); else if (q) { q.focus(); q.select(); } }, 30);
 }
 document.addEventListener('keydown', tastiera);
 
@@ -3434,7 +3448,7 @@ function leggiNotifica(i) {
   if (rif) d = [d[0], d[1] + '/' + rif[1]];
   var foglio = history.state && history.state.foglio;
   chiudiFoglio(true);   // chiude senza history.back (asincrono): la voce del foglio diventa la schermata di arrivo
-  if (foglio) { history.replaceState({ v: 1 }, '', '#' + d[0] + (d[1] ? '/' + d[1] : '')); instrada(); } else vai(d[0], d[1]);
+  if (foglio) { history.replaceState({ v: history.state.v }, '', '#' + d[0] + (d[1] ? '/' + d[1] : '')); instrada(); } else vai(d[0], d[1]);
 }
 function leggiTutte() {
   var l = S.notif.lista.slice();
