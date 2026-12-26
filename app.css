@@ -184,7 +184,7 @@ td > .mini.pic { display: inline-grid; vertical-align: middle; margin-right: 8px
 .imp .t1 { display: block; font-weight: 500; }
 .imp .t2 { display: block; font-size: 13px; color: var(--tenue); overflow-wrap: anywhere; }
 .interr { width: 50px; height: 30px; border-radius: 15px; background: #44403c; border: 0; position: relative; flex: none; padding: 0; }
-.interr::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.interr::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transform-origin: left; transition: transform .28s cubic-bezier(.3, 1.5, .6, 1); }
 .interr[aria-checked="true"] { background: var(--ambra); }
 .interr[aria-checked="true"]::after { transform: translateX(20px); }
 .sel { height: 40px; border-radius: 10px; border: 1px solid #57534e; background: var(--campo); padding: 0 10px; }
@@ -575,8 +575,9 @@ html[data-tema="chiaro"] .btn2[data-invio]:not([data-invio="ok"]):not(.pieno):no
   [data-tieni] { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 }
 @keyframes invito { 40% { transform: translateX(26px); } }
-[data-tieni] { position: relative; z-index: 0; overflow: hidden; }
-[data-tieni]:not([data-invio])::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--rosso); opacity: .8; transform: scaleX(0); transform-origin: left; transition: transform .18s; }
+[data-tieni] { position: relative; z-index: 0; }
+[data-tieni].preso { overflow: hidden; }
+[data-tieni]:not([data-invio])::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--rosso); opacity: .8; border-radius: 9px; transform: scaleX(0); transform-origin: left; transition: transform .18s; }
 [data-tieni].preso:not([data-invio])::before { transform: scaleX(1); transition: transform .9s linear; }
 /* «Tocca di nuovo»: la barra dice quanto resta dei 4 secondi */
 .btn2.armato { position: relative; overflow: hidden; }
@@ -586,3 +587,29 @@ html[data-tema="chiaro"] .btn2[data-invio]:not([data-invio="ok"]):not(.pieno):no
 .toast.con { display: flex; align-items: center; gap: 12px; padding: 4px 4px 4px 16px; }
 .toast.con.su { pointer-events: auto; }
 .toast button { margin-left: auto; min-height: 48px; padding: 0 16px; border: 0; border-radius: 9px; background: none; color: #9a3412; font-weight: 600; flex: none; }
+
+/* Reazione al tocco: solo trasformazioni, così resta fluida */
+:where(button, .btn, .btn2, .tabbar a, a.voce) { touch-action: manipulation; }   /* :where: non deve vincere sul pan-y di .scorri */
+.btn, .btn2, .chip, .icona, .spunta, .schede button, .seg button, .opz, .pill-b, .frase, .passo-mini button, .periodo button, .periodo-mini button, .btn-testo, .fab, .stella, .tabbar a { transition: transform .09s ease-out; }
+.btn:active, .btn2:active, .chip:active, .icona:active, .spunta:active, .schede button:active, .seg button:active, .opz:active, .pill-b:active, .frase:active, .passo-mini button:active, .periodo button:active, .periodo-mini button:active, .btn-testo:active, .fab:active, .stella:active, .tabbar a:active { transform: scale(.97); filter: brightness(.85); }
+.scorri.btn:active, [data-tieni].btn2.preso, :disabled:active { transform: none; filter: none; }
+button.voce:active, a.voce:active, .reg-tab tr[onclick]:active { background: #2a241d; }
+html[data-tema="chiaro"] button.voce:active, html[data-tema="chiaro"] a.voce:active, html[data-tema="chiaro"] .reg-tab tr[onclick]:active { background: #efebe4; }
+.interr:not(:disabled):active::after { transform: scaleX(1.2); }
+.interr[aria-checked="true"]:not(:disabled):active::after { transform: translateX(15px) scaleX(1.2); }
+.interr[data-invio=""], .stella[data-invio=""] { opacity: .6; }
+.spunta svg { transition: transform .2s cubic-bezier(.3, 1.5, .6, 1); }
+.spunta:not(.on) svg { transform: scale(.3); }
+.stella.on[data-invio="ok"] { animation: scoppia .38s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes scoppia { 35% { transform: scale(1.45); } }
+:where(button, a, summary, select, [tabindex]):focus-visible { outline: 2px solid var(--spia); outline-offset: 2px; }
+/* Area di tocco di almeno 48 px: si allarga senza cambiare quello che si vede. Le righe di bottoni bassi si staccano quanto basta perché due aree non si sovrappongano */
+@media not ((hover: hover) and (pointer: fine)) {
+  .icona, .btn2, .btn-testo, .chip, .schede button, .seg button, .opz, .pill-b, .frase, .spunta, .passo-mini button, .periodo button, .periodo-mini button, .stato-sis, .avv, summary, .riga-spunta { position: relative; }
+  .icona::after, .btn2::after, .btn-testo::after, .chip::after, .schede button::after, .seg button::after, .opz::after, .pill-b::after, .frase::after, .spunta::after, .passo-mini button::after, .periodo button::after, .periodo-mini button::after, .stato-sis::after, .avv::after, summary::after, .riga-spunta::after, .interr::before {
+    content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 48px); height: max(100%, 48px); transform: translate(-50%, -50%); }
+  .schede { padding-top: 7px; padding-bottom: 7px; margin-top: 7px; margin-bottom: -7px; }
+  .chips { row-gap: 10px; } .filtri-mag { row-gap: 14px; }
+  .pz .opzioni, .pz .dove, .pz .interruttori { row-gap: 14px; }
+  .f-piede { gap: 7px; } .riga-spunta { margin-bottom: 12px; }
+}

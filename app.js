@@ -413,7 +413,8 @@ function aggiornaFigli(el, nuovo) {
 }
 function aggiornaUno(v, f) {
   if (v.nodeType !== 1) { if (v.data !== f.data) v.data = f.data; return; }
-  if (v.hasAttribute('data-invio') || v.hasAttribute('data-presa') || v._arma && v._arma === S.armato) { v._poi = f; return; }   // sta scrivendo, è sotto il dito o aspetta il secondo tocco: si aggiorna dopo
+  if (v.getAttribute('data-invio') === 'ok' && v.matches('.interr, .stella')) { f.setAttribute('data-invio', 'ok'); f.setAttribute('disabled', ''); }   // l'esito si vede subito, senza spunta
+  else if (v.hasAttribute('data-invio') || v.hasAttribute('data-presa') || v._arma && v._arma === S.armato) { v._poi = f; return; }   // sta scrivendo, è sotto il dito o aspetta il secondo tocco: si aggiorna dopo
   var im = v._ko && f.querySelector('img');
   if (im && im.getAttribute('src') === v._ko) {   // fotoKo ha già messo la riserva, o l'iniziale: resta quella
     var mia = v.querySelector('img'); f.className = v.className;
@@ -603,10 +604,18 @@ function disegna() {
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   var qui = S.vista + '/' + (S.sotto || ''), html = f();
-  if (S.schermata === qui) aggiornaVista(v, html); else { S.schermata = qui; v.innerHTML = html; }
+  var sc = v.querySelector('.schede'), x0 = sc && (S.schermata || '').split('/')[0] === S.vista ? sc.scrollLeft : 0, prima = sc && sc.querySelector('.on');
+  if (S.schermata === qui) aggiornaVista(v, html); else { S.schermata = qui; v.innerHTML = html; if (x0) v.querySelector('.schede').scrollLeft = x0; }
+  if ((sc = v.querySelector('.schede .on')) && sc !== prima) schedaInVista(sc);
   riblocca();
   if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
   if (foc && document.activeElement.id !== foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+}
+function fermo() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+/** la scheda aperta scorre in vista, con un pezzo di quella accanto */
+function schedaInVista(on) {
+  var s = on.parentNode, a = on.offsetLeft - 60, z = on.offsetLeft + on.offsetWidth + 60 - s.clientWidth, x = s.scrollLeft > a ? a : s.scrollLeft < z ? z : null;
+  if (x !== null) s.scrollTo({ left: x, behavior: fermo() ? 'auto' : 'smooth' });
 }
 function testa(titolo, extra, conIndietro) {
   return '<header class="testa"><span class="strisce"></span>' +
@@ -917,7 +926,7 @@ function cartaViaggio(x) {
   }
   var chi = [x.reso ? 'Reso' : '', x.conto, x.corriere, x.codice].filter(String).map(esc).join(' · ');
   var html = '<div class="quando ' + s.col + '">' + esc(s.t) + '</div><div class="tit">' + esc(x.titolo) + '</div>' + (chi ? '<div class="det">' + chi + '</div>' : '') + (s.det ? '<div class="det">' + esc(s.det) + '</div>' : '') + (x.nota ? '<div class="det">' + esc(x.nota) + '</div>' : '');
-  return '<div class="card viaggio" data-viaggio="' + esc(x.id) + '"><button class="stella' + (x.stella ? ' on' : '') + '" aria-label="' + (x.stella ? 'Togli dai preferiti' : 'Metti nei preferiti') + '" aria-pressed="' + !!x.stella + '" onclick="viaggioSegna(' + id + ',\'stella\',this,' + !!x.stella + ')">' + (x.stella ? '★' : '☆') + '</button>' +
+  return '<div class="card viaggio" data-viaggio="' + esc(x.id) + '"><button data-k="stella" class="stella' + (x.stella ? ' on' : '') + '" aria-label="' + (x.stella ? 'Togli dai preferiti' : 'Metti nei preferiti') + '" aria-pressed="' + !!x.stella + '" onclick="viaggioSegna(' + id + ',\'stella\',this,' + !!x.stella + ')">' + (x.stella ? '★' : '☆') + '</button>' +
     conFoto(x.titolo, x.foto, html) + (x.nascosto ? '' : domandaPacco(x)) + '<div class="azioni">' + az.join('') + '</div></div>';
 }
 /** il codice non è di nessun ordine: decide Ruben */
@@ -943,7 +952,7 @@ function viaggioManda(azione, d) {
 }
 function viaggioSegna(id, cosa, b, togli) {
   viaggioManda('viaggioSegna', { id: id, cosa: cosa, togli: !!togli }).then(function () {
-    if (cosa === 'stella') return;
+    if (cosa === 'stella') { var x = viaggioTrova(id); if (x) x.stella = !togli; disegna(); return; }   // subito, senza aspettare la rilettura
     if (togli) toast(cosa === 'nascosto' ? 'Rimesso in lista' : 'Rimesso tra quelli non arrivati');
     else toast(cosa === 'nascosto' ? 'Nascosto: lo ritrovi in fondo alla pagina' : 'Segnato arrivato: resta qui tre giorni', false, function () { viaggioSegna(id, cosa, null, true); });
   }).catch(errore);
@@ -1213,7 +1222,7 @@ function mostraProp(p) {
 }
 function pezzo(x, i, arr) {
   var pers = x.cosa === 'pers';
-  var h = '<div class="pz' + (x.includi ? '' : ' escluso') + '"><button class="spunta' + (x.includi ? ' on' : '') + '" aria-label="Includi" onclick="setRiga(' + i + ',\'includi\',' + !x.includi + ')">' + ICO.ok + '</button><div class="p-corpo">';
+  var h = '<div class="pz' + (x.includi ? '' : ' escluso') + '"><button data-k="includi" class="spunta' + (x.includi ? ' on' : '') + '" aria-label="Includi" onclick="setRiga(' + i + ',\'includi\',' + !x.includi + ')">' + ICO.ok + '</button><div class="p-corpo">';
   if (x.stato === 'scegli') {
     h += '<div class="nome">' + esc(x.scritto) + '</div><div class="serie">' + esc(x.msg || 'Quale?') + '</div><div class="opzioni">' +
       x.opzioni.map(function (op, j) {
