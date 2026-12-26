@@ -32,6 +32,7 @@ var S = {
   num: null, cerca: '', cercaRis: null, apertoPezzo: 0, tuttiControlli: false, armato: null,
   prop: null, registra: null, prev: null, feedbackScelta: {}, spediti: {},
   notif: { lista: [], quando: 0, carica: false },
+  via: {}, fuori: {}, entra: null,   // pacchi appena spediti: pacchiMossi()
   punti: {},   // schermata → scorrimento, per ritrovarlo tornando
   vPorta: {}   // versione con cui ha risposto ogni porta ('api', 'dati')
 };
@@ -658,11 +659,12 @@ function disegna() {
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   var qui = S.vista + '/' + (S.sotto || ''), html = f();
   var sc = v.querySelector('.schede'), x0 = sc && (S.schermata || '').split('/')[0] === S.vista ? sc.scrollLeft : 0, prima = sc && sc.querySelector('.on');
-  var era = prima && { i: Array.prototype.indexOf.call(sc.children, prima), x: prima.offsetLeft, l: prima.offsetWidth, vista: S.schermata.split('/')[0] };
-  if (S.schermata === qui) aggiornaVista(v, html); else { var da = S.schermata; S.schermata = qui; v.innerHTML = html; passaggio(v, da, qui); if (x0) v.querySelector('.schede').scrollLeft = x0; }
+  var da, era = prima && { i: Array.prototype.indexOf.call(sc.children, prima), x: prima.offsetLeft, l: prima.offsetWidth, vista: S.schermata.split('/')[0] };
+  if (S.schermata === qui) aggiornaVista(v, html); else { da = S.schermata; S.schermata = qui; v.innerHTML = html; passaggio(v, da, qui); if (x0) v.querySelector('.schede').scrollLeft = x0; }
   if ((sc = v.querySelector('.schede .on')) && sc !== prima) schedaInVista(sc);
   if (sc && era && era.vista === S.vista) cambiaScheda(sc, era);
-  riblocca();
+  if (da !== undefined) S.entra = null;   // cambiata schermata
+  pacchiMossi(); riblocca();
   if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
   if (foc && document.activeElement.id !== foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
@@ -859,7 +861,7 @@ function vSpedire() {
   var tutte = ebay.slice(); altri.forEach(function (c) { var i = 0; while (i < tutte.length && !prima(c, tutte[i])) i++; tutte.splice(i, 0, c); });   // l'ordine di quelli eBay non cambia
   h += tutte.length ? tutte.map(function (c) { return c.html; }).join('') : sp && (pk || !CFG.conta) ? '<div class="vuoto"><b>Nessun pacco da spedire</b>Quando arriva un ordine pagato lo trovi qui.</div>' : '';
   if (pk && pk.spediti.length) h += '<h2 class="sez">Segnati spediti</h2>' + pk.spediti.map(function (p) {
-    return '<div class="card" data-pacco="' + esc(p.id) + '"><div class="tit">' + esc(p.titolo) + '</div><div class="det">' + esc(p.conto) + ', spedito ' + (giornoDiff(new Date(p.spedito)) === 0 ? 'oggi alle ' + parti(new Date(p.spedito)).ora : quandoGiorno(p.spedito)) + '</div>' +
+    return '<div class="card" id="sp-' + esc(p.id) + '" data-pacco="' + esc(p.id) + '"><div class="tit">' + esc(p.titolo) + '</div><div class="det">' + esc(p.conto) + ', spedito ' + (giornoDiff(new Date(p.spedito)) === 0 ? 'oggi alle ' + parti(new Date(p.spedito)).ora : quandoGiorno(p.spedito)) + '</div>' +
       '<div class="azioni"><button class="btn2" onclick="paccoSpedito(\'' + escJs(p.id) + '\',this,true)">Rimetti da spedire</button></div></div>';
   }).join('');
   return h;
@@ -904,10 +906,29 @@ function paccoSpedito(id, b, annulla) {
   contaScrivi('pacchiSpedito', { id: id, annulla: !!annulla }).then(function (r) {
     var co = S.dati.contaOggi, l = S.dati.pacchi, era = l && l.lista.some(function (p) { return p.id === id; });
     if (co && co.pacchi && l && era !== !!annulla) co.pacchi.n = Math.max(0, co.pacchi.n + (annulla ? (r.stato === 'daSpedire' ? 1 : 0) : -1));   // il numero cambia subito
+    if (annulla) { if (r.stato === 'daSpedire') { delete S.via[id]; S.entra = id; } } else if (r.stato !== 'annullato') S.via[id] = l;   // si muove in pacchiMossi()
     dimentica('viaggio'); dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
     toast(annulla ? (r.spedito ? 'Il corriere l\'ha già preso: resta spedito' : r.stato === 'annullato' ? 'La vendita è stata annullata' : 'Rimesso da spedire') : r.stato === 'annullato' ? 'Questa vendita è stata annullata: non spedirla' : 'Segnato spedito', !annulla && r.stato === 'annullato',
       annulla || r.stato === 'annullato' ? null : function () { paccoSpedito(id, null, true); });
   }).catch(errore);
+}
+/* Pacco spedito (dalla 2026-12-26.6): dopo la conferma del server la carta esce a destra e la lista si richiude, senza aspettare la lista nuova; con «Annulla» rientra.
+ * S.via: id → lista in cui c'era ancora. Finché la lista è quella la carta resta nascosta; S.entra: id da far rientrare appena ricompare. Lo chiama disegna() */
+function pacchiMossi() {
+  document.querySelectorAll('#vista [data-pacco]:not([id])').forEach(function (c) {
+    var id = c.getAttribute('data-pacco'), t = { duration: fermo() ? 0 : 260, fill: 'both' };
+    if (S.via[id] && S.via[id] !== S.dati.pacchi) delete S.via[id];   // lista nuova e il pacco c'è ancora: si deve vedere
+    if (S.via[id] && !c._via) {
+      if (S.fuori[id]) t.duration = 0; S.fuori[id] = 1;   // schermata riaperta prima della lista nuova: è già uscito
+      var h = c.offsetHeight + 'px';
+      c._via = [c.animate([{ transform: 'none', opacity: 1, visibility: 'visible' }, { transform: 'translateX(110%)', opacity: 0, visibility: 'hidden' }], Object.assign({ easing: 'ease-in' }, t)),
+        c.animate([{ height: h }, { height: 0, minHeight: 0, marginTop: 0, marginBottom: 0, paddingTop: 0, paddingBottom: 0, borderTopWidth: 0, borderBottomWidth: 0 }], Object.assign({ easing: 'ease-out', delay: t.duration * .9 }, t))];
+    } else if (!S.via[id]) {
+      delete S.fuori[id];
+      if (c._via) { c._via.forEach(function (a) { a.cancel(); }); c._via = null; }
+      if (S.entra === id) { S.entra = null; c.animate([{ transform: 'translateX(110%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: t.duration, easing: CURVA }); }
+    }
+  });
 }
 /** le carte degli ordini eBay, nell'ordine del Listone: [{ entro, html }] */
 function cartePacchiEbay(sp) {
