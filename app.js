@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-26.2';
+var VERSIONE_APP = '2026-12-26.4';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-25.15', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2026-12-26.4', dati: '2026-12-26.4' };   // 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -1038,8 +1038,8 @@ function mostraProp(p) {
   var testoBtn = arr ? 'Carica ' + plur(nPezzi, 'pezzo', 'pezzi') : 'Scala ' + plur(nPezzi, 'pezzo', 'pezzi');
   h += '<div class="f-piede">' + (motivo ? '<div class="riassunto blocco">' + esc(motivo) + '</div>' : R ? '<div class="riassunto">Scrive anche la riga nel Registro</div>' : '') +
     '<button class="btn largo" id="applica" ' + (p.pronta ? '' : 'disabled') + ' onclick="applica()">' + testoBtn + '</button>' +
-    (o ? '<button class="btn-testo" onclick="ignora()">' + (arr ? 'Niente da caricare' : 'Niente da scalare') + '</button>' : '') +
-    (R ? '<button class="btn-testo" onclick="soloRegistro()">Solo nel Registro, niente da scalare</button>' : '') + '</div>';
+    (o ? '<button class="btn-testo" id="ignora" onclick="ignora()">' + (arr ? 'Niente da caricare' : 'Niente da scalare') + '</button>' : '') +
+    (R ? '<button class="btn-testo" id="soloReg" onclick="soloRegistro()">Solo nel Registro, niente da scalare</button>' : '') + '</div>';
   var sc = document.getElementById('fcorpo'), y = sc ? sc.scrollTop : 0;
   if (!fogloAperto()) apriFoglio('');
   f.innerHTML = h;
@@ -1101,7 +1101,7 @@ function scriviRegistro(R) {
 }
 function applica() {
   var b = document.getElementById('applica'); if (b) b.disabled = true;
-  var p = S.prop, R = S.registra;
+  var p = S.prop, R = S.registra; p.idOp = p.idOp || nuovoId();   // un secondo tentativo dopo una risposta persa non si ripete
   var prima = R ? scriviRegistro(R).then(function (x) {
     if (!x.o) throw new Error('Riga scritta nel Registro (' + x.v.scheda + ', riga ' + x.v.riga + ') ma non la ritrovo: confermala da Da confermare');
     p.origine = x.o; S.registra = null; R.fatto = x.v;
@@ -1114,27 +1114,32 @@ function applica() {
     (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();   // il preventivo aperto non si scala due volte
     if (S.postaPezzi) postaManda('postaSegna', { id: S.postaPezzi, cosa: 'pezzi' }).then(disegna).catch(function () { toast('Pezzi rimessi. Nella proposta tocca «Niente da rimettere», non rimetterli di nuovo', true); });   // vendita annullata: finita
     chiudiFoglio(); disegna();
+    if (r.gia) return toast(r.messaggio);
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
   }).catch(function (e) {
     if (e.rete && R && !R.scritta) { codaVendita(R); return; }   // D3: stesso idOp, se era già arrivata non si riscrive
-    if (b) b.disabled = false; errore(e);
+    if (b) b.disabled = false;
+    if (e.rete) return toast('Non so se è arrivato: tocca di nuovo, se era già salvato non si ripete', true);
+    errore(e);
   });
 }
 function ignora() {
   var o = S.prop && S.prop.origine; if (!o) return;
+  var libera = blocca('ignora', 'Salvo…');
   apiScrivi('ignora', { origine: o }).then(function (st) {
     S.dati.stato = st; S.quando.stato = Date.now(); dimentica('oggi'); chiudiFoglio(); disegna(); toast('Segnata come niente da scalare: la ritrovi nello Storico');
-  }).catch(errore);
+  }).catch(function (e) { libera(); errore(e); });
 }
 function soloRegistro() {
   var R = S.registra; if (!R) return;
+  var libera = blocca('soloReg', 'Salvo…');
   scriviRegistro(R).then(function (x) {
     S.registra = null; if (R.prev) R.prev.venduto = true;
     return x.o ? apiScrivi('ignora', { origine: x.o }) : null;
   }).then(function (st) {
     if (st) { S.dati.stato = st; S.quando.stato = Date.now(); }
     dimentica('oggi'); dimentica('contaOggi'); chiudiFoglio(); disegna(); toast('Riga scritta nel Registro, niente scalato');
-  }).catch(errore);
+  }).catch(function (e) { libera(); errore(e); });
 }
 
 // ---------- Preventivi ----------
@@ -1864,12 +1869,21 @@ function grArriviFatti(p) {
 function codaLeggi() { try { return JSON.parse(localStorage.getItem('gloryCoda') || '[]'); } catch (e) { return []; } }
 function codaScrivi(l) { localStorage.setItem('gloryCoda', JSON.stringify(l)); }
 function nuovoId() { return 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+/** id di una scrittura che si somma: resta lo stesso finché la porta non risponde di sì, così un nuovo tentativo non si somma due volte.
+ * Dopo la risposta va tolto (delete S.idOp[k]): la volta dopo è una scrittura nuova, anche se uguale */
+function idOpDi(k) { S.idOp = S.idOp || {}; return S.idOp[k] = S.idOp[k] || nuovoId(); }
+/** spegne un bottone al primo tocco e dice che sta lavorando; ridà la funzione che lo rimette com'era */
+function blocca(id, testo) {
+  var b = document.getElementById(id), prima = b && b.textContent;
+  if (b) { b.disabled = true; b.textContent = testo; }
+  return function () { if (b) { b.disabled = false; b.textContent = prima; } };
+}
 function codaAggiungi(tipo, id, dati, testo) {
   var l = codaLeggi(); if (l.some(function (x) { return x.id === id; })) return;
   l.push({ id: id, tipo: tipo, dati: dati, testo: testo, quando: Date.now() }); codaScrivi(l);
 }
 function codaTogli(id) { codaScrivi(codaLeggi().filter(function (x) { return x.id !== id; })); }
-var CODA_INVIO = { vendita: function (d) { return contaScrivi('vendita', d); }, riga: function (d) { return contaScrivi('riga', d); },
+var CODA_INVIO = { vendita: function (d) { return contaScrivi('vendita', d); }, riga: function (d) { return contaScrivi('riga', d); }, nota: function (d) { return contaScrivi('registroNota', d); },
   spedito: function (d) { return apiScrivi('spedito', d).then(function (r) { if (!r.ok) throw new Error(r.messaggio); return r; }); } };
 function codaInvia(tutte) {
   if (S.codaInvio || !CFG.base) return;
@@ -1973,7 +1987,7 @@ function apriRigaConti(i) {
     (r.note ? '<div class="det" style="margin-top:8px">Note: ' + esc(r.note) + '</div>' : '') + '</div>';
   h += '<label class="lab" for="rcNota">Nota da aggiungere</label><input class="campo" id="rcNota" placeholder="es. rimborsati 5,25 € dell\'altare">';
   if (r.tipo === 'Vendita' && !r.ebay) h += '<label class="lab" for="rcRimb">Rimborso dato al compratore (si somma in SPESE)</label><input class="campo" id="rcRimb" inputmode="decimal" placeholder="5,25" oninput="anteprimaRimborso()"><p class="aiuto" id="rcAnte"></p>';
-  h += '<div class="azioni"><button class="btn2 pieno" onclick="salvaNotaConti()">Salva nota' + (r.tipo === 'Vendita' && !r.ebay ? ' / rimborso' : '') + '</button>' +
+  h += '<div class="azioni"><button class="btn2 pieno" id="rcSalva" onclick="salvaNotaConti()">Salva nota' + (r.tipo === 'Vendita' && !r.ebay ? ' / rimborso' : '') + '</button>' +
     (r.tipo === 'Acquisto' ? '<button class="btn2" onclick="rimborsoRicevuto()">Rimborso ricevuto…</button>' : '') +
     '<button class="btn2" onclick="apriCorreggiRiga()">Correggi</button>' +
     (r.ebay ? '' : '<button class="btn2 pericolo" id="rcElimina" onclick="eliminaRigaConti()">Cancella la riga</button>') + '</div>' +
@@ -1989,10 +2003,18 @@ function salvaNotaConti() {
   var r = S.rigaConti, nota = document.getElementById('rcNota').value.trim(), ri = document.getElementById('rcRimb'), rimborso = ri ? numIt(ri.value) : 0;
   if (ri && ri.value.trim() && !(rimborso > 0)) { toast('Importo del rimborso non valido', true); return; }
   if (!nota && !rimborso) { toast('Scrivi la nota o l\'importo', true); return; }
-  contaScrivi('registroNota', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, nota: nota, rimborso: rimborso || '' }).then(function (x) {
-    contiCambiati(); chiudiFoglio(); disegna();
-    toast(rimborso ? 'Rimborso aggiunto: SPESE ' + euro(x.prima.spese || 0) + ' → ' + euro(x.dopo.spese || 0) : 'Nota aggiunta');
-  }).catch(errore);
+  var k = 'nota|' + r.scheda + '|' + r.riga + '|' + r.descrizione, libera = blocca('rcSalva', 'Salvo…');
+  var d = { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, nota: nota, rimborso: rimborso || '', idOp: idOpDi(k) };
+  contaScrivi('registroNota', d).then(function (x) {
+    delete S.idOp[k]; contiCambiati(); chiudiFoglio(); disegna();
+    toast(x.giaScritta ? 'Era già salvato: non l\'ho aggiunto due volte' : rimborso ? 'Rimborso aggiunto: SPESE ' + euro(x.prima.spese || 0) + ' → ' + euro(x.dopo.spese || 0) : 'Nota aggiunta');
+  }).catch(function (e) {
+    if (e.rete) {   // in attesa con lo stesso idOp: se era già arrivato non si somma di nuovo
+      delete S.idOp[k]; codaAggiungi('nota', d.idOp, d, (rimborso ? 'Rimborso ' + euro(rimborso) : 'Nota') + ': ' + r.descrizione);
+      chiudiFoglio(); disegna(); toast('Senza rete: ' + (rimborso ? 'il rimborso' : 'la nota') + ' è in attesa e parte da sé. Non serve riscriverlo'); return;
+    }
+    libera(); errore(e);
+  });
 }
 function rimborsoRicevuto() {
   var r = S.rigaConti;
@@ -2030,11 +2052,12 @@ function eliminaRigaConti() {
     setTimeout(function () { if (S.armato === 'riga' && b) { S.armato = null; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga'; } }, 4000);
     return;
   }
-  S.armato = null;
-  contaScrivi('registroElimina', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, data: r.data }).then(function () {
-    contiCambiati(); chiudiFoglio(); disegna();
+  S.armato = null; b.disabled = true; b.textContent = 'Cancello…';
+  var k = 'elimina|' + r.scheda + '|' + r.riga + '|' + r.descrizione + '|' + r.data;
+  contaScrivi('registroElimina', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, data: r.data, idOp: idOpDi(k) }).then(function () {
+    delete S.idOp[k]; contiCambiati(); chiudiFoglio(); disegna();
     toast('Riga cancellata.' + (/gormit/i.test(r.categoria) && r.tipo === 'Vendita' ? ' Se aveva già scalato dei pezzi, rimettili con Annulla nello Storico o con Arrivato.' : ''));
-  }).catch(errore);
+  }).catch(function (e) { b.disabled = false; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga'; errore(e); });
 }
 /** nuova riga del Registro di qualsiasi tipo e categoria (F4) */
 function apriNuovaRiga(pref) {
@@ -2182,6 +2205,7 @@ function vStorico() {
   if (!l) return h + erroreBox(k, q ? 'Cerco in tutto lo Storico…' : 'Leggo i movimenti…');
   if (!l.length) return h + (q ? '<div class="vuoto"><b>Niente nello Storico</b>Prova con altre parole.</div>' : '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>');
   var azione = function (x) {
+    if (S.annullo === x.id) return '<button class="btn2" disabled>Annullo…</button>';
     if (x.annullabile) return '<button class="btn2 ' + (S.armato === x.id ? 'armato' : 'pericolo') + '" onclick="event.stopPropagation();annulla(\'' + escJs(x.id) + '\')">' + (S.armato === x.id ? 'Tocca di nuovo per annullare' : 'Annulla') + '</button>';
     if (x.ignorata && x.ripristinabile) return '<button class="btn2" onclick="event.stopPropagation();ripristina(\'' + escJs(x.id) + '\')">Rimetti da confermare</button>';
     return '';
@@ -2212,9 +2236,11 @@ function vStorico() {
   }).join('');
 }
 function annulla(id) {
+  if (S.annullo) return;
   if (S.armato !== id) { S.armato = id; disegna(); setTimeout(function () { if (S.armato === id) { S.armato = null; disegna(); } }, 4000); return; }
-  S.armato = null;
-  apiScrivi('annulla').then(function (r) { dimenticaStorico(); dimentica('oggi'); listoneCambiato(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore);
+  S.armato = null; S.annullo = id; disegna();
+  apiScrivi('annulla', { id: id }).then(function (r) { S.annullo = null; dimenticaStorico(); dimentica('oggi'); listoneCambiato(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); })
+    .catch(function (e) { S.annullo = null; dimenticaStorico(); disegna(); errore(e); });
 }
 function ripristina(id) { apiScrivi('ripristina', { id: id }).then(function (r) { dimenticaStorico(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore); }
 function vPortare() {
@@ -2468,6 +2494,7 @@ function opzioni(lista, scelto, vuoto) {
   return (vuoto ? '<option value="">' + esc(vuoto) + '</option>' : '') + (lista || []).map(function (x) { return '<option' + (x === scelto ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
 }
 function formNuovoAnnuncio() {
+  S.naId = nuovoId();   // stesso modulo = stesso annuncio, anche se lo mandi due volte
   var op = S.annOpz || { categorie: [], condizioni: ['Usato', 'Nuovo', 'Nuovo altro'], spedizioni: [] };
   apriFoglio('<p class="aiuto">Come gli appunti nella colonna del titolo Vinted del Master: cosa è, serie, condizioni, cosa c\'è (es. «gormiti gheos prima serie con carta, ottime condizioni»).</p>' +
     '<label class="lab" for="naAppunti">Appunti</label><textarea class="campo" id="naAppunti" rows="4" placeholder="es. Ben 10 Quattrobraccia Bandai 2006 loose"></textarea>' +
@@ -2482,13 +2509,13 @@ function formNuovoAnnuncio() {
 }
 function salvaNuovoAnnuncio() {
   var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; };
-  var d = { appunti: v('naAppunti'), prezzo: v('naPrezzo'), categoria: v('naCat'), condizione: v('naCond'), spedizione: v('naSped'), genera: document.getElementById('naGenera').checked };
+  var d = { appunti: v('naAppunti'), prezzo: v('naPrezzo'), categoria: v('naCat'), condizione: v('naCond'), spedizione: v('naSped'), genera: document.getElementById('naGenera').checked, idOp: S.naId };
   if (d.appunti.length < 3) return toast('Scrivi gli appunti', true);
   if (!/^\d+([.,]\d{1,2})?$/.test(d.prezzo)) return toast('Scrivi il prezzo, es. 15 o 12,50', true);
   var b = document.getElementById('naSalva'); b.disabled = true; b.textContent = d.genera ? 'Genero i testi…' : 'Scrivo…';
   annP('nuovo', d, true).then(function (o) {
     dimentica('annMaster'); S.annAperta = o;
-    toast(o.sku + (d.genera ? (o.titoloE ? ': testi pronti' : ': genero i testi, ti avviso quando sono pronti') : ': scritto nel Master'));
+    toast(o.sku + (o.giaScritta ? ': era già nel Master, non l\'ho scritto due volte' : d.genera ? (o.titoloE ? ': testi pronti' : ': genero i testi, ti avviso quando sono pronti') : ': scritto nel Master'));
     disegnaAnnuncio(o);
   }).catch(function (e) { b.disabled = false; b.textContent = 'Scrivi nel Master'; errore(e); });
 }
