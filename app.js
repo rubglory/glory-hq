@@ -967,7 +967,7 @@ function viaggioDi(id, ordine, b) {
 /** il pacco è arrivato: si segna e si apre Registra, Arrivo. I pezzi li scrive Ruben; nel Registro non cambia niente */
 function viaggioArrivo(id, b) {
   var x = viaggioTrova(id); if (!x) return;
-  viaggioManda('viaggioSegna', { id: id, cosa: 'arrivato' }).then(function () { apriRegistra('arrivo'); toast('Scrivi i pezzi di «' + x.titolo.slice(0, 60) + '»'); }).catch(errore);
+  viaggioManda('viaggioSegna', { id: id, cosa: 'arrivato' }).then(function () { apriRegistra('arrivo', ''); toast('Scrivi i pezzi di «' + x.titolo.slice(0, 60) + '»'); }).catch(errore);
 }
 
 function vConferma() {
@@ -1192,7 +1192,7 @@ function apriFoglio(html, titolo) {
 function indietro() { if (fogloAperto()) history.back(); }
 function chiudiFoglio(daIndietro) {
   if (!daIndietro && fogloAperto() && history.state && history.state.foglio) { history.back(); return; }
-  S.prop = null; S.postaPezzi = null;
+  S.prop = null; S.postaPezzi = null; S.regAnt = null;
   document.getElementById('velo').className = 'velo'; document.getElementById('foglio').className = 'foglio'; document.body.style.overflow = '';
 }
 
@@ -1326,13 +1326,13 @@ function setAvv(i) { if (inPiede()) return; S.prop.avvisi[i].visto = !S.prop.avv
 /** Registra → Vendita: prima la riga nel Registro (porta della Contabilità), poi la stessa conferma di "Da confermare" */
 function scriviRegistro(R) {
   return contaScrivi('vendita', { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }).then(function (v) {
-    R.scritta = true;
+    R.scritta = true; bozzaFatta();
     return api('registroRiga', { scheda: v.scheda, riga: v.riga }).then(function (o) { return { v: v, o: o }; });
   });
 }
 function applica() {
   if (inPiede()) return;
-  var libera = blocca('applica'), p = S.prop, R = S.registra; p.idOp = p.idOp || nuovoId();   // un secondo tentativo dopo una risposta persa non si ripete
+  var libera = blocca('applica'), p = S.prop, R = S.registra, B = S.regAnt; p.idOp = p.idOp || (B ? B.idPezzi = B.idPezzi || nuovoId() : nuovoId());   // un secondo tentativo dopo una risposta persa non si ripete
   var prima = R ? scriviRegistro(R).then(function (x) {
     if (!x.o) throw new Error('Riga scritta nel Registro (' + x.v.scheda + ', riga ' + x.v.riga + ') ma non la ritrovo: confermala da Da confermare');
     p.origine = x.o; S.registra = null; R.fatto = x.v;
@@ -1342,7 +1342,7 @@ function applica() {
     if (!r.ok) { mostraProp(r.proposta); if (R && R.fatto) toast('Riga scritta nel Registro: controlla i pezzi e conferma', true); return; }
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
-    dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
+    bozzaFatta(); dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
     (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();   // il preventivo aperto non si scala due volte
     if (S.postaPezzi) postaManda('postaSegna', { id: S.postaPezzi, cosa: 'pezzi' }).then(disegna).catch(function () { toast('Pezzi rimessi. Nella proposta tocca «Niente da rimettere», non rimetterli di nuovo', true); });   // vendita annullata: finita
     chiudiFoglio(); disegna();
@@ -2143,7 +2143,7 @@ function codaElimina(id) { if (armato(id)) { codaTogli(id); disegna(); } }
 /** Registra senza rete: la vendita va in coda, i pezzi si leggono dopo */
 function codaVendita(R) {
   codaAggiungi('vendita', R.idOp, { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }, 'Vendita ' + R.marketplace + ': ' + R.testo + ', ' + euro(R.incasso));
-  S.registra = null; if (R.prev) R.prev.venduto = true; if (S.reg) { S.reg.testo = ''; S.reg.incasso = ''; }
+  S.registra = null; if (R.prev) R.prev.venduto = true; bozzaFatta();
   chiudiFoglio(); disegna(); toast('Sei senza rete: la vendita è in attesa e parte da sola');
 }
 function oggiIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -2282,8 +2282,12 @@ function eliminaRigaConti() {
 function apriNuovaRiga(pref) {
   if (!CFG.conta) { toast('Collega prima la Contabilità da Impostazioni', true); return; }
   var oggi = parti(new Date());
-  S.nr = Object.assign({ tipo: 'Vendita', categoria: 'Gormiti', marketplace: '', importo: '', spese: '', descrizione: '', note: '',
-    data: oggi.a + '-' + String(oggi.m).padStart(2, '0') + '-' + String(oggi.g).padStart(2, '0') }, pref || {});
+  oggi = oggi.a + '-' + String(oggi.m).padStart(2, '0') + '-' + String(oggi.g).padStart(2, '0');
+  if (!pref && S.nrB) { S.nr = S.nrB; if (S.nr.data === S.nr.aperta) S.nr.data = S.nr.aperta = oggi; }   // la bozza di prima; la data segue il giorno, se non l'hai cambiata
+  else {
+    S.nr = Object.assign({ tipo: 'Vendita', categoria: 'Gormiti', marketplace: '', importo: '', spese: '', descrizione: '', note: '', data: oggi, aperta: oggi }, pref || {});
+    if (!pref) S.nrB = S.nr;
+  }
   disegnaNuovaRiga();
 }
 function leggiNuovaRiga() {
@@ -2323,10 +2327,12 @@ function salvaNuovaRiga() {
   n.idOp = n.idOp || nuovoId();
   var riga = { tipo: n.tipo, categoria: n.categoria, marketplace: n.marketplace, descrizione: n.descrizione, importo: imp, spese: sp || '', data: n.data || oggiIso(), note: n.note, idOp: n.idOp };
   contaScrivi('riga', riga).then(function (x) {
+    if (S.nrB === n) S.nrB = null;
     contiCambiati(); chiudiFoglio(); disegna();
     toast(x.tipo + ' scritta nel Registro (' + x.scheda + ', riga ' + x.riga + ')');
   }).catch(function (e) {
     if (!e.rete) { errore(e); return; }
+    if (S.nrB === n) S.nrB = null;
     codaAggiungi('riga', n.idOp, riga, n.tipo + ' ' + n.marketplace + ': ' + n.descrizione.trim() + ', ' + euro(imp));
     chiudiFoglio(); disegna(); toast('Sei senza rete: la riga è in attesa e parte da sola');
   });
@@ -3156,7 +3162,7 @@ function pulisciDispositivo(tieniCoda) {
   if (CFG.push) pushSpegniQui();
   CFG = { tema: CFG.tema, segui: CFG.segui };
   Object.keys(localStorage).forEach(function (k) { if (/^(gd:|glory)/.test(k) && !(tieniCoda && k === 'gloryCoda')) localStorage.removeItem(k); });
-  salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.prev = S.prevTesto = S.prevCliente = S.prevMk = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null;
+  salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.prev = S.prevTesto = S.prevCliente = S.prevMk = S.reg = S.regB = S.nr = S.nrB = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null;
   if (window.caches) ['foto', 'condiviso'].forEach(function (c) { caches.delete(c); });
   history.replaceState({}, '', '#oggi'); instrada();
 }
@@ -3181,8 +3187,13 @@ function collegaContaDa() {
 }
 
 // ======================= REGISTRA =======================
+/** Chiusa la finestra il testo resta (S.regB) finché la vendita o l'arrivo non è salvato. Chi arriva con i pezzi già scelti («Venduto») apre i suoi e non tocca la bozza */
 function apriRegistra(tipo, testo, incasso) {
-  S.reg = { tipo: tipo || 'vendita', mk: S.reg && S.reg.mk || '', testo: testo || '', incasso: incasso != null ? String(incasso).replace('.', ',') : '' };
+  if (testo == null && incasso == null && S.regB && (!tipo || tipo === S.regB.tipo)) S.reg = S.regB;
+  else {
+    S.reg = { tipo: tipo || 'vendita', mk: S.reg && S.reg.mk || '', testo: testo || '', incasso: incasso != null ? String(incasso).replace('.', ',') : '' };
+    if (!testo && !(S.regB && S.regB.testo.trim())) S.regB = S.reg;
+  }
   S.registra = null;
   disegnaRegistra();
 }
@@ -3210,10 +3221,20 @@ function leggiCampiReg() {
   if (t) S.reg.testo = t.value; if (i) S.reg.incasso = i.value;
 }
 function altroMk() { leggiCampiReg(); var m = prompt('Dove l\'hai venduta?'); if (m && m.trim()) { S.reg.mk = m.trim(); disegnaRegistra(); } }
+/** scritto nel Registro o caricato: la bozza da cui veniva non serve più */
+function bozzaFatta() {
+  var r = S.regAnt; if (!r) return;
+  if (S.regB === r) S.regB = null;
+  if (S.reg === r) S.reg = { tipo: r.tipo, mk: r.mk, testo: '', incasso: '' };
+  S.regAnt = null;
+}
+document.addEventListener('input', function (e) {
+  if (S.reg && /^reg/.test(e.target.id)) leggiCampiReg(); else if (S.nr && /^nr_/.test(e.target.id)) leggiNuovaRiga();
+});
 function detta() {
   var R = window.SpeechRecognition || window.webkitSpeechRecognition, rec = new R(), t = document.getElementById('regTesto');
   rec.lang = 'it-IT'; rec.interimResults = false;
-  rec.onresult = function (e) { t.value = (t.value ? t.value.trim() + ', ' : '') + e.results[0][0].transcript; };
+  rec.onresult = function (e) { t.value = (t.value ? t.value.trim() + ', ' : '') + e.results[0][0].transcript; leggiCampiReg(); };
   rec.onerror = function (e) { toast('Dettatura non riuscita: ' + e.error, true); };
   rec.start(); toast('Parla pure…');
 }
@@ -3226,11 +3247,11 @@ function leggiRegistra() {
     if (!r.mk) { toast('Scegli dove l\'hai venduta', true); return; }
     if (!(inc > 0)) { toast('Scrivi l\'incasso per la riga del Registro', true); return; }
     if (!CFG.conta) { toast('Per scrivere nel Registro collega la Contabilità da Impostazioni', true); return; }
-    S.registra = { marketplace: r.mk, incasso: inc, testo: testo, idOp: nuovoId(), data: oggiIso(), prev: r.prev };
+    S.registra = { marketplace: r.mk, incasso: inc, testo: testo, idOp: r.idOp = r.idOp || nuovoId(), data: oggiIso(), prev: r.prev };   // stessa bozza = stesso idOp: riaperta dopo una risposta persa non si scrive due volte
   } else S.registra = null;
   var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>'; S.foglio = null;
   var daPrev = r.prev && r.tipo === 'vendita' && testo === r.testo0;   // testo del preventivo non toccato: i pezzi esatti, senza rileggere i nomi
-  (daPrev ? apiScrivi('anteprima', { prop: { tipo: 'vendita', testo: testo, origine: null, avvisi: [], righe: prevPezzi(r.prev), preventivo: true } }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
+  (daPrev ? apiScrivi('anteprima', { prop: { tipo: 'vendita', testo: testo, origine: null, avvisi: [], righe: prevPezzi(r.prev), preventivo: true } }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.regAnt = r; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { S.regAnt = r; codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
 }
 
 // ======================= D2 (dalla 2026-12-24.5): CONDIVIDI VERSO GLORY HQ =======================
