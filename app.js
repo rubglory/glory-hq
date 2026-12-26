@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-26.4';
+var VERSIONE_APP = '2026-12-26.5';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-26.4', dati: '2026-12-26.4' };   // 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -213,6 +213,7 @@ function coloreDi(p) { for (var i = 0; i < POPOLI.length; i++) if (POPOLI[i][0].
 /** la foto non si apre: si prova quella dell'archivio, se no resta l'iniziale */
 function fotoKo(i) {
   var a = i.getAttribute('data-arch'), s = i.parentNode;
+  if (!s._ko) s._ko = i.getAttribute('src');   // aggiornaUno non rimette una foto che non si apre
   if (a) { i.removeAttribute('data-arch'); s.classList.add('arch'); i.src = a; } else { s.classList.remove('arch'); i.remove(); }
 }
 function mini(nome, foto, popolo, cls, riserva) {
@@ -374,6 +375,48 @@ function erroreBox(chiave, testo) {
 function riprovo(e) { return e.dopo === Infinity ? 'Ho provato ' + e.volte + ' volte e mi sono fermato.' : 'Riprovo da solo tra poco.'; }
 function riprova() { scordaErrori(); disegna(); }
 
+// ======================= RIDISEGNO (dalla 2026-12-26.5) =======================
+/* disegna() non butta più via la schermata: confronta l'HTML nuovo con quello che c'è e tocca solo ciò che cambia. Così un dato che arriva in
+ * sottofondo non ferma le animazioni, non riaccende un bottone che sta scrivendo e non sposta né il testo né il cursore.
+ * Gli elementi di una lista si riconoscono dalla chiave (id, data-…, onclick dei bottoni), gli altri dal tipo e dalla posizione. */
+function chiaveNodo(n) {
+  if (n.nodeType !== 1) return '';
+  var a = n.id || n.getAttribute('data-pacco') || n.getAttribute('data-ordine') || n.getAttribute('data-viaggio') || n.getAttribute('data-annullata') || n.getAttribute('data-soldi') || n.getAttribute('data-posta') || n.getAttribute('data-k');
+  return a ? n.nodeName + '#' + a : n.nodeName === 'BUTTON' && n.getAttribute('onclick') ? 'B#' + n.getAttribute('onclick') : '';
+}
+function aggiornaVista(el, html) { var t = document.createElement('template'); t.innerHTML = html; aggiornaFigli(el, t.content); }   // nel template le foto non si scaricano
+function aggiornaFigli(el, nuovo) {
+  var conChiave = {}, liberi = [], uso = new Set(), n, k;
+  for (n = el.firstChild; n; n = n.nextSibling) { k = chiaveNodo(n); if (!k) liberi.push(n); else if (!conChiave[k]) conChiave[k] = n; }
+  var coppie = Array.prototype.map.call(nuovo.childNodes, function (f) {
+    var c = chiaveNodo(f), v = null, i;
+    if (c) { v = conChiave[c]; delete conChiave[c]; }
+    else for (i = 0; i < liberi.length; i++) if (liberi[i].nodeName === f.nodeName) { v = liberi.splice(0, i + 1)[i]; break; }
+    if (v) uso.add(v);
+    return [v, f];
+  });
+  // prima si toglie, poi si mette: un campo che resta al suo posto non viene spostato, se no perde il cursore
+  Array.prototype.slice.call(el.childNodes).forEach(function (x) { if (!uso.has(x)) el.removeChild(x); });
+  var punto = el.firstChild;
+  coppie.forEach(function (x) {
+    if (x[0]) aggiornaUno(x[0], x[1]);
+    if (x[0] && x[0] === punto) punto = punto.nextSibling; else el.insertBefore(x[0] || document.importNode(x[1], true), punto);
+  });
+}
+function aggiornaUno(v, f) {
+  if (v.nodeType !== 1) { if (v.data !== f.data) v.data = f.data; return; }
+  var im = v._ko && f.querySelector('img');
+  if (im && im.getAttribute('src') === v._ko) {   // fotoKo ha già messo la riserva, o l'iniziale: resta quella
+    var mia = v.querySelector('img'); f.className = v.className;
+    if (mia) im.parentNode.replaceChild(mia.cloneNode(), im); else im.remove();
+  } else if (v._ko) v._ko = null;
+  Array.prototype.slice.call(v.attributes).forEach(function (a) { if (!f.hasAttribute(a.name) && !(a.name === 'open' && v.nodeName === 'DETAILS')) v.removeAttribute(a.name); });
+  Array.prototype.slice.call(f.attributes).forEach(function (a) { if (v.getAttribute(a.name) !== a.value) v.setAttribute(a.name, a.value); });
+  if (v.nodeName === 'SELECT') aggiornaFigli(v, f);
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(v.nodeName)) { if (v !== document.activeElement && v.value !== f.value) v.value = f.value; return; }   // dove si sta scrivendo il testo non si tocca
+  aggiornaFigli(v, f);
+}
+
 // ======================= NAVIGAZIONE =======================
 var TAB = ['oggi', 'vendite', 'magazzino', 'annunci', 'numeri'];
 function leggiHash() {
@@ -431,16 +474,21 @@ function badge() {
 
 function disegna() {
   var v = document.getElementById('vista');
-  if (!CFG.base) { document.body.className = 'senza-barra non-collegato'; v.className = 'v-benvenuto'; v.innerHTML = vBenvenuto(); return; }
+  if (!CFG.base) {
+    document.body.className = 'senza-barra non-collegato';
+    if (v.className !== 'v-benvenuto') { v.className = 'v-benvenuto'; v.innerHTML = vBenvenuto(); S.schermata = ''; }   // è fissa: il link già incollato resta
+    return;
+  }
   var viste = { oggi: vOggi, vendite: vVendite, magazzino: vMagazzino, annunci: vAnnunci, numeri: vNumeri, sistema: vSistema, impostazioni: vImpostazioni, preventivo: vPreventivo };
   var f = viste[S.vista] || vOggi;
   v.className = 'v-' + (viste[S.vista] ? S.vista : 'oggi');   // su PC il CSS usa la vista (es. Oggi su due colonne)
   document.body.className = TAB.indexOf(S.vista) >= 0 ? '' : 'senza-barra';
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar a'), function (a) { a.className = a.getAttribute('data-tab') === S.vista ? 'on' : ''; });
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
-  v.innerHTML = f();
+  var qui = S.vista + '/' + (S.sotto || ''), html = f();
+  if (S.schermata === qui) aggiornaVista(v, html); else { S.schermata = qui; v.innerHTML = html; }
   if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
-  if (foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+  if (foc && document.activeElement.id !== foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
 function testa(titolo, extra, conIndietro) {
   return '<header class="testa"><span class="strisce"></span>' +
@@ -1002,7 +1050,9 @@ function postaAMano(i) {
 function fogloAperto() { return document.getElementById('foglio').className.indexOf('aperto') >= 0; }
 function apriFoglio(html, titolo) {
   var f = document.getElementById('foglio');
-  f.innerHTML = '<div class="maniglia"><span></span></div><div class="f-testa"><div class="tit"><h2>' + (titolo || 'Un momento') + '</h2></div><button class="icona" onclick="indietro()" aria-label="Chiudi">' + ICO.x + '</button></div><div class="f-corpo">' + html + '</div>';
+  var tutto = '<div class="maniglia"><span></span></div><div class="f-testa"><div class="tit"><h2>' + (titolo || 'Un momento') + '</h2></div><button class="icona" onclick="indietro()" aria-label="Chiudi">' + ICO.x + '</button></div><div class="f-corpo">' + html + '</div>';
+  if (fogloAperto() && S.foglio === titolo) aggiornaVista(f, tutto); else f.innerHTML = tutto;   // stessa finestra ridisegnata: restano il cursore e il punto in cui si era
+  S.foglio = titolo;
   if (!fogloAperto()) {
     history.pushState({ v: 1, foglio: 1 }, '', location.hash);
     document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden';
@@ -1040,10 +1090,8 @@ function mostraProp(p) {
     '<button class="btn largo" id="applica" ' + (p.pronta ? '' : 'disabled') + ' onclick="applica()">' + testoBtn + '</button>' +
     (o ? '<button class="btn-testo" id="ignora" onclick="ignora()">' + (arr ? 'Niente da caricare' : 'Niente da scalare') + '</button>' : '') +
     (R ? '<button class="btn-testo" id="soloReg" onclick="soloRegistro()">Solo nel Registro, niente da scalare</button>' : '') + '</div>';
-  var sc = document.getElementById('fcorpo'), y = sc ? sc.scrollTop : 0;
   if (!fogloAperto()) apriFoglio('');
-  f.innerHTML = h;
-  if (y) document.getElementById('fcorpo').scrollTop = y;
+  aggiornaVista(f, h); S.foglio = null;
 }
 function pezzo(x, i, arr) {
   var pers = x.cosa === 'pers';
@@ -1437,7 +1485,7 @@ function scriviCerca(v) {
   S.cerca = v; S.apertoPezzo = 0;
   clearTimeout(tCerca);
   var box = document.getElementById('risMag');
-  if (S.listone && box) { box.innerHTML = risultatiLocali(); return; }   // Listone in memoria: risultati subito, senza chiedere a Google
+  if (S.listone && box) { aggiornaVista(box, risultatiLocali()); return; }   // Listone in memoria: risultati subito, senza chiedere a Google
   var q = v.trim();
   if (q.length < 2) { S.cercaRis = null; disegna(); return; }
   tCerca = setTimeout(function () {
@@ -1540,7 +1588,7 @@ function risultatiLocali() {
   var info = '<div class="mag-info">' + L.pezzi.length.toLocaleString('it-IT') + ' pezzi · Listone delle ' + parti(new Date(L.t || Date.now())).ora +
     (S.listoneCarica ? ' · aggiorno…' : '') + '<button class="btn-testo" onclick="listoneLocale(true);disegna()">Aggiorna</button></div>';
   var chips = '<div class="chips filtri-mag">' + FILTRI_MAG.map(function (x) {
-    return '<button class="chip' + (f === x[0] ? ' on' : '') + '" onclick="S.filtroMag=\'' + x[0] + '\';document.getElementById(\'risMag\').innerHTML=risultatiLocali()">' + x[1] + '</button>';
+    return '<button class="chip' + (f === x[0] ? ' on' : '') + '" onclick="S.filtroMag=\'' + x[0] + '\';aggiornaVista(document.getElementById(\'risMag\'),risultatiLocali())">' + x[1] + '</button>';
   }).join('') + '</div>';
   if (q.length < 2 && !serieDaSigla(normParole(q, L.stop)[0] || '', L)) return info + chips + '<p class="nota">Scrivi un nome (es. "noctis"), una serie ("1s", "mythos") o tutti e due ("gheos 1s").</p>';
   var tutti = cercaLocale(q, L), ris = tutti.filter(function (p) { return filtraMag(p, f); });
@@ -3011,7 +3059,7 @@ function leggiRegistra() {
     if (!CFG.conta) { toast('Per scrivere nel Registro collega la Contabilità da Impostazioni', true); return; }
     S.registra = { marketplace: r.mk, incasso: inc, testo: testo, idOp: nuovoId(), data: oggiIso(), prev: r.prev };
   } else S.registra = null;
-  var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>';
+  var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>'; S.foglio = null;
   var daPrev = r.prev && r.tipo === 'vendita' && testo === r.testo0;   // testo del preventivo non toccato: i pezzi esatti, senza rileggere i nomi
   (daPrev ? apiScrivi('anteprima', { prop: { tipo: 'vendita', testo: testo, origine: null, avvisi: [], righe: prevPezzi(r.prev), preventivo: true } }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.reg.testo = ''; S.reg.incasso = ''; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
 }
