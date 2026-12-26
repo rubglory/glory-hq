@@ -57,6 +57,9 @@ function salvaCfg() { localStorage.setItem('gloryCfg', JSON.stringify(CFG)); }
 // ======================= PORTE DATI =======================
 /** azione sulla porta del Listone ('api') o della Contabilità ('dati'); scritture in POST */
 function porta(quale, azione, d, scrive) {
+  return scrive && tocco && !SENZA_ATTESA.test(azione) ? finche(tocco, '', function () { return chiama(quale, azione, d, scrive); }) : chiama(quale, azione, d, scrive);
+}
+function chiama(quale, azione, d, scrive) {
   var base = quale === 'dati' ? (CFG.conta && CFG.conta.url) : quale === 'ann' ? (CFG.ann && CFG.ann.url) : CFG.base, k = quale === 'dati' ? (CFG.conta && CFG.conta.k) : quale === 'ann' ? (CFG.ann && CFG.ann.k) : CFG.k;
   var nomePorta = quale === 'dati' ? 'La porta della Contabilità' : quale === 'ann' ? 'La porta di Annunci e Planner' : 'La porta del Listone';   // 'ann' dalla 2026-12-23.9 (C2)
   if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : quale === 'ann' ? 'Annunci e Planner non collegato' : 'App non collegata al Listone'));
@@ -178,6 +181,7 @@ function euro(n, dec) {
 function euroTondo(n) { return Math.abs(n) >= 100 ? euro(Math.round(n), 0) : euro(n); }
 function norm(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function toast(m, err) {
+  if (err) { clearTimeout(tVibra); if (toccoQuando && performance.now() - toccoQuando < 30000) vibra([40, 60, 40]); }   // solo se l'ha chiesto un dito, non per un dato in sottofondo
   var t = document.getElementById('toast'); t.textContent = m; t.className = 'toast su' + (err ? ' err' : '');
   clearTimeout(t._h); t._h = setTimeout(function () { t.className = 'toast' + (err ? ' err' : ''); }, err ? 6000 : 3500);
 }
@@ -405,6 +409,7 @@ function aggiornaFigli(el, nuovo) {
 }
 function aggiornaUno(v, f) {
   if (v.nodeType !== 1) { if (v.data !== f.data) v.data = f.data; return; }
+  if (v.hasAttribute('data-invio')) { v._poi = f; return; }   // sta scrivendo: si aggiorna quando ha finito
   var im = v._ko && f.querySelector('img');
   if (im && im.getAttribute('src') === v._ko) {   // fotoKo ha già messo la riserva, o l'iniziale: resta quella
     var mia = v.querySelector('img'); f.className = v.className;
@@ -416,6 +421,56 @@ function aggiornaUno(v, f) {
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(v.nodeName)) { if (v !== document.activeElement && v.value !== f.value) v.value = f.value; return; }   // dove si sta scrivendo il testo non si tocca
   aggiornaFigli(v, f);
 }
+
+// ======================= BOTTONI CHE SCRIVONO (dalla 2026-12-26.5) =======================
+/* Un modo solo: blocca(bottone) lo spegne con la rotellina e ridà la funzione da chiamare alla fine, con true (spunta per 0,9 s) o false (torna com'era).
+ * Il blocco è legato al bottone per id e onclick, non al nodo: se la schermata si ricrea, quello nuovo nasce già spento.
+ * Chi scrive in un passaggio solo non deve fare niente: porta() blocca da sola il bottone appena toccato. Chi scrive in più passaggi chiama blocca() all'inizio. */
+var INVII = {}, tocco = null, toccoQuando = 0, tVibra = null;
+var SENZA_ATTESA = /^(anteprima|inArrivo|ping|notificaLetta)$/;   // POST che non sono una scrittura chiesta col dito
+var PICCOLI = '.interr, .stella, .spunta, .passo .btn2, .passo-mini button';
+function vibra(come) { try { if (navigator.vibrate) navigator.vibrate(come); } catch (e) {} }
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest && ev.target.closest('button'); if (!b) return;
+  tocco = b; toccoQuando = performance.now(); setTimeout(function () { if (tocco === b) tocco = null; }, 0);
+  if (b.matches(PICCOLI)) vibra(10);
+}, true);
+function chiaveInvio(b) { return b.id + '|' + b.getAttribute('onclick'); }
+function spegni(b, testo) {
+  b._era = { spento: b.disabled, html: testo ? b.innerHTML : null };
+  b.disabled = true; b.setAttribute('data-invio', testo ? 'testo' : ''); b.setAttribute('aria-busy', 'true');
+  if (testo) b.textContent = testo;
+}
+function accendi(b) {
+  b.removeAttribute('data-invio'); b.disabled = b._era.spento;
+  if (b._poi) { aggiornaUno(b, b._poi); b._poi = null; }   // i ridisegni arrivati intanto
+}
+/** b: il bottone o il suo id. testo: cosa scrivere mentre lavora, per le attese lunghe */
+function blocca(b, testo) {
+  if (typeof b === 'string') b = document.getElementById(b);
+  if (b && b === tocco) tocco = null;
+  var k = b && chiaveInvio(b); if (!b || INVII[k]) return function () {};
+  INVII[k] = { testo: testo }; spegni(b, testo);
+  return function (ok) {
+    if (!INVII[k]) return; delete INVII[k];
+    var tutti = Array.prototype.filter.call(document.querySelectorAll('[data-invio]'), function (x) { return x !== b && chiaveInvio(x) === k; }).concat(b);
+    tutti.forEach(function (x) { x.removeAttribute('aria-busy'); if (x._era.html != null) x.innerHTML = x._era.html; if (ok) x.setAttribute('data-invio', 'ok'); else accendi(x); });
+    if (!ok) return;   // l'errore lo dice toast(), che fa anche vibrare
+    clearTimeout(tVibra); if (!b.matches(PICCOLI)) tVibra = setTimeout(function () { vibra(20); }, 40);   // se subito dopo arriva un errore vince quello
+    var giri = 0;
+    setTimeout(function fine() { if (S.inCorso && giri++ < 50) setTimeout(fine, 200); else tutti.forEach(accendi); }, 900);   // e finché non sono arrivati i dati nuovi: sotto c'è ancora la lista vecchia
+  };
+}
+/** dopo un ridisegno: i bottoni appena nati di una scrittura ancora in corso */
+function riblocca() {
+  if (Object.keys(INVII).length) document.querySelectorAll('#vista button:not([data-invio]), #foglio button:not([data-invio])').forEach(function (b) { var x = INVII[chiaveInvio(b)]; if (x) spegni(b, x.testo); });
+}
+/** blocca il bottone per tutta la durata di una scrittura in più passaggi */
+function finche(b, testo, fa) {
+  var fine = blocca(b, testo);
+  return fa().then(function (x) { fine(!(x && x.ok === false)); return x; }, function (e) { fine(false); throw e; });
+}
+function inPiede() { return !!document.querySelector('#foglio .f-piede [data-invio]'); }   // una conferma dei pezzi è in corso
 
 // ======================= NAVIGAZIONE =======================
 var TAB = ['oggi', 'vendite', 'magazzino', 'annunci', 'numeri'];
@@ -487,6 +542,7 @@ function disegna() {
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   var qui = S.vista + '/' + (S.sotto || ''), html = f();
   if (S.schermata === qui) aggiornaVista(v, html); else { S.schermata = qui; v.innerHTML = html; }
+  riblocca();
   if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
   if (foc && document.activeElement.id !== foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
 }
@@ -673,14 +729,13 @@ function cartaAnnullata(p) {
     '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>') +
     '<div class="azioni"><button class="btn2 pieno" onclick="annullataVista(\'' + escJs(p.id) + '\',this)">Visto</button></div></div>';
 }
-function annullataVista(id, b) {
-  b.disabled = true;
+function annullataVista(id) {
   contaScrivi('pacchiVisto', { id: id }).then(function () {
     var a = S.dati.contaOggi && S.dati.contaOggi.pacchi && S.dati.contaOggi.pacchi.annullati, l = S.dati.pacchi;
     if (a) a.n = Math.max(0, a.n - 1);
     if (l && l.annullati) l.annullati = l.annullati.filter(function (p) { return p.id !== id; });
     dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
-  }).catch(function (e) { b.disabled = false; errore(e); });
+  }).catch(errore);
 }
 function cartaPacco(p) {
   var x = pacchettoTempi(p), cosa = p.reso ? 'Reso da spedire' : 'Da spedire', circa = p.stima ? 'circa ' : '';
@@ -696,13 +751,12 @@ function cartaPacco(p) {
     (p.mail ? '<a class="btn2" href="' + (p.et ? 'https://drive.google.com/file/d/' + encodeURIComponent(p.et) + '/view' : linkEmail(p.mail)) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
 }
 function paccoSpedito(id, b, annulla) {
-  b.disabled = true;
   contaScrivi('pacchiSpedito', { id: id, annulla: !!annulla }).then(function (r) {
     var co = S.dati.contaOggi, l = S.dati.pacchi, era = l && l.lista.some(function (p) { return p.id === id; });
     if (co && co.pacchi && l && era !== !!annulla) co.pacchi.n = Math.max(0, co.pacchi.n + (annulla ? (r.stato === 'daSpedire' ? 1 : 0) : -1));   // il numero cambia subito
     dimentica('viaggio'); dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
     toast(annulla ? (r.spedito ? 'Il corriere l\'ha già preso: resta spedito' : r.stato === 'annullato' ? 'La vendita è stata annullata' : 'Rimesso da spedire') : r.stato === 'annullato' ? 'Questa vendita è stata annullata: non spedirla' : 'Segnato spedito. Se hai sbagliato lo rimetti da qui sotto', !annulla && r.stato === 'annullato');
-  }).catch(function (e) { b.disabled = false; errore(e); });
+  }).catch(errore);
 }
 /** le carte degli ordini eBay, nell'ordine del Listone: [{ entro, html }] */
 function cartePacchiEbay(sp) {
@@ -748,12 +802,11 @@ function apriVendita(id, linea, riletta) {
 function aggiornaPacchi() {
   api('daSpedire', { aggiorna: true }).then(function (v) { S.dati.daSpedire = v; S.quando.daSpedire = Date.now(); disegna(); badge(); toast('Ordini letti da eBay'); }).catch(errore);
 }
-function spedito(linea, b) {
-  b.disabled = true;
+function spedito(linea) {
   apiScrivi('spedito', { linea: linea }).then(function (r) {
-    if (r.ok) { S.spediti[linea] = 1; vebCambiate(); if (S.vebAperta && S.vebAperta.linea === linea) chiudiFoglio(); toast(r.messaggio); disegna(); } else { b.disabled = false; toast(r.messaggio, true); }
+    if (r.ok) { S.spediti[linea] = 1; vebCambiate(); if (S.vebAperta && S.vebAperta.linea === linea) chiudiFoglio(); toast(r.messaggio); disegna(); } else toast(r.messaggio, true);
   }).catch(function (e) {
-    if (!e.rete) { b.disabled = false; errore(e); return; }
+    if (!e.rete) { errore(e); return; }
     codaAggiungi('spedito', 'spedito-' + linea, { linea: linea }, 'Spedito da casa (riga d\'ordine ' + linea + ')'); S.spediti[linea] = 1; disegna(); toast('Sei senza rete: «Spedito da casa» parte da solo appena torna');
   });
 }
@@ -822,22 +875,21 @@ function vPacchi() {
     (v.nascosti.length ? '<button class="btn-testo" onclick="S.viaggioNascosti=!S.viaggioNascosti;disegna()">' + (S.viaggioNascosti ? 'Chiudi i nascosti' : 'Mostra i nascosti (' + v.nascosti.length + ')') + '</button>' + (S.viaggioNascosti ? v.nascosti.map(cartaViaggio).join('') : '') : '');
 }
 function viaggioTrova(id) { var v = S.dati.viaggio; return v ? v.partenza.concat(v.arrivo, v.nascosti).filter(function (x) { return x.id === id; })[0] : null; }
-function viaggioManda(azione, d, b) {
-  if (b) b.disabled = true;
-  return contaScrivi(azione, d).then(function (r) { ['viaggio', 'pacchi', 'contaOggi'].forEach(dimentica); disegna(); return r; }, function (e) { if (b) b.disabled = false; throw e; });
+function viaggioManda(azione, d) {
+  return contaScrivi(azione, d).then(function (r) { ['viaggio', 'pacchi', 'contaOggi'].forEach(dimentica); disegna(); return r; });
 }
 function viaggioSegna(id, cosa, b, togli) {
-  viaggioManda('viaggioSegna', { id: id, cosa: cosa, togli: !!togli }, b).then(function () {
+  viaggioManda('viaggioSegna', { id: id, cosa: cosa, togli: !!togli }).then(function () {
     if (!togli && cosa !== 'stella') toast(cosa === 'nascosto' ? 'Nascosto: lo ritrovi in fondo alla pagina' : 'Segnato arrivato: resta qui tre giorni');
   }).catch(errore);
 }
 function viaggioDi(id, ordine, b) {
-  viaggioManda('viaggioDi', ordine === null ? { id: id, annulla: true } : { id: id, ordine: ordine }, b).then(function (r) { toast(r.collegato ? 'Collegato' : ordine === null ? 'Scollegato' : 'Va bene, non te lo chiedo più'); }).catch(errore);
+  viaggioManda('viaggioDi', ordine === null ? { id: id, annulla: true } : { id: id, ordine: ordine }).then(function (r) { toast(r.collegato ? 'Collegato' : ordine === null ? 'Scollegato' : 'Va bene, non te lo chiedo più'); }).catch(errore);
 }
 /** il pacco è arrivato: si segna e si apre Registra, Arrivo. I pezzi li scrive Ruben; nel Registro non cambia niente */
 function viaggioArrivo(id, b) {
   var x = viaggioTrova(id); if (!x) return;
-  viaggioManda('viaggioSegna', { id: id, cosa: 'arrivato' }, b).then(function () { apriRegistra('arrivo'); toast('Scrivi i pezzi di «' + x.titolo.slice(0, 60) + '»'); }).catch(errore);
+  viaggioManda('viaggioSegna', { id: id, cosa: 'arrivato' }).then(function () { apriRegistra('arrivo'); toast('Scrivi i pezzi di «' + x.titolo.slice(0, 60) + '»'); }).catch(errore);
 }
 
 function vConferma() {
@@ -993,13 +1045,13 @@ function disegnaPosta() {
 function campiPosta() { ['poImp', 'poSpese'].forEach(function (id) { var e = document.getElementById(id); if (e) S.postaMod[id === 'poImp' ? 'importo' : 'spese'] = e.value.trim(); }); }
 function catPosta(c) { campiPosta(); S.postaMod.descrizione = document.getElementById('poDesc').value; S.postaMod.categoria = c; disegnaPosta(); }
 function salvaPosta(dopo) {   // dopo: riga col titolo dell'annuncio, i pezzi restano in Da confermare
+  if (S.postaInvio) return;
   var m = S.postaMod, d = dopo ? m.p.descrizione : document.getElementById('poDesc').value.trim(), ind = m.p.indizio;
   if (!d) { toast(ind ? 'Scrivi i pezzi, oppure tocca «i pezzi dopo»' : 'Scrivi la descrizione', true); return; }
   if (!dopo && ind && ind.pezzi && /gormit/i.test(m.categoria) && contaScritti(d) !== ind.pezzi && !armaPosta(document.getElementById('poSalva'), 'pz' + m.p.id, 'Il titolo dice ' + ind.pezzi + ', ne hai scritti ' + contaScritti(d) + ': tocca di nuovo')) return;
   campiPosta();
   if (m.p.daScrivere && !m.importo) { toast('Scrivi quanto hai pagato', true); return; }
   if (!m.categoria) { toast('Scegli la categoria', true); return; }
-  document.getElementById('poSalva').disabled = true; if (document.getElementById('poTitolo')) document.getElementById('poTitolo').disabled = true;
   if (m.p.daScrivere) { m.p.scelte = { descrizione: d, categoria: m.categoria, importo: m.importo, spese: m.spese }; }
   postaInvia(m.p, { descrizione: d, categoria: m.categoria, nuova: m.nuova, dopo: !!dopo });
 }
@@ -1019,21 +1071,21 @@ function postaInvia(p, d) {
       if (!o) { chiudiFoglio(); disegna(); toast('Vendita ' + scritta); return; }
       return api('leggi', { tipo: 'vendita', testo: o.descrizione, origine: o }).then(mostraProp);
     }).catch(function () { chiudiFoglio(); disegna(); toast('Vendita ' + scritta + ': i pezzi li confermi da Da confermare', true); });
-  }).catch(function (e) { var b = document.getElementById('poSalva'); if (b) b.disabled = false; var bt = document.getElementById('poTitolo'); if (bt) bt.disabled = false; disegna(); errore(e); });
+  }).catch(function (e) { disegna(); errore(e); });
 }
 /** vendita annullata già nel Registro: 1) cancella la riga, 2) rimette i pezzi. Se la riga era ancora in Da confermare i pezzi non erano stati scalati */
 function postaTogli(i, b, gia) {
   var p = S.dati.posta.lista[i];
   if (!gia && !armaPosta(b, 'togli' + p.id, 'Tocca di nuovo per cancellare')) return;
-  b.disabled = true;
-  var prima = p.dove && /gormit/i.test(p.registro.categoria) ? api('registroRiga', { scheda: p.dove.scheda, riga: p.dove.riga }) : Promise.resolve(null);
-  prima.then(function (o) {
-    var d = { id: p.id, giaTolta: !!gia }; if (o) d.pezzi = false;
-    return postaManda('postaTogli', d);
+  finche(b, '', function () {
+    return (p.dove && /gormit/i.test(p.registro.categoria) ? api('registroRiga', { scheda: p.dove.scheda, riga: p.dove.riga }) : Promise.resolve(null)).then(function (o) {
+      var d = { id: p.id, giaTolta: !!gia }; if (o) d.pezzi = false;
+      return postaManda('postaTogli', d);
+    });
   }).then(function (r) {
     contiCambiati(); dimentica('stato'); disegna();
     toast((gia ? 'Segnata.' : 'Riga cancellata.') + (r.pezzi ? ' Ora i pezzi: rimettili nel Listone' : ''));
-  }).catch(function (e) { b.disabled = false; errore(e); });
+  }).catch(errore);
 }
 function postaRimetti(i) {
   var p = S.dati.posta.lista[i];
@@ -1052,7 +1104,7 @@ function apriFoglio(html, titolo) {
   var f = document.getElementById('foglio');
   var tutto = '<div class="maniglia"><span></span></div><div class="f-testa"><div class="tit"><h2>' + (titolo || 'Un momento') + '</h2></div><button class="icona" onclick="indietro()" aria-label="Chiudi">' + ICO.x + '</button></div><div class="f-corpo">' + html + '</div>';
   if (fogloAperto() && S.foglio === titolo) aggiornaVista(f, tutto); else f.innerHTML = tutto;   // stessa finestra ridisegnata: restano il cursore e il punto in cui si era
-  S.foglio = titolo;
+  S.foglio = titolo; riblocca();
   if (!fogloAperto()) {
     history.pushState({ v: 1, foglio: 1 }, '', location.hash);
     document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden';
@@ -1091,7 +1143,7 @@ function mostraProp(p) {
     (o ? '<button class="btn-testo" id="ignora" onclick="ignora()">' + (arr ? 'Niente da caricare' : 'Niente da scalare') + '</button>' : '') +
     (R ? '<button class="btn-testo" id="soloReg" onclick="soloRegistro()">Solo nel Registro, niente da scalare</button>' : '') + '</div>';
   if (!fogloAperto()) apriFoglio('');
-  aggiornaVista(f, h); S.foglio = null;
+  aggiornaVista(f, h); S.foglio = null; riblocca();
 }
 function pezzo(x, i, arr) {
   var pers = x.cosa === 'pers';
@@ -1137,8 +1189,8 @@ function ricalcola() {
   clearTimeout(tRic);
   tRic = setTimeout(function () { (S.prop.griglia || S.prop.preventivo ? apiScrivi : api)('anteprima', { prop: S.prop }).then(function (p) { if (S.prop) mostraProp(p); }).catch(errore); }, 150);
 }
-function setRiga(i, k, v) { S.prop.righe[i][k] = v; S.prop.cambiato = ''; mostraProp(S.prop); ricalcola(); }
-function setAvv(i) { S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraProp(S.prop); ricalcola(); }
+function setRiga(i, k, v) { if (inPiede()) return; S.prop.righe[i][k] = v; S.prop.cambiato = ''; mostraProp(S.prop); ricalcola(); }
+function setAvv(i) { if (inPiede()) return; S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraProp(S.prop); ricalcola(); }
 
 /** Registra → Vendita: prima la riga nel Registro (porta della Contabilità), poi la stessa conferma di "Da confermare" */
 function scriviRegistro(R) {
@@ -1148,13 +1200,14 @@ function scriviRegistro(R) {
   });
 }
 function applica() {
-  var b = document.getElementById('applica'); if (b) b.disabled = true;
-  var p = S.prop, R = S.registra; p.idOp = p.idOp || nuovoId();   // un secondo tentativo dopo una risposta persa non si ripete
+  if (inPiede()) return;
+  var libera = blocca('applica'), p = S.prop, R = S.registra; p.idOp = p.idOp || nuovoId();   // un secondo tentativo dopo una risposta persa non si ripete
   var prima = R ? scriviRegistro(R).then(function (x) {
     if (!x.o) throw new Error('Riga scritta nel Registro (' + x.v.scheda + ', riga ' + x.v.riga + ') ma non la ritrovo: confermala da Da confermare');
     p.origine = x.o; S.registra = null; R.fatto = x.v;
   }) : Promise.resolve();
   prima.then(function () { return apiScrivi('applica', { prop: p }); }).then(function (r) {
+    libera(r.ok);
     if (!r.ok) { mostraProp(r.proposta); if (R && R.fatto) toast('Riga scritta nel Registro: controlla i pezzi e conferma', true); return; }
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
@@ -1165,29 +1218,29 @@ function applica() {
     if (r.gia) return toast(r.messaggio);
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
   }).catch(function (e) {
+    libera(false);
     if (e.rete && R && !R.scritta) { codaVendita(R); return; }   // D3: stesso idOp, se era già arrivata non si riscrive
-    if (b) b.disabled = false;
     if (e.rete) return toast('Non so se è arrivato: tocca di nuovo, se era già salvato non si ripete', true);
     errore(e);
   });
 }
 function ignora() {
-  var o = S.prop && S.prop.origine; if (!o) return;
-  var libera = blocca('ignora', 'Salvo…');
-  apiScrivi('ignora', { origine: o }).then(function (st) {
+  var o = S.prop && S.prop.origine; if (!o || inPiede()) return;
+  finche('ignora', 'Salvo…', function () { return apiScrivi('ignora', { origine: o }); }).then(function (st) {
     S.dati.stato = st; S.quando.stato = Date.now(); dimentica('oggi'); chiudiFoglio(); disegna(); toast('Segnata come niente da scalare: la ritrovi nello Storico');
-  }).catch(function (e) { libera(); errore(e); });
+  }).catch(errore);
 }
 function soloRegistro() {
-  var R = S.registra; if (!R) return;
-  var libera = blocca('soloReg', 'Salvo…');
-  scriviRegistro(R).then(function (x) {
-    S.registra = null; if (R.prev) R.prev.venduto = true;
-    return x.o ? apiScrivi('ignora', { origine: x.o }) : null;
+  var R = S.registra; if (!R || inPiede()) return;
+  finche('soloReg', 'Salvo…', function () {
+    return scriviRegistro(R).then(function (x) {
+      S.registra = null; if (R.prev) R.prev.venduto = true;
+      return x.o ? apiScrivi('ignora', { origine: x.o }) : null;
+    });
   }).then(function (st) {
     if (st) { S.dati.stato = st; S.quando.stato = Date.now(); }
     dimentica('oggi'); dimentica('contaOggi'); chiudiFoglio(); disegna(); toast('Riga scritta nel Registro, niente scalato');
-  }).catch(function (e) { libera(); errore(e); });
+  }).catch(errore);
 }
 
 // ---------- Preventivi ----------
@@ -1347,17 +1400,17 @@ function vendutoDaPreventivo() {
 }
 /** immagine del preventivo (stessa idea del menu Preventivi): JPG condiviso col tasto di Android, copia su Drive e nel telefono */
 function mandaPreventivo(b) {
-  var p = S.prev; if (!p.cliente) return; b.disabled = true;
-  disegnoPreventivo(p).then(function (x) {
+  var p = S.prev; if (!p.cliente) return;
+  finche(b, '', function () { return disegnoPreventivo(p).then(function (x) {
     var c = x.c, url = x.url, pp = x.pp, nome = pp.a + '-' + ('0' + pp.m).slice(-2) + '-' + ('0' + pp.g).slice(-2) + ' ' + (p.cliente + ' ' + p.piattaforma).replace(/[\\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ') + '.jpg';
     S.prevCliente = S.prevMk = ''; p.mandato = true; prevSalva();   // il prossimo cliente non eredita il nome
-    apiScrivi('preventivoSalva', { jpg: url, cliente: p.cliente, piattaforma: p.piattaforma }).then(function (r) { toast('Salvato anche su Drive: ' + r.nome); }).catch(errore);
+    var salva = apiScrivi('preventivoSalva', { jpg: url, cliente: p.cliente, piattaforma: p.piattaforma }).then(function (r) { toast('Salvato anche su Drive: ' + r.nome); }, function (e) { errore(e); return { ok: false }; });
     return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', 0.9); }).then(function (blob) {
       var file = new File([blob], nome, { type: 'image/jpeg' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); a.remove();
       if (navigator.canShare && navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: 'Preventivo' }).catch(function () {});
-    });
-  }).then(function () { b.disabled = false; }, function (e) { b.disabled = false; errore(e); });
+    }).then(function () { return salva; });   // un secondo tocco prima farebbe un secondo file su Drive
+  }); }).catch(errore);
 }
 /** foto delle righe per l'immagine del cliente (H7, dalla 2026-12-24.26): le stesse della schermata, dalla memoria del dispositivo. Una che manca non ferma niente */
 function fotoRighe(righe) {
@@ -1427,16 +1480,15 @@ function vFeedback() {
 }
 function sceltaFb(id, j) { var s = S.feedbackScelta[id] || { altra: false }; s.i = j; s.testo = null; S.feedbackScelta[id] = s; disegna(); }
 function altraLingua(id) { var s = S.feedbackScelta[id] || { altra: false }; s.altra = !s.altra; s.i = 0; s.testo = null; S.feedbackScelta[id] = s; disegna(); }
-function lasciaFb(i, b) {
+function lasciaFb(i) {
   var x = S.dati.feedback.lista[i], sc = S.feedbackScelta[x.id] || { altra: false, i: 0 };
   var testo = (sc.altra ? x.frasiAltra : x.frasi)[sc.i || 0];
-  b.disabled = true;
   contaScrivi('lascia', { id: x.id, testo: testo }).then(function (r) {
-    if (r && r.ok === false) { b.disabled = false; toast(r.msg || 'Non riuscito', true); return; }
+    if (r && r.ok === false) { toast(r.msg || 'Non riuscito', true); return; }
     S.dati.feedback.lista.splice(i, 1);
     if (S.dati.contaOggi) S.dati.contaOggi.feedback = Math.max(0, S.dati.contaOggi.feedback - 1);
     badge(); disegna(); toast('Feedback lasciato a ' + x.acquirente);
-  }).catch(function (e) { b.disabled = false; errore(e); });
+  }).catch(errore);
 }
 
 // ======================= MAGAZZINO =======================
@@ -1659,15 +1711,14 @@ function salvaCorreggi(k) {
   });
   if (!campi.length) { toast('Niente da cambiare', true); return; }
   if (campi.some(function (c) { return c.campo !== 'note' && !(c.a >= 0 && c.a === Math.floor(c.a)); })) { toast('Scrivi numeri interi da 0 in su', true); return; }
-  var b = document.getElementById('cSalva'); b.disabled = true;
   var msg = [], catena = Promise.resolve();
   campi.forEach(function (c) {
     catena = catena.then(function () { return apiScrivi('correggi', { scheda: p.scheda, riga: p.row, campo: c.campo, da: c.da, a: c.a, motivo: motivo }); })
       .then(function (r) { msg.push(r.messaggio); if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); } p[c.campo] = c.a; });
   });
-  catena.then(function () {
+  finche('cSalva', '', function () { return catena; }).then(function () {
     listoneCambiato(); dimenticaStorico(); chiudiFoglio(); S.cercaRis = null; disegna(); toast(msg.join(' · '));
-  }).catch(function (e) { b.disabled = false; listoneCambiato(); if (msg.length) toast(msg.join(' · ') + ' — poi: ' + e.message, true); else errore(e); });
+  }).catch(function (e) { listoneCambiato(); if (msg.length) toast(msg.join(' · ') + ' — poi: ' + e.message, true); else errore(e); });
 }
 
 // ======================= F2 (dalla 2026-12-24.2): GRIGLIA DEL MAGAZZINO, SU PC =======================
@@ -1879,7 +1930,7 @@ function grConferma() {
     '<button class="btn largo" style="margin-top:14px" id="grOk" onclick="grInvia()">Salva ' + plur(l.length, 'pezzo', 'pezzi') + '</button>', 'Controlla e salva');
 }
 function grInvia() {
-  var l = grConta().pronte, b = document.getElementById('grOk'); if (!l.length) return; b.disabled = true;
+  var l = grConta().pronte; if (!l.length) return;
   apiScrivi('correggiGruppo', { motivo: document.getElementById('grMotivo').value, pezzi: l.map(function (x) {
     return { scheda: x.p.scheda, riga: x.p.row, nome: x.p.nome, campi: Object.keys(x.m.c).map(function (c) { return { campo: c, da: x.m.c[c].da, a: grLeggi(c, x.m.c[c].a) }; }) };
   }) }).then(function (r) {
@@ -1893,7 +1944,7 @@ function grInvia() {
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
     dimenticaStorico(); dimentica('oggi'); dimentica('portare'); chiudiFoglio(); listoneLocale(true); disegna();
     toast(r.messaggio + (r.fermati.length ? '. Fermi: ' + r.fermati.slice(0, 3).map(function (f) { return f.nome + ' (' + f.errore + ')'; }).join(', ') + (r.fermati.length > 3 ? ' e altri ' + (r.fermati.length - 3) : '') : ''), !!r.fermati.length);
-  }).catch(function (e) { b.disabled = false; listoneLocale(true); errore(e); });
+  }).catch(function (e) { listoneLocale(true); errore(e); });
 }
 /** Arrivi: la stessa anteprima e conferma di Registra → Arrivo (regole del Listone, valori ricontrollati al momento di scrivere) */
 function grConfermaArrivi() {
@@ -1920,12 +1971,6 @@ function nuovoId() { return 'op-' + Date.now().toString(36) + '-' + Math.random(
 /** id di una scrittura che si somma: resta lo stesso finché la porta non risponde di sì, così un nuovo tentativo non si somma due volte.
  * Dopo la risposta va tolto (delete S.idOp[k]): la volta dopo è una scrittura nuova, anche se uguale */
 function idOpDi(k) { S.idOp = S.idOp || {}; return S.idOp[k] = S.idOp[k] || nuovoId(); }
-/** spegne un bottone al primo tocco e dice che sta lavorando; ridà la funzione che lo rimette com'era */
-function blocca(id, testo) {
-  var b = document.getElementById(id), prima = b && b.textContent;
-  if (b) { b.disabled = true; b.textContent = testo; }
-  return function () { if (b) { b.disabled = false; b.textContent = prima; } };
-}
 function codaAggiungi(tipo, id, dati, testo) {
   var l = codaLeggi(); if (l.some(function (x) { return x.id === id; })) return;
   l.push({ id: id, tipo: tipo, dati: dati, testo: testo, quando: Date.now() }); codaScrivi(l);
@@ -1936,7 +1981,7 @@ var CODA_INVIO = { vendita: function (d) { return contaScrivi('vendita', d); }, 
 function codaInvia(tutte) {
   if (S.codaInvio || !CFG.base) return;
   if (tutte) codaScrivi(codaLeggi().map(function (x) { delete x.errore; return x; }));
-  var fatte = 0, vendite = 0, provate = {};
+  var fatte = 0, vendite = 0, provate = {}, fine = blocca(tutte && tocco);
   S.codaInvio = true;
   (function avanti() {
     var x = codaLeggi().filter(function (y) { return !y.errore && !provate[y.id]; })[0];
@@ -1948,7 +1993,7 @@ function codaInvia(tutte) {
       return avanti();
     });
   })().then(function () {
-    S.codaInvio = false;
+    S.codaInvio = false; fine(!!fatte);
     if (fatte) {
       ['oggi', 'contaOggi', 'stato', 'daSpedire', 'pacchi', 'viaggio'].forEach(dimentica); contiCambiati(); listoneCambiato();
       toast((fatte === 1 ? 'Inviata la scrittura' : 'Inviate ' + fatte + ' scritture') + ' in attesa' + (vendite ? '. Conferma i pezzi da Vendite, Da confermare' : ''));
@@ -2051,9 +2096,9 @@ function salvaNotaConti() {
   var r = S.rigaConti, nota = document.getElementById('rcNota').value.trim(), ri = document.getElementById('rcRimb'), rimborso = ri ? numIt(ri.value) : 0;
   if (ri && ri.value.trim() && !(rimborso > 0)) { toast('Importo del rimborso non valido', true); return; }
   if (!nota && !rimborso) { toast('Scrivi la nota o l\'importo', true); return; }
-  var k = 'nota|' + r.scheda + '|' + r.riga + '|' + r.descrizione, libera = blocca('rcSalva', 'Salvo…');
+  var k = 'nota|' + r.scheda + '|' + r.riga + '|' + r.descrizione;
   var d = { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, nota: nota, rimborso: rimborso || '', idOp: idOpDi(k) };
-  contaScrivi('registroNota', d).then(function (x) {
+  finche('rcSalva', 'Salvo…', function () { return contaScrivi('registroNota', d); }).then(function (x) {
     delete S.idOp[k]; contiCambiati(); chiudiFoglio(); disegna();
     toast(x.giaScritta ? 'Era già salvato: non l\'ho aggiunto due volte' : rimborso ? 'Rimborso aggiunto: SPESE ' + euro(x.prima.spese || 0) + ' → ' + euro(x.dopo.spese || 0) : 'Nota aggiunta');
   }).catch(function (e) {
@@ -2061,7 +2106,7 @@ function salvaNotaConti() {
       delete S.idOp[k]; codaAggiungi('nota', d.idOp, d, (rimborso ? 'Rimborso ' + euro(rimborso) : 'Nota') + ': ' + r.descrizione);
       chiudiFoglio(); disegna(); toast('Senza rete: ' + (rimborso ? 'il rimborso' : 'la nota') + ' è in attesa e parte da sé. Non serve riscriverlo'); return;
     }
-    libera(); errore(e);
+    errore(e);
   });
 }
 function rimborsoRicevuto() {
@@ -2100,12 +2145,12 @@ function eliminaRigaConti() {
     setTimeout(function () { if (S.armato === 'riga' && b) { S.armato = null; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga'; } }, 4000);
     return;
   }
-  S.armato = null; b.disabled = true; b.textContent = 'Cancello…';
+  S.armato = null; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga';
   var k = 'elimina|' + r.scheda + '|' + r.riga + '|' + r.descrizione + '|' + r.data;
-  contaScrivi('registroElimina', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, data: r.data, idOp: idOpDi(k) }).then(function () {
+  finche(b, 'Cancello…', function () { return contaScrivi('registroElimina', { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, data: r.data, idOp: idOpDi(k) }); }).then(function () {
     delete S.idOp[k]; contiCambiati(); chiudiFoglio(); disegna();
     toast('Riga cancellata.' + (/gormit/i.test(r.categoria) && r.tipo === 'Vendita' ? ' Se aveva già scalato dei pezzi, rimettili con Annulla nello Storico o con Arrivato.' : ''));
-  }).catch(function (e) { b.disabled = false; b.className = 'btn2 pericolo'; b.textContent = 'Cancella la riga'; errore(e); });
+  }).catch(errore);
 }
 /** nuova riga del Registro di qualsiasi tipo e categoria (F4) */
 function apriNuovaRiga(pref) {
@@ -2149,14 +2194,13 @@ function salvaNuovaRiga() {
   if (!n.marketplace) { toast('Scegli dove', true); return; }
   if (!(imp > 0)) { toast('Scrivi l\'importo', true); return; }
   if (!(sp >= 0)) { toast('Spese non valide', true); return; }
-  var b = document.getElementById('nrSalva'); b.disabled = true;
   n.idOp = n.idOp || nuovoId();
   var riga = { tipo: n.tipo, categoria: n.categoria, marketplace: n.marketplace, descrizione: n.descrizione, importo: imp, spese: sp || '', data: n.data || oggiIso(), note: n.note, idOp: n.idOp };
   contaScrivi('riga', riga).then(function (x) {
     contiCambiati(); chiudiFoglio(); disegna();
     toast(x.tipo + ' scritta nel Registro (' + x.scheda + ', riga ' + x.riga + ')');
   }).catch(function (e) {
-    if (!e.rete) { b.disabled = false; errore(e); return; }
+    if (!e.rete) { errore(e); return; }
     codaAggiungi('riga', n.idOp, riga, n.tipo + ' ' + n.marketplace + ': ' + n.descrizione.trim() + ', ' + euro(imp));
     chiudiFoglio(); disegna(); toast('Sei senza rete: la riga è in attesa e parte da sola');
   });
@@ -2367,11 +2411,11 @@ function confermaPortati() {
     '<button class="btn largo" style="margin-top:14px" id="okPortati" onclick="salvaPortati()">Sì, li ho portati (' + plur(n, 'copia', 'copie') + ')</button>', 'Portati a Roma');
 }
 function salvaPortati() {
-  var sel = portatiScelti(S.dati.portare), b = document.getElementById('okPortati'); if (b) b.disabled = true;
+  var sel = portatiScelti(S.dati.portare);
   apiScrivi('portati', { pezzi: sel.map(function (s) { return { scheda: s.x.scheda, riga: s.x.row, n: s.n, roma: s.x.roma }; }) }).then(function (r) {
     S.portati = {}; if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
     dimentica('portare'); dimenticaStorico(); listoneCambiato(); chiudiFoglio(); disegna(); toast(r.messaggio);
-  }).catch(function (e) { if (b) b.disabled = false; errore(e); });
+  }).catch(errore);
 }
 
 // ======================= ANNUNCI =======================
@@ -2460,27 +2504,26 @@ function disegnaScelto() {
   var p = c.pezzo;
   if (!p) { el.innerHTML = '<div class="card"><div class="tit">Scegli il pezzo</div><div class="det">Tra i possibili qui sotto o con la ricerca.</div></div>'; return; }
   var q = c.o.qEbay;
-  el.innerHTML = '<div class="card' + (c.qta !== null ? ' cg-scelto' : '') + '"><div class="riga">' + miniPezzo(p.scheda, p.nome, { carta: c.tipo === 'carta', cls: 'g' }) + '<div style="flex:1;min-width:0"><div class="tit">' + esc(p.nome) + '</div><div class="det">' + esc(p.serie) + '</div>' +
+  aggiornaVista(el, '<div class="card' + (c.qta !== null ? ' cg-scelto' : '') + '"><div class="riga">' + miniPezzo(p.scheda, p.nome, { carta: c.tipo === 'carta', cls: 'g' }) + '<div style="flex:1;min-width:0"><div class="tit">' + esc(p.nome) + '</div><div class="det">' + esc(p.serie) + '</div>' +
     '<div class="det">' + (c.errore ? '<span class="rosso">' + esc(c.errore) + '</span>' : c.qta === null ? 'Calcolo la quantità…' : 'Su eBay: ' + (q !== null && q !== undefined ? q + ' → ' : '') + '<b>' + c.qta + '</b>' + (c.qta === 0 ? ' (fuori vendita: nel Listone non ce ne sono abbastanza)' : '')) + '</div></div></div>' +
-    '<div class="azioni"><button class="btn2 ' + (c.armato ? 'armato' : 'pieno') + '" id="cgOk" onclick="confermaCollega()"' + (c.qta === null ? ' disabled' : '') + '>' + (c.armato ? 'Tocca di nuovo per collegare' : 'Collega') + '</button></div></div>';
+    '<div class="azioni"><button class="btn2 ' + (c.armato ? 'armato' : 'pieno') + '" id="cgOk" onclick="confermaCollega()"' + (c.qta === null ? ' disabled' : '') + '>' + (c.armato ? 'Tocca di nuovo per collegare' : 'Collega') + '</button></div></div>'); riblocca();
 }
 function confermaCollega() {
   var c = S.cg; if (c.qta === null) return;
   if (!c.armato) { c.armato = true; disegnaScelto(); setTimeout(function () { if (S.cg === c && c.armato && !c.manda) { c.armato = false; disegnaScelto(); } }, 5000); return; }
   if (c.manda) return;
   c.manda = true;
-  var b = document.getElementById('cgOk'); b.disabled = true; b.textContent = 'Collego…';
-  apiScrivi('collegaAnnuncio', argCollega()).then(function (r) {
+  finche('cgOk', 'Collego…', function () { return apiScrivi('collegaAnnuncio', argCollega()); }).then(function (r) {
     S.cgFatto = { item: r.item, variante: r.variante, messaggio: r.messaggio, nome: (c.o.variante || c.o.titolo) + (c.o.qEbay !== null ? ' · prima su eBay: ' + c.o.qEbay : '') };
     if (S.dati.collega) S.dati.collega.righe = S.dati.collega.righe.filter(function (y) { return !(y.item === r.item && y.variante === r.variante); });
     listoneCambiato(); chiudiFoglio(); disegna(); toast('Collegato');
   }).catch(function (e) { c.manda = false; c.armato = false; disegnaScelto(); errore(e); });
 }
-function annullaCollega(b) {
-  var f = S.cgFatto; b.disabled = true;
+function annullaCollega() {
+  var f = S.cgFatto;
   apiScrivi('collegaAnnulla', { item: f.item, variante: f.variante }).then(function (r) {
     S.cgFatto = null; dimentica('collega'); listoneCambiato(); disegna(); toast(r.messaggio);
-  }).catch(function (e) { b.disabled = false; errore(e); });
+  }).catch(errore);
 }
 // ======================= C2 (dalla 2026-12-23.9): ANNUNCI DALL'APP =======================
 /** porta di Annunci e Planner: link e chiave li dà il Listone (azione "annunci"), l'app li tiene in CFG.ann */
@@ -2493,7 +2536,8 @@ function collegaAnn(forza) {
 }
 function annP(azione, d, scrive) {
   var giro = function (forza) { return collegaAnn(forza).then(function () { return porta('ann', azione, d, scrive); }); };
-  return giro(false).catch(function (e) { if (e.chiave || e.vecchioLink) { delete CFG.ann; salvaCfg(); return giro(true); } throw e; });
+  var tutto = function () { return giro(false).catch(function (e) { if (e.chiave || e.vecchioLink) { delete CFG.ann; salvaCfg(); return giro(true); } throw e; }); };
+  return scrive && tocco ? finche(tocco, '', tutto) : tutto();
 }
 var ANN_STATO = function (o) {
   if (o.genera) return ['ambra', 'Genero i testi…'];
@@ -2560,12 +2604,11 @@ function salvaNuovoAnnuncio() {
   var d = { appunti: v('naAppunti'), prezzo: v('naPrezzo'), categoria: v('naCat'), condizione: v('naCond'), spedizione: v('naSped'), genera: document.getElementById('naGenera').checked, idOp: S.naId };
   if (d.appunti.length < 3) return toast('Scrivi gli appunti', true);
   if (!/^\d+([.,]\d{1,2})?$/.test(d.prezzo)) return toast('Scrivi il prezzo, es. 15 o 12,50', true);
-  var b = document.getElementById('naSalva'); b.disabled = true; b.textContent = d.genera ? 'Genero i testi…' : 'Scrivo…';
-  annP('nuovo', d, true).then(function (o) {
+  finche('naSalva', d.genera ? 'Genero i testi…' : 'Scrivo…', function () { return annP('nuovo', d, true); }).then(function (o) {
     dimentica('annMaster'); S.annAperta = o;
     toast(o.sku + (o.giaScritta ? ': era già nel Master, non l\'ho scritto due volte' : d.genera ? (o.titoloE ? ': testi pronti' : ': genero i testi, ti avviso quando sono pronti') : ': scritto nel Master'));
     disegnaAnnuncio(o);
-  }).catch(function (e) { b.disabled = false; b.textContent = 'Scrivi nel Master'; errore(e); });
+  }).catch(errore);
 }
 function apriAnnuncio(i) {
   var o = S.annRighe && S.annRighe[i]; if (!o) return;
@@ -2698,8 +2741,7 @@ function vAttesa() {
   return h + (x.ricevuti.length ? '<h2 class="sez">Ricevuti negli ultimi 30 giorni</h2>' + x.ricevuti.map(cartaSoldi).join('') : '');
 }
 function soldiRicevuti(id, b, annulla) {
-  b.disabled = true;
-  contaScrivi('soldiRicevuti', { id: id, annulla: !!annulla }).then(function () { dimentica('soldi'); dimentica('contaOggi'); disegna(); toast(annulla ? 'Rimessi in attesa' : 'Segnati ricevuti'); }).catch(function (e) { b.disabled = false; errore(e); });
+  contaScrivi('soldiRicevuti', { id: id, annulla: !!annulla }).then(function () { dimentica('soldi'); dimentica('contaOggi'); disegna(); toast(annulla ? 'Rimessi in attesa' : 'Segnati ricevuti'); }).catch(errore);
 }
 
 function vNumeri() {
@@ -2845,9 +2887,8 @@ function copiaErrori() {
   var t = S.dati.errori.lista.map(function (e) { return dataErrore(e.ultimo) + ' | ' + e.progetto + ' | ' + e.funzione + ' | x' + e.volte + ' (dal ' + dataErrore(e.primo) + ') | ' + e.messaggio + (e.dove ? ' | ' + e.dove : ''); }).join('\n');
   (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Lista copiata: incollala nella chat con Claude'); }, function () { toast('Non riesco a copiare da qui', true); });
 }
-function erroriVisti(b) {
-  b.disabled = true;
-  apiScrivi('erroriVisti').then(function (x) { S.dati.errori = x; S.quando.errori = Date.now(); disegna(); toast('Segnati come visti'); }).catch(function (e) { b.disabled = false; errore(e); });
+function erroriVisti() {
+  apiScrivi('erroriVisti').then(function (x) { S.dati.errori = x; S.quando.errori = Date.now(); disegna(); toast('Segnati come visti'); }).catch(errore);
 }
 
 function vSistema() {
@@ -2859,12 +2900,12 @@ function vSistema() {
     x.critici ? plur(x.critici, 'problema da sistemare', 'problemi da sistemare') + '.' : 'Nessun problema nelle ' + x.controlli.length + ' verifiche del Cervello.' + (x.avvisi ? (x.avvisi === 1 ? ' C\'è un avviso da guardare.' : ' Ci sono ' + x.avvisi + ' avvisi da guardare.') : '');
   var h = testa('Sistema', '<div class="sotto" style="font-size:15px;color:#fff;margin-top:12px">' + esc(titolo) + '</div><div class="sotto">Ultimo controllo ' + esc(x.quando) + '</div>', true);
   h += avvisoPorte();   // porta con un deployment vecchio (A7)
-  h += '<div class="azioni" style="padding:4px 16px 8px"><button class="btn2" id="ricontrolla" onclick="ricontrolla(this)">Ricontrolla ora</button></div>';   // C4 (dalla 2026-12-23.10)
+  h += '<div class="azioni" style="padding:4px 16px 8px"><button class="btn2" id="ricontrolla"' + (S.riparo ? ' disabled' : '') + ' onclick="ricontrolla(this)">Ricontrolla ora</button></div>';   // C4 (dalla 2026-12-23.10)
   var brutti = x.controlli.filter(function (c) { return c.stato !== 'ok'; }), buoni = x.controlli.filter(function (c) { return c.stato === 'ok'; });
   h += brutti.map(function (c) {
     return '<div class="ctrl"><span class="pallino ' + esc(c.stato) + '"></span><div><div class="n">' + esc(c.nome) + '</div>' +
       (c.righe.length ? c.righe : [c.info]).map(function (r) { return '<div class="r' + (c.stato === 'critico' ? ' err' : '') + '">' + esc(r) + '</div>'; }).join('') +
-      (c.azioni && c.azioni.length ? '<div class="azioni ripara">' + c.azioni.map(function (a) { return '<button class="btn2 pieno" onclick="ripara(\'' + escJs(a.az) + '\', this)">' + esc(a.testo) + '</button>'; }).join('') + '</div>' : '') + '</div></div>';
+      (c.azioni && c.azioni.length ? '<div class="azioni ripara">' + c.azioni.map(function (a) { return '<button class="btn2 pieno"' + (S.riparo ? ' disabled' : '') + ' onclick="ripara(\'' + escJs(a.az) + '\', this)">' + esc(a.testo) + '</button>'; }).join('') + '</div>' : '') + '</div></div>';
   }).join('');
   var mostra = S.tuttiControlli ? buoni : buoni.slice(0, 4);
   h += mostra.map(function (c) { return '<div class="ctrl"><span class="pallino"></span><div><div class="n">' + esc(c.nome) + '</div>' + (c.info ? '<div class="r">' + esc(c.info) + '</div>' : '') + '</div></div>'; }).join('');
@@ -2890,24 +2931,26 @@ function emailBox() {
   return h + (!x.attiva ? '' : x.chiesta ? riga('Prova ' + esc(PROVE_EMAIL[x.chiesta.quale] || '') + ' chiesta: il risultato arriva qui entro un\'ora, tra le 7 e le 23.') :
     riga('Prova: cosa capisce dalle email degli ultimi 30 giorni, senza cambiare niente.') + '<div class="azioni" style="padding:0 16px 8px;display:flex;gap:8px;flex-wrap:wrap">' + Object.keys(PROVE_EMAIL).map(function (k) { return '<button class="btn2" onclick="chiediProva(\'' + k + '\',this)">Prova ' + PROVE_EMAIL[k] + '</button>'; }).join('') + '</div>');
 }
-function chiediProva(k, b) {
-  b.disabled = true;
-  contaScrivi('postaChiediProva', { quale: k }).then(function (r) { S.dati.postaSistema = r; S.quando.postaSistema = Date.now(); disegna(); toast('Prova chiesta'); }).catch(function (e) { b.disabled = false; errore(e); });
+function chiediProva(k) {
+  contaScrivi('postaChiediProva', { quale: k }).then(function (r) { S.dati.postaSistema = r; S.quando.postaSistema = Date.now(); disegna(); toast('Prova chiesta'); }).catch(errore);
 }
 
 /** C4 (dalla 2026-12-23.10): bottoni di Sistema. La porta ripara solo quello che il Cervello propone, poi rifà il giro e ridà lo stato */
 function ripara(az, b) {
-  document.querySelectorAll('.ripara button, #ricontrolla').forEach(function (x) { x.disabled = true; });
-  b.textContent = 'Un momento…';
-  apiScrivi('ripara', { az: az }).then(function (r) {
-    S.dati.sistema = r.sistema; S.quando.sistema = Date.now(); toast(r.messaggio); disegna(); badge();
-  }).catch(function (e) { errore(e); dimentica('sistema'); disegna(); });
+  if (S.riparo) return;   // una riparazione alla volta: gli altri bottoni restano spenti
+  S.riparo = true;
+  var fatto = finche(b, 'Un momento…', function () { return apiScrivi('ripara', { az: az }); }); disegna();
+  fatto.then(function (r) {
+    S.riparo = false; S.dati.sistema = r.sistema; S.quando.sistema = Date.now(); toast(r.messaggio); disegna(); badge();
+  }).catch(function (e) { S.riparo = false; errore(e); dimentica('sistema'); disegna(); });
 }
 function ricontrolla(b) {
-  b.disabled = true; b.textContent = 'Il Cervello sta controllando…';
-  apiScrivi('ricontrolla').then(function (x) {
-    S.dati.sistema = x; S.quando.sistema = Date.now(); toast(x.critici ? plur(x.critici, 'problema', 'problemi') + ' da sistemare' : 'Nessun problema'); disegna(); badge();
-  }).catch(function (e) { b.disabled = false; b.textContent = 'Ricontrolla ora'; errore(e); });
+  if (S.riparo) return;
+  S.riparo = true;
+  var fatto = finche(b, 'Il Cervello sta controllando…', function () { return apiScrivi('ricontrolla'); }); disegna();
+  fatto.then(function (x) {
+    S.riparo = false; S.dati.sistema = x; S.quando.sistema = Date.now(); toast(x.critici ? plur(x.critici, 'problema', 'problemi') + ' da sistemare' : 'Nessun problema'); disegna(); badge();
+  }).catch(function (e) { S.riparo = false; disegna(); errore(e); });
 }
 
 // ======================= IMPOSTAZIONI =======================
@@ -2950,10 +2993,10 @@ function cambiaOra(o) {
 // ---------- Sicurezza (dalla 2026-12-24.24) ----------
 /* Chi ha la chiave usa le tre porte. Qui si cambiano tutte e tre insieme (telefono perso) o si pulisce questo dispositivo. */
 function vSicurezza() {
-  var n = codaLeggi().length, b = function (az, fn, t, s) { return '<button class="btn2 ' + (S.armato === az ? 'armato' : '') + '"' + (S.chiaviInCorso ? ' disabled' : '') + ' onclick="' + fn + '">' + (S.armato === az ? s : t) + '</button></div>'; };
+  var n = codaLeggi().length, b = function (az, fn, t, s) { return '<button id="sic-' + az + '" class="btn2 ' + (S.armato === az ? 'armato' : '') + '"' + (S.chiaviInCorso ? ' disabled' : '') + ' onclick="' + fn + '">' + (S.armato === az ? s : t) + '</button></div>'; };
   return '<h2 class="sez">Sicurezza</h2>' +
     '<div class="imp"><span class="corpo"><span class="t1">Telefono perso o rubato</span><span class="t2">Cambia le chiavi di Listone, Contabilità e Annunci e ferma le notifiche sugli altri dispositivi. Qui l\'app continua a funzionare, gli altri vanno ricollegati con il link nuovo</span></span>' +
-      b('chiave', 'cambiaChiavi()', S.chiaviInCorso ? 'Cambio…' : 'Scollega gli altri', 'Sicuro? Tocca ancora') +
+      b('chiave', 'cambiaChiavi()', 'Scollega gli altri', 'Sicuro? Tocca ancora') +
     '<div class="imp"><span class="corpo"><span class="t1">Esci da questo dispositivo</span><span class="t2">Cancella da qui chiavi, dati e foto. Per rientrare serve il link del Listone' + (n ? '. Attenzione: ' + plur(n, 'scrittura non ancora inviata si perde', 'scritture non ancora inviate si perdono') : '') + '</span></span>' +
       b('esci', 'esci()', 'Esci', 'Sicuro? Tocca ancora') +
     '<p class="nota">Chi ha il telefono sbloccato può usare l\'app: tieni il blocco schermo. Attiva la verifica in due passaggi su Google e GitHub: sono gli account che contano davvero.</p>';
@@ -2976,11 +3019,11 @@ function cambiaUna(dove, quale, extra) {
 function cambiaChiavi() {
   if (S.chiaviInCorso || !armato('chiave')) return;
   S.chiaviInCorso = true; disegna();
-  var fine = function () { S.chiaviInCorso = false; disegna(); };
+  var libera = blocca('sic-chiave', 'Cambio…'), fine = function (ok) { S.chiaviInCorso = false; libera(ok); disegna(); };
   (CFG.conta ? cambiaUna(CFG.conta, 'dati').then(function () { return apiScrivi('contabilita', { url: CFG.conta.url + '?p=analitiche&k=' + CFG.conta.k }); }) : Promise.resolve())
     .then(function () { return annP('ping').then(function () { return cambiaUna(CFG.ann, 'ann'); }); })
     .then(function () { return cambiaUna(CFG, 'api', { token: CFG.push && CFG.push.token || '' }); })
-    .then(function () { fine(); toast('Chiavi cambiate: gli altri dispositivi sono scollegati'); }, function (e) { fine(); errore(new Error('Non ho finito, riprova: ' + e.message)); });
+    .then(function () { fine(true); toast('Chiavi cambiate: gli altri dispositivi sono scollegati'); }, function (e) { fine(false); errore(new Error('Non ho finito, riprova: ' + e.message)); });
 }
 /** toglie da questo dispositivo tutto quello che l'app ha salvato (resta il tema) */
 function pulisciDispositivo(tieniCoda) {
@@ -3177,7 +3220,7 @@ function leggiNotifica(i) {
 }
 function leggiTutte() {
   var l = S.notif.lista.slice();
-  Promise.all(l.map(function (x) { return segnaLetta(x).catch(function () { return null; }); })).then(function () { chiudiFoglio(); disegna(); });
+  finche(tocco, '', function () { return Promise.all(l.map(function (x) { return segnaLetta(x).catch(function () { return null; }); })); }).then(function () { chiudiFoglio(); disegna(); });
 }
 
 // ======================= NOTIFICHE PUSH (dalla 2026-12-22.5) =======================
@@ -3219,7 +3262,7 @@ function cambiaPush() {
     apiScrivi('pushTogli', { token: vecchio }).then(function () { toast('Notifiche push spente su questo telefono'); }).catch(errore);
     return;
   }
-  S.pushInCorso = true; disegna();
+  S.pushInCorso = true; var fine = blocca(tocco); disegna();
   Notification.requestPermission().then(function (perm) {
     if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Permesso negato: riattivalo dalle impostazioni di Android' : 'Permesso non dato');
     return firebaseToken();
@@ -3227,9 +3270,9 @@ function cambiaPush() {
     return apiScrivi('pushToken', { token: t, nome: 'Telefono' }).then(function (st) {
       CFG.push = { token: t, quando: Date.now() }; salvaCfg();
       if (S.dati.impostazioni) S.dati.impostazioni.push = st;
-      toast(st.chiave ? 'Notifiche push attive' : 'Telefono collegato. Manca ancora la chiave Firebase nel Listone');
+      fine(true); toast(st.chiave ? 'Notifiche push attive' : 'Telefono collegato. Manca ancora la chiave Firebase nel Listone');
     });
-  }).catch(errore).then(function () { S.pushInCorso = false; disegna(); });
+  }).catch(errore).then(function () { fine(false); S.pushInCorso = false; disegna(); });
 }
 function provaPush() {
   apiScrivi('pushProva', { token: CFG.push.token }).then(function () { toast('Prova mandata: arriva tra qualche secondo'); }).catch(errore);
