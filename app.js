@@ -658,8 +658,10 @@ function disegna() {
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   var qui = S.vista + '/' + (S.sotto || ''), html = f();
   var sc = v.querySelector('.schede'), x0 = sc && (S.schermata || '').split('/')[0] === S.vista ? sc.scrollLeft : 0, prima = sc && sc.querySelector('.on');
+  var era = prima && { i: Array.prototype.indexOf.call(sc.children, prima), x: prima.offsetLeft, l: prima.offsetWidth, vista: S.schermata.split('/')[0] };
   if (S.schermata === qui) aggiornaVista(v, html); else { var da = S.schermata; S.schermata = qui; v.innerHTML = html; passaggio(v, da, qui); if (x0) v.querySelector('.schede').scrollLeft = x0; }
   if ((sc = v.querySelector('.schede .on')) && sc !== prima) schedaInVista(sc);
+  if (sc && era && era.vista === S.vista) cambiaScheda(sc, era);
   riblocca();
   if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
   if (foc && document.activeElement.id !== foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
@@ -671,10 +673,18 @@ function entra(el, verso, ms) { if (!fermo()) el.animate([{ opacity: 0, transfor
 /** tra le voci della barra conta il loro ordine; dentro e fuori: da destra entrando, da sinistra tornando */
 function passaggio(v, da, a) {
   if (!da || fermo()) return;
-  da = da.split('/'); a = a.split('/');
+  da = da.split('/'); a = a.split('/'); if (da[0] === a[0] && CON_SCHEDE.test(a[0])) return;   // tra le schede si muove solo il corpo: cambiaScheda()
   var d = TAB.indexOf(a[0]) - TAB.indexOf(da[0]), barra = da[0] !== a[0] && TAB.indexOf(da[0]) >= 0 && TAB.indexOf(a[0]) >= 0;
   if (v.querySelector('.barra-roma')) { v.animate([{ opacity: 0 }, { opacity: 1 }], 220); return; }   // spostando la schermata si sposterebbe anche la barra fissa
   entra(v, barra ? d > 0 ? 1 : -1 : S.torna || !a[1] && da[0] === a[0] ? -1 : 1, 220);
+}
+/** il riquadro chiaro scivola dalla scheda di prima (era) a quella nuova e il contenuto entra dallo stesso verso. Il riquadro che si muove è il ::before: fermo non si vede */
+function cambiaScheda(on, era) {
+  var d = Array.prototype.indexOf.call(on.parentNode.children, on) - era.i, t = { duration: 260, easing: CURVA };
+  if (!d || fermo()) return;
+  on.animate([{ transform: 'translateX(' + (era.x - on.offsetLeft) + 'px) scaleX(' + era.l / on.offsetWidth + ')', opacity: 1 }, { transform: 'none', opacity: 1 }], Object.assign({ pseudoElement: '::before' }, t));
+  on.animate([{ zIndex: -1, backgroundColor: 'transparent', borderColor: 'transparent', color: '#e7e5e4' }, { zIndex: -1, backgroundColor: 'transparent', borderColor: 'transparent', color: '#1c1917' }], t);
+  entra(document.getElementById('corpo'), d > 0 ? 1 : -1, 260);
 }
 function fermo() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 /** la scheda aperta scorre in vista, con un pezzo di quella accanto */
@@ -822,7 +832,7 @@ function vVendite() {
   var h = testa('Vendite', '<div class="schede">' + sc.map(function (s) {
     return '<button class="' + (s[0] === sotto ? 'on' : '') + '" onclick="vai(\'vendite\',\'' + s[0] + '\')">' + s[1] + (s[2] ? '<b>' + s[2] + '</b>' : '') + '</button>';
   }).join('') + '</div>');
-  return h + ({ spedire: vSpedire, pacchi: vPacchi, conferma: vConferma, posta: vPosta, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)();
+  return h + '<div id="corpo">' + ({ spedire: vSpedire, pacchi: vPacchi, conferma: vConferma, posta: vPosta, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)() + '</div>';   // corpo: la parte che si muove cambiando scheda
 }
 
 // ---------- Da spedire ----------
@@ -2605,9 +2615,9 @@ function vRicomprare() {
   var l = di(tipo, pr).sort(function (a, b) { return a.ordine - b.ordine || a.row - b.row; });
   var h = testa('Da ricomprare', '<div class="schede">' + RIC_PRIO.map(function (x, i) {
     return '<button class="' + (i === pr ? 'on' : '') + '" onclick="S.ricPrio=' + i + ';disegna();scrollTo(0,0)">' + x[0] + '<b>' + di(tipo, i).length + '</b></button>'; }).join('') + '</div>', true);
-  h += '<div class="chips filtri-mag">' + RIC_TIPI.map(function (t) { return '<button class="chip' + (t[0] === tipo ? ' on' : '') + '" onclick="S.ricTipo=\'' + t[0] + '\';disegna()">' + t[1] + '</button>'; }).join('') + '</div>' +
+  h += '<div id="corpo"><div class="chips filtri-mag">' + RIC_TIPI.map(function (t) { return '<button class="chip' + (t[0] === tipo ? ' on' : '') + '" onclick="S.ricTipo=\'' + t[0] + '\';disegna()">' + t[1] + '</button>'; }).join('') + '</div>' +
     '<p class="nota conta-mag">' + (tipo === 'zero' ? 'Pezzi che non hai, neanche in collezione.' : RIC_PRIO[pr][1]) + ' ' + plur(l.length, 'pezzo', 'pezzi') + '. Prato non conta la copia della collezione.</p>';
-  if (!l.length) return h + '<div class="vuoto"><b>Niente qui</b>Guarda le altre priorità o gli altri filtri.</div>';
+  if (!l.length) return h + '<div class="vuoto"><b>Niente qui</b>Guarda le altre priorità o gli altri filtri.</div></div>';
   S.risMag = l; var serie = null, arr = ricInArrivo();
   l.forEach(function (p, i) {
     var via = arr[p.scheda + '|' + p.row];
@@ -2615,7 +2625,7 @@ function vRicomprare() {
     h += '<button class="voce ricomprare" onclick="apriPezzo(' + i + ')">' + miniPezzo(p.scheda, p.nome, { popolo: p.popolo }) + '<span class="corpo"><span class="t1">' + esc(p.nome) + (p.signore ? ' <span class="signore">S</span>' : '') + '</span>' +
       '<span class="t2">' + (p.popolo ? esc(p.popolo) + ' · ' : '') + 'in tutto ' + p.tot + '</span>' + (via ? '<span class="in-arrivo">' + (via.length > 1 ? via.length + ' ' : '') + 'in arrivo · ' + esc(via.filter(function (c, j) { return via.indexOf(c) === j; }).join(', ')) + '</span>' : '') + (p.prato > 0 ? '<span class="a-prato">' + p.prato + ' a Prato</span>' : '') + '</span><span class="da-portare"><b>' + p.roma + '</b>a Roma</span></button>';
   });
-  return h;
+  return h + '</div>';
 }
 function portatiScelti(l) {
   return (l || []).filter(function (x) { return S.portati[x.scheda + '|' + x.row] > 0; }).map(function (x) { return { x: x, n: S.portati[x.scheda + '|' + x.row] }; });
@@ -2647,7 +2657,7 @@ function vAnnunci() {
     '<button class="' + (sotto === 'nuovi' ? 'on' : '') + '" onclick="vai(\'annunci\',\'nuovi\')">Nuovi</button>' +
     '<button class="' + (sotto === 'singoli' ? 'on' : '') + '" onclick="vai(\'annunci\',\'singoli\')">Singoli Gormiti</button>' +
     '<button class="' + (sotto === 'collega' ? 'on' : '') + '" onclick="vai(\'annunci\',\'collega\')">Collega</button></div>');
-  return h + (sotto === 'singoli' ? vSingoli() : sotto === 'collega' ? vCollega() : sotto === 'nuovi' ? vNuoviAnnunci() : vProgrammati(pr));   // Nuovi: C2 (dalla 2026-12-23.9)
+  return h + '<div id="corpo">' + (sotto === 'singoli' ? vSingoli() : sotto === 'collega' ? vCollega() : sotto === 'nuovi' ? vNuoviAnnunci() : vProgrammati(pr)) + '</div>';   // Nuovi: C2 (dalla 2026-12-23.9)
 }
 // ======================= C3 (dalla 2026-12-24.1): COLLEGA UN ANNUNCIO eBay AL LISTONE =======================
 /* Annunci Gormiti attivi che non sono in eBay_Mappa e varianti vendute senza un pezzo: il Listone propone (Collega.gs), qui si controlla,

@@ -630,6 +630,11 @@ p.msg-err { margin: 6px 0 0; } .pm > .msg-err { grid-column: 1 / -1; }
 
 /* Passaggi tra schermate (app.js, passaggio e volaFoto): lo scorrimento breve non deve allargare la pagina */
 main { overflow-x: clip; }
+/* Il riquadro della scheda aperta che scivola (cambiaScheda): sta dietro ai testi e si vede solo mentre si muove */
+.schede { isolation: isolate; }
+.schede button { position: relative; }
+.schede button.on { isolation: isolate; }
+.schede button.on::before { content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: 18px; background: #f5f5f4; transform-origin: left; opacity: 0; }
 
 /* Movimento ridotto: tutto arriva subito. Restano, più lenti, solo i segni che dicono «sto lavorando» e il riempimento di «tieni premuto» */
 @media (prefers-reduced-motion: reduce) {
