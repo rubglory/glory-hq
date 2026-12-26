@@ -413,6 +413,7 @@ function aggiornaFigli(el, nuovo) {
 }
 function aggiornaUno(v, f) {
   if (v.nodeType !== 1) { if (v.data !== f.data) v.data = f.data; return; }
+  if (v.hasAttribute('data-err')) return;   // numero non valido ancora da correggere: resta scritto, con il suo errore
   if (v.getAttribute('data-invio') === 'ok' && v.matches('.interr, .stella')) { f.setAttribute('data-invio', 'ok'); f.setAttribute('disabled', ''); }   // l'esito si vede subito, senza spunta
   else if (v.hasAttribute('data-invio') || v.hasAttribute('data-presa') || v._arma && v._arma === S.armato) { v._poi = f; return; }   // sta scrivendo, è sotto il dito o aspetta il secondo tocco: si aggiorna dopo
   var im = v._ko && f.querySelector('img');
@@ -469,8 +470,40 @@ function blocca(b, testo) {
 }
 /** dopo un ridisegno: i bottoni appena nati di una scrittura ancora in corso */
 function riblocca() {
+  Object.keys(ERR).forEach(function (id) { segnaErrore(id); });
   if (Object.keys(INVII).length) document.querySelectorAll('#vista button:not([data-invio]), #foglio button:not([data-invio])').forEach(function (b) { var x = INVII[chiaveInvio(b)]; if (x) spegni(b, x.testo); });
 }
+// ---------- errori nei campi ----------
+/* sbagliato(id, frase, giusto): il campo trema, si borda di rosso e la frase va sotto; sparisce appena giusto() dice sì. Resta anche se la schermata si ridisegna. */
+var ERR = {};
+function sbagliato(id, msg, giusto, fermoLi) {
+  var el = document.getElementById(id); if (!el) { toast(msg, true); return; }
+  ERR[id] = { msg: msg, giusto: giusto }; segnaErrore(id); vibra([40, 60, 40]);
+  el.classList.remove('trema'); void el.offsetWidth; el.classList.add('trema');
+  if (fermoLi) return;
+  (el.matches('input, textarea, select') ? el : el.querySelector('button') || el).focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center', behavior: fermo() ? 'auto' : 'smooth' });
+}
+function pieno(el) { return !!el.value.trim(); }
+function segnaErrore(id) {
+  var el = document.getElementById(id), x = ERR[id], f = document.getElementById('err-' + id);
+  if (!el || x.giusto(el)) {
+    delete ERR[id]; if (f) f.remove();
+    if (el) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); }
+    return;
+  }
+  el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', 'err-' + id);
+  if (!f) {
+    f = document.createElement('p'); f.id = 'err-' + id; f.className = 'msg-err'; f.setAttribute('role', 'alert');
+    var riga = el.parentNode; (getComputedStyle(riga).display === 'flex' ? riga : el).insertAdjacentElement('afterend', f);   // campo con un bottone accanto: la frase va sotto a tutti e due
+  }
+  f.textContent = x.msg;
+}
+document.addEventListener('input', function () { Object.keys(ERR).forEach(segnaErrore); });   // tutti: alcuni dipendono da un altro campo
+document.addEventListener('focusout', function (e) {   // campi controllati mentre si scrive (preventivo): la frase arriva solo uscendo
+  var el = e.target, msg = el.getAttribute && el.getAttribute('data-err'), v = el.value;
+  if (msg && el.getAttribute('aria-invalid') === 'true') setTimeout(function () { if (el.isConnected && el.value === v) sbagliato(el.id, msg, function (c) { return !c.hasAttribute('data-err'); }, true); }, 200);   // dopo il tocco che ha fatto uscire: niente si sposta sotto il dito
+});
 /** blocca il bottone per tutta la durata di una scrittura in più passaggi */
 function finche(b, testo, fa) {
   var fine = blocca(b, testo);
@@ -642,7 +675,11 @@ function collega(testoLink) {
   var t = String(testoLink || (document.getElementById('link') || {}).value || '').trim();
   var m = t.match(/^(https:\/\/script\.google\.com\/(?:a\/[^\/\s]+\/)?macros\/s\/[\w-]+\/exec)\?(?:[^\s#]*&)?k=([^&\s#]+)/), k = '';
   try { k = m ? decodeURIComponent(m[2]) : ''; } catch (e) {}
-  if (!k) { toast('Link rifiutato: quello dell\'App telefono inizia con https://script.google.com e contiene /exec e k=', true); return; }
+  if (!k) {
+    var no = 'Link rifiutato: quello dell\'App telefono inizia con https://script.google.com e contiene /exec e k=';
+    if (testoLink) toast(no, true); else sbagliato('link', no, function (el) { return el.value.trim() !== t; });
+    return;
+  }
   S.linkNuovo = { base: m[1], k: k };
   var ind = function (nome, u) { return '<div class="imp"><span class="corpo"><span class="t1">' + nome + '</span><span class="t2">' + esc(u) + '</span></span></div>'; };
   apriFoglio('<p style="margin-top:0">' + (!CFG.base ? 'Vuoi collegare l\'app a questo indirizzo?' : CFG.base === m[1] ? 'È lo stesso indirizzo di adesso: si rinnova solo il collegamento.' : '<b>L\'indirizzo è diverso da quello di adesso.</b> Se confermi, l\'app userà quello nuovo.') +
@@ -1114,7 +1151,7 @@ function disegnaPosta() {
     '<label class="lab" for="poDesc">' + (p.indizio ? 'Pezzi venduti' : 'Descrizione') + '</label><textarea class="campo" id="poDesc" placeholder="' + (p.indizio ? 'gheos 1s, noctis 3s, magor carta' : '') + '">' + esc(m.descrizione) + '</textarea>' +
     (p.daScrivere ? '<label class="lab" for="poImp">Costo dell\'articolo (€)</label><input class="campo" id="poImp" inputmode="decimal" value="' + esc(m.importo) + '">' +
       '<label class="lab" for="poSpese">Spedizione e commissioni (€)</label><input class="campo" id="poSpese" inputmode="decimal" value="' + esc(m.spese) + '">' : '') +
-    '<label class="lab">Categoria</label><div class="chips">' + cats.map(function (c, j) { return '<button class="chip' + (c === m.categoria ? ' on' : '') + '" onclick="catPosta(this.textContent)">' + esc(c) + '</button>'; }).join('') + '</div>' +
+    '<label class="lab">Categoria</label><div class="chips" id="poCat">' + cats.map(function (c, j) { return '<button class="chip' + (c === m.categoria ? ' on' : '') + '" onclick="catPosta(this.textContent)">' + esc(c) + '</button>'; }).join('') + '</div>' +
     '<p class="aiuto">' + esc(p.conto) + ', ' + giornoPosta(p.data) + '. ' + (p.cosa === 'acquisto' ? (p.daScrivere ? '' : 'Costo ' + euro(p.importo) + ', spese ' + euro(p.spese) + '. ') + 'I pezzi si caricano dopo, con Arrivo, quando il pacco c\'è.' :
       p.cosa === 'rimborso' ? 'Rimborso di ' + euro(p.importo) + '.' : 'Incasso ' + euro(p.importo) + '. Se sono Gormiti scrivi i pezzi come fai di solito (es. gheos 1s, noctis carta): dopo controlli cosa si scala.') + '</p>' +
     '<button class="btn largo" id="poSalva" style="margin-top:16px" onclick="salvaPosta()">Scrivi nel Registro</button>' +
@@ -1126,11 +1163,11 @@ function catPosta(c) { campiPosta(); S.postaMod.descrizione = document.getElemen
 function salvaPosta(dopo) {   // dopo: riga col titolo dell'annuncio, i pezzi restano in Da confermare
   if (S.postaInvio) return;
   var m = S.postaMod, d = dopo ? m.p.descrizione : document.getElementById('poDesc').value.trim(), ind = m.p.indizio;
-  if (!d) { toast(ind ? 'Scrivi i pezzi, oppure tocca «i pezzi dopo»' : 'Scrivi la descrizione', true); return; }
+  if (!d) { sbagliato('poDesc', ind ? 'Scrivi i pezzi, oppure tocca «i pezzi dopo»' : 'Scrivi la descrizione', pieno); return; }
   if (!dopo && ind && ind.pezzi && /gormit/i.test(m.categoria) && contaScritti(d) !== ind.pezzi && !armaPosta(document.getElementById('poSalva'), 'pz' + m.p.id, 'Il titolo dice ' + ind.pezzi + ', ne hai scritti ' + contaScritti(d) + ': tocca di nuovo')) return;
   campiPosta();
-  if (m.p.daScrivere && !m.importo) { toast('Scrivi quanto hai pagato', true); return; }
-  if (!m.categoria) { toast('Scegli la categoria', true); return; }
+  if (m.p.daScrivere && !m.importo) { sbagliato('poImp', 'Scrivi quanto hai pagato', pieno); return; }
+  if (!m.categoria) { sbagliato('poCat', 'Scegli la categoria', function () { return S.postaMod.categoria; }); return; }
   if (m.p.daScrivere) { m.p.scelte = { descrizione: d, categoria: m.categoria, importo: m.importo, spese: m.spese }; }
   postaInvia(m.p, { descrizione: d, categoria: m.categoria, nuova: m.nuova, dopo: !!dopo });
 }
@@ -1404,8 +1441,8 @@ function vPreventivi() {
 }
 function faiPreventivo(forza, prova) {
   var P = S.prev || {}, t = (forza ? P.testo : S.prevTesto || '').trim(), chi = forza ? P.cliente : prova ? '' : (S.prevCliente || '').replace(/\s+/g, ' ').trim(), mk = forza ? P.piattaforma : prova ? '' : S.prevMk || '';
-  var manca = !forza && !prova && (!chi ? ['prevCliente', 'Scrivi il nome del cliente, o usa «Prova veloce»'] : !mk ? ['', 'Scegli la piattaforma, o usa «Prova veloce»'] : null) || !t && ['testoPrev', 'Scrivi prima cosa chiede'];
-  if (manca) { toast(manca[1], true); var el = document.getElementById(manca[0]) || document.querySelector('#prevMk button'); if (el) el.focus(); return; }
+  var manca = !forza && !prova && (!chi ? ['prevCliente', 'Scrivi il nome del cliente, o usa «Prova veloce»'] : !mk ? ['prevMk', 'Scegli la piattaforma, o usa «Prova veloce»'] : null) || !t && ['testoPrev', 'Scrivi prima cosa chiede'];
+  if (manca) { sbagliato(manca[0], manca[1], manca[0] === 'prevMk' ? function () { return S.prevMk; } : pieno); return; }
   if (!forza && P.toccato && !P.venduto && (!P.mandato || chi === P.cliente)) {   // modificato e non ancora chiuso: non si rifà da capo
     if (P.testo === t) { P.cliente = chi; P.piattaforma = mk; vai('preventivo'); return; }
     if (!P.mandato && !armato('prevNuovo')) { toast('Il preventivo aperto ha delle modifiche: tocca ancora per farne uno nuovo', true); return; }
@@ -1485,12 +1522,12 @@ function prevCampo(i, k, el) {
     if (r.uno != null && /^PREZZO DA INSERIRE/.test(r.disp)) { r.disp = r.disp.replace(/^PREZZO DA INSERIRE nel Listone( · )?/, ''); r.livello = /NON DISPONIBILE/.test(r.disp) ? 'rosso' : 'ok'; } }
   else if (k === 'base') { if (ok = !!v.trim()) r.base = v.trim(); }
   else r[k] = v.trim();
-  el.setAttribute('aria-invalid', !ok); el.style.borderColor = ok ? '' : 'var(--urgente)';
+  el.setAttribute('aria-invalid', !ok); if (ok) el.removeAttribute('data-err'); else el.setAttribute('data-err', k === 'qta' ? 'Scrivi un numero da 1 a 99' : k === 'base' ? 'Scrivi il nome' : 'Prezzo non valido, es. 7,50');
   prevAggiorna();
 }
 function prevAggiorna() { S.prev.toccato = true; prevConti(S.prev); prevSalva(); var c = document.getElementById('prevConti'); if (c) c.innerHTML = prevTotale(S.prev); }
-function prevSconto(el) { var n = prevNumero(el.value), ok = !el.value.trim() || n != null; el.setAttribute('aria-invalid', !ok); el.style.borderColor = ok ? '' : 'var(--urgente)'; if (ok) S.prev.sconto.v = n || 0; prevAggiorna(); }
-function prevTogli(i) { S.prev.righe.splice(i, 1); prevAggiorna(); disegna(); }
+function prevSconto(el) { var n = prevNumero(el.value), ok = !el.value.trim() || n != null; el.setAttribute('aria-invalid', !ok); if (ok) el.removeAttribute('data-err'); else el.setAttribute('data-err', 'Sconto non valido, es. 5 o 7,50'); if (ok) S.prev.sconto.v = n || 0; prevAggiorna(); }
+function prevTogli(i) { document.querySelectorAll('[data-err]').forEach(function (x) { x.removeAttribute('data-err'); }); S.prev.righe.splice(i, 1); prevAggiorna(); disegna(); }
 function prevTrovati() {
   var q = (S.prevCerca || '').trim(), L = listoneLocale(); if (!q) return '';
   return (L ? cercaLocale(q, L).slice(0, 6) : []).map(function (x) {
@@ -1832,7 +1869,7 @@ function apriCorreggi(k) {
     '<button class="btn largo" style="margin-top:16px" id="cSalva" onclick="salvaCorreggi(\'' + escJs(k) + '\')">Salva</button>';
   apriFoglio(h, 'Correggi');
 }
-function passo(id, d) { var el = document.getElementById(id); el.value = Math.max(0, (Number(el.value) || 0) + d); }
+function passo(id, d) { var el = document.getElementById(id); el.value = Math.max(0, (Number(el.value) || 0) + d); if (ERR[id]) segnaErrore(id); }
 function salvaCorreggi(k) {
   var p = PEZZI[k], motivo = document.getElementById('cMotivo').value, campi = [];
   [['tot', 'cTot'], ['roma', 'cRoma'], ['carta', 'cCarta'], ['note', 'cNote']].forEach(function (x) {
@@ -1841,7 +1878,8 @@ function salvaCorreggi(k) {
     if (x[0] === 'note' ? a.trim() !== da.trim() : Number(a) !== Number(da)) campi.push({ campo: x[0], da: x[0] === 'note' ? da : Number(da), a: x[0] === 'note' ? a : Number(a) });
   });
   if (!campi.length) { toast('Niente da cambiare', true); return; }
-  if (campi.some(function (c) { return c.campo !== 'note' && !(c.a >= 0 && c.a === Math.floor(c.a)); })) { toast('Scrivi numeri interi da 0 in su', true); return; }
+  var intero = function (el) { return el.value.trim() !== '' && Number(el.value) >= 0 && Number(el.value) % 1 === 0; }, no = ['cTot', 'cRoma', 'cCarta'].filter(function (id) { var el = document.getElementById(id); return el && el.value !== el.getAttribute('data-da') && !intero(el); })[0];
+  if (no) { sbagliato(no, 'Scrivi un numero intero da 0 in su', intero); return; }
   var msg = [], catena = Promise.resolve();
   campi.forEach(function (c) {
     catena = catena.then(function () { return apiScrivi('correggi', { scheda: p.scheda, riga: p.row, campo: c.campo, da: c.da, a: c.a, motivo: motivo }); })
@@ -2225,8 +2263,8 @@ function anteprimaRimborso() {
 }
 function salvaNotaConti() {
   var r = S.rigaConti, nota = document.getElementById('rcNota').value.trim(), ri = document.getElementById('rcRimb'), rimborso = ri ? numIt(ri.value) : 0;
-  if (ri && ri.value.trim() && !(rimborso > 0)) { toast('Importo del rimborso non valido', true); return; }
-  if (!nota && !rimborso) { toast('Scrivi la nota o l\'importo', true); return; }
+  if (ri && ri.value.trim() && !(rimborso > 0)) { sbagliato('rcRimb', 'Importo non valido, es. 5,25', function (el) { return !el.value.trim() || numIt(el.value) > 0; }); return; }
+  if (!nota && !rimborso) { sbagliato('rcNota', ri ? 'Scrivi la nota o l\'importo' : 'Scrivi la nota', function (el) { return pieno(el) || ri && pieno(ri); }); return; }
   var k = 'nota|' + r.scheda + '|' + r.riga + '|' + r.descrizione;
   var d = { scheda: r.scheda, riga: r.riga, descrizione: r.descrizione, nota: nota, rimborso: rimborso || '', idOp: idOpDi(k) };
   finche('rcSalva', 'Salvo…', function () { return contaScrivi('registroNota', d); }).then(function (x) {
@@ -2291,22 +2329,25 @@ function apriNuovaRiga(pref) {
   disegnaNuovaRiga();
 }
 function leggiNuovaRiga() {
-  ['importo', 'spese', 'descrizione', 'note', 'data'].forEach(function (k) { var el = document.getElementById('nr_' + k); if (el) S.nr[k] = el.value; });
+  ['importo', 'spese', 'descrizione', 'note', 'data', 'categoria', 'marketplace'].forEach(function (k) { var el = document.getElementById('nr_' + k); if (el && el.matches('input')) S.nr[k] = el.value; });
 }
-function sceltaNr(campo, v) { leggiNuovaRiga(); S.nr[campo] = v; disegnaNuovaRiga(); }
-function altroNr(campo, domanda) { leggiNuovaRiga(); var v = prompt(domanda); if (v && v.trim()) { S.nr[campo] = v.trim(); disegnaNuovaRiga(); } }
+function sceltaNr(campo, v) { leggiNuovaRiga(); S.nr[campo] = v; if (S.nr.altro) S.nr.altro[campo] = false; disegnaNuovaRiga(); }
+/** «Altro…»: un campo sotto i bottoni; quello che si scrive è già la scelta */
+function altroNr(campo) { leggiNuovaRiga(); (S.nr.altro = S.nr.altro || {})[campo] = true; S.nr[campo] = ''; disegnaNuovaRiga(); document.getElementById('nr_' + campo).focus(); }
 function disegnaNuovaRiga() {
   var n = S.nr, ca = dato('categorie', function () { return conta('categorie'); });
   var cats = (ca ? ca.categorie.map(function (x) { return x[0]; }) : ['Gormiti']).slice(0, 10), mks = (ca ? ca.marketplace.map(function (x) { return x[0]; }) : MARKETPLACE).slice(0, 9);
-  if (cats.indexOf(n.categoria) < 0) cats.push(n.categoria); if (n.marketplace && mks.indexOf(n.marketplace) < 0) mks.push(n.marketplace);
+  var al = n.altro || {};
+  if (!al.categoria && cats.indexOf(n.categoria) < 0) cats.push(n.categoria); if (!al.marketplace && n.marketplace && mks.indexOf(n.marketplace) < 0) mks.push(n.marketplace);
   var chips = function (campo, lista, domanda) {
-    return '<div class="chips">' + lista.map(function (x) { return '<button class="chip' + (n[campo] === x ? ' on' : '') + '" onclick="sceltaNr(\'' + campo + '\',\'' + escJs(x) + '\')">' + esc(x) + '</button>'; }).join('') +
-      '<button class="chip" onclick="altroNr(\'' + campo + '\',\'' + domanda + '\')">Altro…</button></div>';
+    return '<div class="chips" id="ch_' + campo + '">' + lista.map(function (x) { return '<button class="chip' + (!al[campo] && n[campo] === x ? ' on' : '') + '" onclick="sceltaNr(\'' + campo + '\',\'' + escJs(x) + '\')">' + esc(x) + '</button>'; }).join('') +
+      '<button class="chip' + (al[campo] ? ' on' : '') + '" onclick="altroNr(\'' + campo + '\')">Altro…</button></div>' +
+      (al[campo] ? '<input class="campo" style="margin-top:10px" id="nr_' + campo + '" aria-label="' + domanda + '" placeholder="' + domanda + '" value="' + esc(n[campo]) + '">' : '');
   };
   var acq = n.tipo === 'Acquisto';
   var h = '<div class="seg">' + TIPI_RIGA.map(function (t) { return '<button class="' + (n.tipo === t ? 'on' : '') + '" onclick="sceltaNr(\'tipo\',\'' + t + '\')">' + t + '</button>'; }).join('') + '</div>' +
-    '<label class="lab">Categoria</label>' + chips('categoria', cats, 'Categoria nuova?') +
-    '<label class="lab">Dove</label>' + chips('marketplace', mks, 'Dove?') +
+    '<label class="lab">Categoria</label>' + chips('categoria', cats, 'Categoria nuova') +
+    '<label class="lab">Dove</label>' + chips('marketplace', mks, 'Scrivi dove') +
     '<label class="lab" for="nr_descrizione">Descrizione</label><input class="campo" id="nr_descrizione" value="' + esc(n.descrizione) + '" placeholder="' + (acq ? 'es. lotto Ben 10' : n.tipo === 'Rimborso' ? 'es. Rimborso: lotto Bakugan (16/08)' : 'es. Omnitrix Ben 10') + '">' +
     '<div class="due"><div><label class="lab" for="nr_importo">' + (acq ? 'Costo' : n.tipo === 'Rimborso' ? 'Rimborsato' : 'Incasso') + '</label><input class="campo" id="nr_importo" inputmode="decimal" placeholder="0,00" value="' + esc(n.importo) + '"></div>' +
     '<div><label class="lab" for="nr_spese">Spese (fee, spedizione)</label><input class="campo" id="nr_spese" inputmode="decimal" placeholder="facoltative" value="' + esc(n.spese) + '"></div></div>' +
@@ -2320,10 +2361,12 @@ function disegnaNuovaRiga() {
 function salvaNuovaRiga() {
   leggiNuovaRiga();
   var n = S.nr, imp = numIt(n.importo), sp = n.spese.trim() ? numIt(n.spese) : 0;
-  if (!n.descrizione.trim()) { toast('Scrivi la descrizione', true); return; }
-  if (!n.marketplace) { toast('Scegli dove', true); return; }
-  if (!(imp > 0)) { toast('Scrivi l\'importo', true); return; }
-  if (!(sp >= 0)) { toast('Spese non valide', true); return; }
+  n.categoria = n.categoria.trim(); n.marketplace = n.marketplace.trim();
+  if (!n.categoria) { sbagliato('nr_categoria', 'Scrivi la categoria', pieno); return; }
+  if (!n.marketplace) { if (n.altro && n.altro.marketplace) sbagliato('nr_marketplace', 'Scrivi dove', pieno); else sbagliato('ch_marketplace', 'Scegli dove', function () { return S.nr.marketplace || S.nr.altro && S.nr.altro.marketplace; }); return; }
+  if (!n.descrizione.trim()) { sbagliato('nr_descrizione', 'Scrivi la descrizione', pieno); return; }
+  if (!(imp > 0)) { sbagliato('nr_importo', 'Scrivi l\'importo, es. 7,50', function (el) { return numIt(el.value) > 0; }); return; }
+  if (!(sp >= 0)) { sbagliato('nr_spese', 'Spese non valide, es. 2,90', function (el) { return !el.value.trim() || numIt(el.value) >= 0; }); return; }
   n.idOp = n.idOp || nuovoId();
   var riga = { tipo: n.tipo, categoria: n.categoria, marketplace: n.marketplace, descrizione: n.descrizione, importo: imp, spese: sp || '', data: n.data || oggiIso(), note: n.note, idOp: n.idOp };
   contaScrivi('riga', riga).then(function (x) {
@@ -2734,8 +2777,8 @@ function formNuovoAnnuncio() {
 function salvaNuovoAnnuncio() {
   var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; };
   var d = { appunti: v('naAppunti'), prezzo: v('naPrezzo'), categoria: v('naCat'), condizione: v('naCond'), spedizione: v('naSped'), genera: document.getElementById('naGenera').checked, idOp: S.naId };
-  if (d.appunti.length < 3) return toast('Scrivi gli appunti', true);
-  if (!/^\d+([.,]\d{1,2})?$/.test(d.prezzo)) return toast('Scrivi il prezzo, es. 15 o 12,50', true);
+  if (d.appunti.length < 3) return sbagliato('naAppunti', 'Scrivi gli appunti', function (el) { return el.value.trim().length >= 3; });
+  if (!/^\d+([.,]\d{1,2})?$/.test(d.prezzo)) return sbagliato('naPrezzo', 'Scrivi il prezzo, es. 15 o 12,50', function (el) { return /^\d+([.,]\d{1,2})?$/.test(el.value.trim()); });
   finche('naSalva', d.genera ? 'Genero i testi…' : 'Scrivo…', function () { return annP('nuovo', d, true); }).then(function (o) {
     dimentica('annMaster'); S.annAperta = o;
     toast(o.sku + (o.giaScritta ? ': era già nel Master, non l\'ho scritto due volte' : d.genera ? (o.titoloE ? ': testi pronti' : ': genero i testi, ti avviso quando sono pronti') : ': scritto nel Master'));
@@ -3202,10 +3245,11 @@ function disegnaRegistra() {
   var h = '<div class="seg"><button class="' + (v ? 'on' : '') + '" onclick="S.reg.tipo=\'vendita\';disegnaRegistra()">Vendita</button><button class="' + (!v ? 'on' : '') + '" onclick="S.reg.tipo=\'arrivo\';disegnaRegistra()">Arrivo</button>' +
     '<button onclick="chiudiFoglio();setTimeout(function(){vai(\'vendite\',\'preventivi\')},50)">Preventivo</button><button onclick="apriNuovaRiga()">Altro</button></div>';
   if (v) {
-    var mks = MARKETPLACE.slice(); if (r.mk && mks.indexOf(r.mk) < 0) mks.push(r.mk);
-    h += '<label class="lab">Dove l\'hai venduta</label><div class="chips">' + mks.map(function (m) {
-      return '<button class="chip' + (r.mk === m ? ' on' : '') + '" onclick="S.reg.mk=\'' + escJs(m) + '\';leggiCampiReg();disegnaRegistra()">' + esc(m) + '</button>';
-    }).join('') + '<button class="chip" onclick="altroMk()">Altro…</button></div>';
+    var mks = MARKETPLACE.slice(); if (!r.altro && r.mk && mks.indexOf(r.mk) < 0) mks.push(r.mk);
+    h += '<label class="lab">Dove l\'hai venduta</label><div class="chips" id="reg_mk">' + mks.map(function (m) {
+      return '<button class="chip' + (!r.altro && r.mk === m ? ' on' : '') + '" onclick="leggiCampiReg();S.reg.altro=false;S.reg.mk=\'' + escJs(m) + '\';disegnaRegistra()">' + esc(m) + '</button>';
+    }).join('') + '<button class="chip' + (r.altro ? ' on' : '') + '" onclick="altroMk()">Altro…</button></div>' +
+      (r.altro ? '<input class="campo" style="margin-top:10px" id="regMk" aria-label="Dove l\'hai venduta" placeholder="Scrivi dove" value="' + esc(r.mk) + '">' : '');
   }
   h += '<label class="lab" for="regTesto">' + (v ? 'Cosa hai venduto, scritto o dettato' : 'Cosa è arrivato, scritto o dettato') + '</label>' +
     '<div style="display:flex;gap:8px;align-items:flex-start"><textarea class="campo" id="regTesto" placeholder="' + (v ? 'es. gheos 1s, noctis carta' : 'es. Gheos, Trematerra x2, Noctis 1S + carta') + '">' + esc(r.testo) + '</textarea>' +
@@ -3217,10 +3261,10 @@ function disegnaRegistra() {
   apriFoglio(h, 'Registra');
 }
 function leggiCampiReg() {
-  var t = document.getElementById('regTesto'), i = document.getElementById('regIncasso');
-  if (t) S.reg.testo = t.value; if (i) S.reg.incasso = i.value;
+  var t = document.getElementById('regTesto'), i = document.getElementById('regIncasso'), m = document.getElementById('regMk');
+  if (m) S.reg.mk = m.value; if (t) S.reg.testo = t.value; if (i) S.reg.incasso = i.value;
 }
-function altroMk() { leggiCampiReg(); var m = prompt('Dove l\'hai venduta?'); if (m && m.trim()) { S.reg.mk = m.trim(); disegnaRegistra(); } }
+function altroMk() { leggiCampiReg(); S.reg.altro = true; S.reg.mk = ''; disegnaRegistra(); document.getElementById('regMk').focus(); }
 /** scritto nel Registro o caricato: la bozza da cui veniva non serve più */
 function bozzaFatta() {
   var r = S.regAnt; if (!r) return;
@@ -3241,11 +3285,12 @@ function detta() {
 function leggiRegistra() {
   leggiCampiReg();
   var r = S.reg, testo = r.testo.trim();
-  if (!testo) { toast('Scrivi prima i pezzi', true); return; }
+  if (!testo) { sbagliato('regTesto', 'Scrivi prima i pezzi', pieno); return; }
   if (r.tipo === 'vendita') {
     var inc = Math.round(Number(String(r.incasso).replace('€', '').replace(/\s/g, '').replace(',', '.')) * 100) / 100;
-    if (!r.mk) { toast('Scegli dove l\'hai venduta', true); return; }
-    if (!(inc > 0)) { toast('Scrivi l\'incasso per la riga del Registro', true); return; }
+    r.mk = r.mk.trim();
+    if (!r.mk) { if (r.altro) sbagliato('regMk', 'Scrivi dove l\'hai venduta', pieno); else sbagliato('reg_mk', 'Scegli dove l\'hai venduta', function () { return S.reg.mk || S.reg.altro; }); return; }
+    if (!(inc > 0)) { sbagliato('regIncasso', 'Scrivi l\'incasso per la riga del Registro', function (el) { return numIt(el.value) > 0; }); return; }
     if (!CFG.conta) { toast('Per scrivere nel Registro collega la Contabilità da Impostazioni', true); return; }
     S.registra = { marketplace: r.mk, incasso: inc, testo: testo, idOp: r.idOp = r.idOp || nuovoId(), data: oggiIso(), prev: r.prev };   // stessa bozza = stesso idOp: riaperta dopo una risposta persa non si scrive due volte
   } else S.registra = null;

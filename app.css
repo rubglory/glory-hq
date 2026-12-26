@@ -622,3 +622,9 @@ html[data-tema="chiaro"] button.voce:active, html[data-tema="chiaro"] a.voce:act
 #tira span { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #1c1917; border-top-color: transparent; }
 #tira.pronto span { border-color: var(--ambra); border-top-color: transparent; }
 #tira.gira span { animation: gira .7s linear infinite; }
+
+/* Errori nei campi: bordo, frase sotto e una scossa */
+.campo[aria-invalid="true"] { border-color: var(--urgente); }
+p.msg-err { margin: 6px 0 0; } .pm > .msg-err { grid-column: 1 / -1; }
+.trema { animation: trema .3s; }
+@keyframes trema { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
