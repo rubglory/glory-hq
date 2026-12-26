@@ -184,7 +184,7 @@ function euroTondo(n) { return Math.abs(n) >= 100 ? euro(Math.round(n), 0) : eur
 function norm(s) { return String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 /** annulla: funzione che torna indietro (solo dove il server lo sa fare): aggiunge il bottone «Annulla» */
 function toast(m, err, annulla) {
-  if (err) { clearTimeout(tVibra); if (toccoQuando && performance.now() - toccoQuando < 30000) vibra([40, 60, 40]); }   // solo se l'ha chiesto un dito, non per un dato in sottofondo
+  if (err) { clearTimeout(tVibra); if (toccoQuando && performance.now() - toccoQuando < 30000) vibra(VIBRA.errore); }   // solo se l'ha chiesto un dito, non per un dato in sottofondo
   var t = document.getElementById('toast'); t.textContent = m; t.className = 'toast su' + (err ? ' err' : '');
   if (annulla) {
     var b = document.createElement('button'); b.id = 'toastAnnulla'; b.type = 'button'; b.textContent = 'Annulla'; b.onclick = annulla; t.appendChild(b); t.className += ' con';
@@ -463,12 +463,19 @@ function fermaRulli(el) { el.textContent = el._rulli.t; el._rulli = null; }
 var INVII = {}, tocco = null, toccoQuando = 0, tVibra = null;
 var SENZA_ATTESA = /^(anteprima|inArrivo|ping|notificaLetta)$/;   // POST che non sono una scrittura chiesta col dito
 var PICCOLI = '.interr, .stella, .spunta, .passo .btn2, .passo-mini button';
+/* Vibrazione (dalla 2026-12-26.6): i valori stanno solo qui. forze: nome, al tocco, alla conferma del server; quale lo sceglie Ruben in Sistema (CFG.vibra).
+ * Al tocco vibrano da soli i bottoni che scrivono (blocca) e quelli in IMPORTANTI. Menu, sezioni e scorrimento: niente */
+var VIBRA = { forze: [['Leggera', 20, 35], ['Media', 30, 50], ['Forte', 45, 80], ['Molto forte', 70, 120]], errore: [60, 80, 60], passo: 12 };
+var IMPORTANTI = '.interr, .stella, [onclick^="leggiRegistra"], [onclick^="faiPreventivo"], [onclick^="aggiornaPacchi"], [onclick^="listoneLocale(true)"], [onclick^="riprova"]', vibrato = false;
+function forza() { return VIBRA.forze[CFG.vibra] || VIBRA.forze[1]; }
+function vibraTocco() { vibrato = true; vibra(forza()[1]); }
 function vibra(come) { try { if (navigator.vibrate) navigator.vibrate(come); } catch (e) {} }
 document.addEventListener('click', function (ev) {
   var b = ev.target.closest && ev.target.closest('button'); if (!b) return;
   if (!confermato(b)) { ev.stopImmediatePropagation(); ev.preventDefault(); return; }
   tocco = b; toccoQuando = performance.now(); setTimeout(function () { if (tocco === b) tocco = null; }, 0);
-  if (b.matches(PICCOLI)) vibra(10);
+  vibrato = !!b._ok;   // scorri e tieni premuto hanno già vibrato arrivando in fondo
+  if (b.matches(IMPORTANTI)) vibraTocco(); else if (b.matches(PICCOLI)) vibra(VIBRA.passo);
 }, true);
 function chiaveInvio(b) { return b.id + '|' + b.getAttribute('onclick'); }
 function spegni(b, testo) {
@@ -483,7 +490,7 @@ function accendi(b) {
 /** b: il bottone o il suo id. testo: cosa scrivere mentre lavora, per le attese lunghe */
 function blocca(b, testo) {
   if (typeof b === 'string') b = document.getElementById(b);
-  if (b && b === tocco) tocco = null;
+  if (b && b === tocco) { tocco = null; if (!vibrato) vibraTocco(); }
   var k = b && chiaveInvio(b); if (!b || INVII[k]) return function () {};
   INVII[k] = { testo: testo }; spegni(b, testo);
   return function (ok) {
@@ -491,7 +498,7 @@ function blocca(b, testo) {
     var tutti = Array.prototype.filter.call(document.querySelectorAll('[data-invio]'), function (x) { return x !== b && chiaveInvio(x) === k; }).concat(b);
     tutti.forEach(function (x) { x.removeAttribute('aria-busy'); if (x._era.html != null) x.innerHTML = x._era.html; if (ok) x.setAttribute('data-invio', 'ok'); else accendi(x); });
     if (!ok) return;   // l'errore lo dice toast(), che fa anche vibrare
-    clearTimeout(tVibra); if (!b.matches(PICCOLI)) tVibra = setTimeout(function () { vibra(20); }, 40);   // se subito dopo arriva un errore vince quello
+    clearTimeout(tVibra); tVibra = setTimeout(function () { vibra(forza()[2]); }, 40);   // se subito dopo arriva un errore vince quello
     var giri = 0;
     setTimeout(function fine() { if (S.inCorso && giri++ < 50) setTimeout(fine, 200); else tutti.forEach(accendi); }, 900);   // e finché non sono arrivati i dati nuovi: sotto c'è ancora la lista vecchia
   };
@@ -507,7 +514,7 @@ function riblocca() {
 var ERR = {};
 function sbagliato(id, msg, giusto, fermoLi) {
   var el = document.getElementById(id); if (!el) { toast(msg, true); return; }
-  ERR[id] = { msg: msg, giusto: giusto }; segnaErrore(id); vibra([40, 60, 40]);
+  ERR[id] = { msg: msg, giusto: giusto }; segnaErrore(id); vibra(VIBRA.errore);
   el.classList.remove('trema'); void el.offsetWidth; el.classList.add('trema');
   if (fermoLi) return;
   (el.matches('input, textarea, select') ? el : el.querySelector('button') || el).focus({ preventScroll: true });
@@ -573,7 +580,7 @@ function confermato(b) {
       if (x0 > c.right + 16) { q._dito = performance.now() + 5000; return; }   // si parte dal cursore: altrove è solo un tocco
     }
     b = q; b.setAttribute('data-presa', ''); b.classList.add('preso'); b.classList.remove('invito');
-    if (b.dataset.tieni) t = setTimeout(function () { fatto = true; b.classList.add('pieno'); vibra(30); }, TIENI_MS);
+    if (b.dataset.tieni) t = setTimeout(function () { fatto = true; b.classList.add('pieno'); vibraTocco(); }, TIENI_MS);
     try { b.setPointerCapture(e.pointerId); } catch (x) {}
   });
   document.addEventListener('pointermove', function (e) {
@@ -582,7 +589,7 @@ function confermato(b) {
     if (e.clientY < r.top - 48 || e.clientY > r.bottom + 48 || b.dataset.tieni && (e.clientX < r.left - 16 || e.clientX > r.right + 16)) { molla(); return; }   // il dito è uscito: ci ha ripensato
     if (b.dataset.tieni) return;
     var dx = Math.max(0, Math.min(largo, e.clientX - x0)), ora = dx > largo * .95; b.style.setProperty('--x', dx + 'px');
-    if (ora !== fatto) { fatto = ora; b.classList.toggle('pieno', ora); if (ora) vibra(30); }
+    if (ora !== fatto) { fatto = ora; b.classList.toggle('pieno', ora); if (ora) vibraTocco(); }
   });
   document.addEventListener('pointerup', function () {
     if (!b) return;
@@ -1367,7 +1374,7 @@ function aggiornaQui() {
   document.addEventListener('touchend', function () {
     if (y0 === null) return;
     if (dy <= 110) { via(); return; }
-    y0 = null; dy = 0; t.className = 'gira'; t.style.transform = ''; aggiornaQui();
+    y0 = null; dy = 0; t.className = 'gira'; t.style.transform = ''; vibraTocco(); aggiornaQui();
     var giri = 0; setTimeout(function fine() { if (S.inCorso && giri++ < 100) setTimeout(fine, 200); else via(); }, 500);
   });
   document.addEventListener('touchcancel', function () { if (y0 !== null) via(); });
@@ -3075,7 +3082,7 @@ function spostaNum(d) {
 /** cambia il periodo di Numeri: il nome entra dal verso giusto e il telefono fa un colpetto */
 function meseNum(a, me) {
   var p = S.num, m = S.dati.numeri; if (!m.periodi[a + '-' + me] || p.a === a && p.m === me) return;
-  vibra(12); S.num = { a: a, m: me }; disegna();
+  vibra(VIBRA.passo); S.num = { a: a, m: me }; disegna();
   entra(document.querySelector('.periodo .lab'), a * 13 + me > p.a * 13 + p.m ? 1 : -1, 200);
 }
 /** il dito sul grafico sceglie il mese; se invece va su o giù la pagina scorre (touch-action: pan-y). Il tocco semplice è l'onclick della barra */
@@ -3170,6 +3177,13 @@ function erroriBox() {
   return h + '<div class="azioni" style="padding:4px 16px 8px"><button class="btn2" onclick="copiaErrori()">Copia la lista</button>' + (nuovi ? '<button class="btn2" onclick="erroriVisti(this)">Segna come visti</button>' : '') + '</div>';
 }
 /** tempi delle chiamate dell'app (dalla 2026-12-24.6) */
+/** quanto forte vibra questo telefono: toccando una scelta si sentono il tocco e poi la conferma */
+function vibraBox() {
+  if (!colDito()) return '';
+  return '<h2 class="sez">Vibrazione</h2><p class="nota">Tocca per provarla: prima il tocco, poi la conferma di Google. Vale su questo telefono.</p><div class="seg" style="margin:0 16px 8px">' + VIBRA.forze.map(function (x, i) {
+    return '<button aria-pressed="' + (x === forza()) + '" class="' + (x === forza() ? 'on' : '') + '" onclick="scegliVibra(' + i + ')">' + x[0] + '</button>'; }).join('') + '</div>';
+}
+function scegliVibra(i) { CFG.vibra = i; salvaCfg(); disegna(); vibra([forza()[1], 400, forza()[2]]); }
 function tempiBox() {
   var r = tempiRiassunto(), h = '<h2 class="sez">Tempi dell\'app</h2>';
   if (!r.chiamate.length) return h + '<p class="nota">Ancora nessuna misura.</p>';
@@ -3218,7 +3232,7 @@ function vSistema() {
   if (date.length) h += '<h2 class="sez">Date da ricordare</h2>' + date.map(function (s) {
     return '<div class="data-riga"><span>' + esc(s.nome) + '</span><span class="g' + (s.giorni <= 30 ? ' vicina' : '') + '">' + esc(s.data) + '</span></div>';
   }).join('');
-  return h + emailBox() + erroriBox() + tempiBox() + vecchio('sistema');
+  return h + vibraBox() + emailBox() + erroriBox() + tempiBox() + vecchio('sistema');
 }
 /** Lettura delle email (dalla 2026-12-24.21): quello che prima si leggeva nel registro dell'editor */
 var PROVE_EMAIL = { vinted: 'Vinted', pacchi: 'Pacchi', subito: 'Subito', wallapop: 'Wallapop' };
