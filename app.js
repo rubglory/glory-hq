@@ -32,6 +32,7 @@ var S = {
   num: null, cerca: '', cercaRis: null, apertoPezzo: 0, tuttiControlli: false, armato: null,
   prop: null, registra: null, prev: null, feedbackScelta: {}, spediti: {},
   notif: { lista: [], quando: 0, carica: false },
+  punti: {},   // schermata → scorrimento, per ritrovarlo tornando
   vPorta: {}   // versione con cui ha risposto ogni porta ('api', 'dati')
 };
 var ICO = {
@@ -578,13 +579,16 @@ function vai(dove, sotto) {
   var h = '#' + dove + (sotto ? '/' + sotto : '');
   if (tTorna) { poi = h; return; }   // sta tornando indietro: ci va appena arriva, vale l'ultimo tocco
   if (h === location.hash) { window.scrollTo(0, 0); return; }
-  var da = leggiHash().vista, liv = history.state && history.state.v || 0, trA = TAB.indexOf(dove) >= 0 && TAB.indexOf(da) >= 0 && da !== 'oggi';
+  var da = leggiHash(), st = history.state || {}, liv = st.v || 0, trA = TAB.indexOf(dove) >= 0 && TAB.indexOf(da.vista) >= 0 && da.vista !== 'oggi';
   if (dove === 'oggi' && liv) { poi = h; torna(liv); return; }
-  if (trA) history.replaceState({ v: liv || 1 }, '', h); else history.pushState({ v: liv + 1 }, '', h);
+  if (trA && !da.sotto && sotto && dove === da.vista && !CON_SCHEDE.test(dove)) history.pushState({ v: liv + 1, dentro: 1 }, '', h);   // da Numeri a Registro e conti: Indietro torna a Numeri
+  else if (trA && st.dentro && !st.foglio) { poi = h; torna(); return; }   // prima si esce, così Indietro porta a Oggi come dalle altre sezioni
+  else if (trA) history.replaceState({ v: liv || 1 }, '', h); else history.pushState({ v: liv + 1 }, '', h);
   instrada();
 }
 /* history.state.v = quante voci ci sono sopra Oggi. Tornare indietro è asincrono: finché non arriva popstate un altro vai() aspetta in «poi» */
-var tTorna = null, poi = null;
+var tTorna = null, poi = null, CON_SCHEDE = /^(vendite|annunci)$/;
+history.scrollRestoration = 'manual';   // il punto in cui si era lo rimette instrada()
 function torna(n) {
   if (tTorna) return;
   tTorna = setTimeout(function () { var h = poi; tTorna = poi = null; if (h) { history.replaceState(history.state, '', h); instrada(); } }, 700);   // non c'era niente dietro
@@ -603,9 +607,11 @@ function instrada() {
   var ven = h.vista === 'vendite' && h.sotto.match(/^spedire\/([\w-]+)(?:\/([\w-]+))?$/);   // da una notifica: quella vendita (dalla 2026-12-25.11)
   if (ven) { history.replaceState(history.state, '', '#vendite/spedire'); h.sotto = 'spedire'; setTimeout(function () { apriVendita(ven[1], ven[2]); }, 0); }
   if (S.vista !== h.vista || S.sotto !== h.sotto) S.armato = null;
-  if (S.vista !== h.vista) window.scrollTo(0, 0);
+  var qui = h.vista + '/' + h.sotto, cambia = S.schermata && S.schermata !== qui && !(S.vista === h.vista && CON_SCHEDE.test(h.vista));
+  if (cambia) S.punti[S.schermata] = window.scrollY;
   S.vista = h.vista; S.sotto = h.sotto; scordaErrori();
   disegna();
+  if (cambia) window.scrollTo(0, S.torna && S.punti[qui] || 0);   // tornando si ritrova il punto in cui si era
 }
 window.addEventListener('popstate', function () {
   var p = poi; clearTimeout(tTorna); tTorna = poi = null;
@@ -2499,7 +2505,7 @@ function apriVeb(i) {
   h += '</div>' + (o.spedito === 'Roma' && o.tipo !== 'carta' && o.tipo !== 'lotto' ? '<p class="aiuto">«Spedito da casa» rimette +1 su ROMA, come il bottone dell\'email.</p>' : '');
   apriFoglio(h, 'Vendita eBay · riga ' + o.r);
 }
-function cercaPezzoVeb() { var o = S.vebAperta; chiudiFoglio(); S.cerca = o.riga; S.cercaRis = null; vai('magazzino'); }
+function cercaPezzoVeb() { var o = S.vebAperta; chiudiFoglio(); S.cerca = o.riga; S.cercaRis = null; S.punti['magazzino/'] = 0; vai('magazzino'); }
 function vebCambiate() { Object.keys(S.quando).forEach(function (k) { if (/^veb:/.test(k)) dimentica(k); }); }
 
 // ---------- Storico (con la ricerca; su PC in tabella) ----------
