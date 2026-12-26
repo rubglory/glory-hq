@@ -1262,6 +1262,7 @@ function apriFoglio(html, titolo) {
   if (!fogloAperto()) {
     history.pushState({ v: (history.state && history.state.v || 0) + 1, foglio: 1 }, '', location.hash);
     document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden';
+    S.fotoDa = S.toccata && { riga: S.toccata, titolo: titolo }; volaFoto(true);
   }
 }
 function indietro() { if (fogloAperto()) torna(); }
@@ -1871,13 +1872,16 @@ function risultatiLocali() {
 }
 function apriPezzo(i) {
   var p = S.risMag && S.risMag[i]; if (!p) return;
-  var riga = document.querySelector('#vista [onclick="apriPezzo(' + i + ')"] .mini');
   apriFoglio(schedaPezzo(p), p.nome);
-  S.fotoDa = riga && { riga: riga, titolo: p.nome }; volaFoto(true);
 }
+// la miniatura della riga appena toccata: se apre una finestra con la foto grande, è quella che cresce. Vale per ogni riga con una foto vera, senza altro codice
+document.addEventListener('click', function (e) {
+  var r = e.target.closest && e.target.closest('#vista .voce, #vista tr[onclick], #vista .card'), m = r && r.querySelector('.mini'), i = m && m.querySelector('img');
+  S.toccata = i && i.complete && i.naturalWidth ? m : null; setTimeout(function () { S.toccata = null; }, 0);
+}, true);
 /** la miniatura della riga cresce fino alla foto della scheda, e tornando rifà la strada. Vola una copia: la scheda sotto è già quella vera */
 function volaFoto(apre) {
-  var x = S.fotoDa, f = document.getElementById('foglio'), g = f.querySelector('.mini.xl'); if (!apre) S.fotoDa = null;
+  var x = S.fotoDa, f = document.getElementById('foglio'), g = f.querySelector('.mini.xl'); if (!apre) S.fotoDa = null; if (g && !g.querySelector('img')) return;
   if (!x || !g || !x.riga.isConnected || S.foglio !== x.titolo || fermo() || !g.animate) return;
   var r = x.riga.getBoundingClientRect(), b = g.getBoundingClientRect(), q = f.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > window.innerHeight) return;
   var sx = apre ? b.left - q.left + f.offsetLeft : b.left, su = apre ? b.top - q.top + f.offsetTop : b.top;   // aprendo la finestra sta ancora salendo: conta dove arriva
@@ -1886,7 +1890,7 @@ function volaFoto(apre) {
   document.body.appendChild(c); g.style.visibility = 'hidden';
   var piccola = { transform: 'translate(' + (r.left - sx) + 'px,' + (r.top - su) + 'px) scale(' + r.width / b.width + ')' }, grande = { transform: 'none' };
   var via = function () { c.remove(); g.style.visibility = ''; };
-  c.animate(apre ? [piccola, grande] : [grande, piccola], { duration: 250, easing: 'cubic-bezier(.2, .8, .3, 1)' }).finished.then(via, via);
+  c.animate(apre ? [piccola, grande] : [grande, piccola], { duration: 260, easing: CURVA }).finished.then(via, via);
 }
 function schedaPezzo(p) {
   var n = function (x) { return x == null ? '–' : x; };
