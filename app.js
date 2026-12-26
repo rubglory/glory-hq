@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-26.1';
+var VERSIONE_APP = '2026-12-26.2';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-25.15', dati: '2026-12-24.16' };   // api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -120,23 +120,31 @@ function tempiRiassunto() {
 }
 function sec(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
 
-/** dato da mostrare subito (ultima copia sul telefono) e da aggiornare in sottofondo */
+/** dato da mostrare subito (ultima copia sul telefono) e da aggiornare in sottofondo.
+ *  Dopo un errore riprova da solo aspettando ATTESE secondi, poi si ferma (dalla 2026-12-26.2): il conto riparte con «Riprova», cambiando schermata, tornando nell'app o quando torna la rete */
+var ATTESE = [5, 15, 45, 120];
 function dato(chiave, prendi, forza) {
   if (!S.dati[chiave]) {
     try { var c = JSON.parse(localStorage.getItem('gd:' + chiave) || 'null'); if (c) { S.dati[chiave] = c.v; S.quando[chiave] = c.t; } } catch (e) {}
   }
-  var fresco = S.quando[chiave] && Date.now() - S.quando[chiave] < 45000 && !S.carica[chiave + ':err'];
+  var err = S.carica[chiave + ':err'], fresco = err ? Date.now() < err.dopo : S.quando[chiave] && Date.now() - S.quando[chiave] < 45000;
   if ((forza || !fresco) && !S.carica[chiave]) {
     S.carica[chiave] = prendi().then(function (v) {
       S.dati[chiave] = v; S.quando[chiave] = Date.now(); delete S.carica[chiave + ':err'];
       try { localStorage.setItem('gd:' + chiave, JSON.stringify({ v: v, t: Date.now() })); } catch (e) {}
-    }, function (e) { S.carica[chiave + ':err'] = e; if (e.chiave) toast(e.message, true); })
+    }, function (e) {
+      var prima = S.carica[chiave + ':err'], att = e.chiave ? 0 : ATTESE[prima ? prima.volte : 0];
+      e.volte = prima ? prima.volte + 1 : 1; e.dopo = att ? Date.now() + att * 1000 : Infinity; S.carica[chiave + ':err'] = e;
+      if (att) setTimeout(function () { if (S.carica[chiave + ':err'] === e) disegna(); }, att * 1000 + 50);
+      if (e.chiave) toast(e.message, true);
+    })
       .then(function () { delete S.carica[chiave]; badge(); disegna(); });
   }
   return S.dati[chiave];
 }
 function erroreDi(chiave) { return S.carica[chiave + ':err']; }
-function dimentica(chiave) { delete S.quando[chiave]; }
+function dimentica(chiave) { delete S.quando[chiave]; delete S.carica[chiave + ':err']; }
+function scordaErrori() { Object.keys(S.carica).forEach(function (k) { if (/:err$/.test(k)) delete S.carica[k]; }); }
 
 function attesa(d) {
   S.inCorso = Math.max(0, S.inCorso + d);
@@ -355,15 +363,16 @@ function giroFotoEbay() {
 function plur(n, uno, tanti) { return n + ' ' + (n === 1 ? uno : tanti); }
 function vecchio(chiave) {
   var t = S.quando[chiave], e = erroreDi(chiave);
-  if (e && t) return '<div class="vecchio">' + esc(e.message) + ' · dati delle ' + parti(new Date(t)).ora + '</div>';
+  if (e && S.dati[chiave]) return '<div class="vecchio">' + esc(e.message) + ' · ' + (t ? 'dati delle ' + parti(new Date(t)).ora : 'dati di prima') + (e.chiave ? '' : '. ' + riprovo(e) + ' <button class="btn-testo" style="padding:0" onclick="riprova()">Riprova</button>') + '</div>';
   return '';
 }
 function erroreBox(chiave, testo) {
   var e = erroreDi(chiave);
   if (!e) return '<div class="caricamento">' + (testo || 'Un momento…') + '</div>';
-  return '<div class="errore-box">' + esc(e.message) + (e.chiave ? '<br><a class="btn2" href="#impostazioni">Impostazioni</a>' : '<br><button class="btn2" onclick="riprova(\'' + chiave + '\')">Riprova</button>') + '</div>';
+  return '<div class="errore-box">' + esc(e.message) + (e.chiave ? '<br><a class="btn2" href="#impostazioni">Impostazioni</a>' : '<br>' + riprovo(e) + '<br><button class="btn2" onclick="riprova()">Riprova</button>') + '</div>';
 }
-function riprova(chiave) { delete S.carica[chiave + ':err']; dimentica(chiave); disegna(); }
+function riprovo(e) { return e.dopo === Infinity ? 'Ho provato ' + e.volte + ' volte e mi sono fermato.' : 'Riprovo da solo tra poco.'; }
+function riprova() { scordaErrori(); disegna(); }
 
 // ======================= NAVIGAZIONE =======================
 var TAB = ['oggi', 'vendite', 'magazzino', 'annunci', 'numeri'];
@@ -394,7 +403,7 @@ function instrada() {
   var ven = h.vista === 'vendite' && h.sotto.match(/^spedire\/([\w-]+)(?:\/([\w-]+))?$/);   // da una notifica: quella vendita (dalla 2026-12-25.11)
   if (ven) { history.replaceState(history.state, '', '#vendite/spedire'); h.sotto = 'spedire'; setTimeout(function () { apriVendita(ven[1], ven[2]); }, 0); }
   if (S.vista !== h.vista) { S.armato = null; window.scrollTo(0, 0); }
-  S.vista = h.vista; S.sotto = h.sotto;
+  S.vista = h.vista; S.sotto = h.sotto; scordaErrori();
   disegna();
 }
 window.addEventListener('popstate', function () {
@@ -469,7 +478,7 @@ function collegaSi() {
   chiudiFoglio();
   CFG = { base: S.linkNuovo.base, k: S.linkNuovo.k, tema: vecchioCfg.tema, segui: vecchioCfg.segui };
   api('ping').then(function () {
-    salvaCfg(); S.dati = {}; S.quando = {};
+    salvaCfg(); S.dati = {}; S.quando = {}; scordaErrori();
     Object.keys(localStorage).forEach(function (k) { if (/^gd:/.test(k)) localStorage.removeItem(k); });
     S.provaLink = false; toast('Collegata al Listone'); setTimeout(fotoPrepara, 3000);
     return collegaConta();
@@ -505,7 +514,8 @@ function vOggi() {
   } else if (!CFG.conta) h += '<div class="sotto">Incassi del mese: collega la Contabilità da Impostazioni</div>';
   h += '</header>';
   if (!o) return h + codaBox() + erroreBox('oggi', 'Leggo il Listone…');
-  h += codaBox() + avvisoPorte() + vecchio('oggi');
+  var rotto = ['oggi', 'daSpedire', 'contaOggi'].filter(erroreDi)[0];   // uno solo: «Riprova» li richiede tutti
+  h += codaBox() + avvisoPorte() + (rotto ? S.dati[rotto] ? vecchio(rotto) : erroreBox(rotto) : '');
   var righe = '', nAn = nAnnullati(co);
   if (nAn) { var an = co.pacchi.annullati.primo; righe += riga('#vendite/spedire', nAn, 'rosso', nAn > 1 ? 'Vendite annullate' : an.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire', an.titolo.slice(0, 40) + ' (' + an.conto + ')', true); }
   var altro = co && co.pacchi && co.pacchi.n ? pacchettoTempi(co.pacchi.primo) : null, nPac = quantiPacchi(sp, co);
@@ -1899,7 +1909,7 @@ function codaVendita(R) {
   chiudiFoglio(); disegna(); toast('Sei senza rete: la vendita è in attesa e parte da sola');
 }
 function oggiIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-window.addEventListener('online', function () { codaInvia(); });
+window.addEventListener('online', function () { scordaErrori(); disegna(); codaInvia(); });
 setInterval(function () { if (!document.hidden && codaLeggi().length) codaInvia(); }, 60000);
 
 // ======================= CONTI (dalla 2026-12-23.2): righe del Registro di ogni tipo, note, rimborsi, correzioni =======================
@@ -2431,7 +2441,7 @@ function vNuoviAnnunci() {
   S.annRighe = l; S.annOpz = x.opzioni;
   h += vecchio('annMaster') + '<h2 class="sez">In lavorazione' + (l.length ? '<span class="dx">' + l.length + '</span>' : '') + '</h2>';
   if (!l.length) return h + '<div class="vuoto"><b>Nessun annuncio in lavorazione</b>Quelli nuovi compaiono qui fino a «Sposta in Pubblicati».</div>';
-  if (l.some(function (o) { return o.genera || o.crea; })) setTimeout(seguiAnnunci, 15000);
+  if (!erroreDi('annMaster') && l.some(function (o) { return o.genera || o.crea; })) setTimeout(seguiAnnunci, 15000);
   if (suPC()) {
     return h + '<div class="tab-wrap"><table class="reg-tab ann-tab"><thead><tr><th>SKU</th><th>Titolo</th><th class="n">Prezzo</th><th>Stato</th><th>Esito</th></tr></thead><tbody>' +
       l.map(function (o, i) {
@@ -3167,7 +3177,7 @@ document.addEventListener('visibilitychange', function () { if (document.hidden 
 document.addEventListener('visibilitychange', function () {
   if (document.hidden || !CFG.base || fogloAperto()) return;
   Object.keys(S.quando).forEach(function (k) { if (Date.now() - S.quando[k] > 60000) dimentica(k); });
-  S.notif.quando = 0;
+  S.notif.quando = 0; scordaErrori();
   disegna(); codaInvia();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
