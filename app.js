@@ -720,7 +720,7 @@ function cambiaScheda(on, era) {
   if (!d || fermo()) return;
   on.animate([{ transform: 'translateX(' + (era.x - on.offsetLeft) + 'px) scaleX(' + era.l / on.offsetWidth + ')', opacity: 1 }, { transform: 'none', opacity: 1 }], Object.assign({ pseudoElement: '::before' }, t));
   on.animate([{ zIndex: -1, backgroundColor: 'transparent', borderColor: 'transparent', color: '#e7e5e4' }, { zIndex: -1, backgroundColor: 'transparent', borderColor: 'transparent', color: '#1c1917' }], t);
-  entra(document.getElementById('corpo'), d > 0 ? 1 : -1, 260);
+  var c = document.getElementById('corpo'); if (c) entra(c, d > 0 ? 1 : -1, 260);   // la Griglia del PC non ce l'ha: è una tabella con la testa fissa
 }
 function fermo() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 /** la scheda aperta scorre in vista, con un pezzo di quella accanto */
