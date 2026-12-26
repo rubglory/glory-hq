@@ -602,7 +602,7 @@ function instrada() {
 }
 window.addEventListener('popstate', function () {
   if (fogloAperto()) { chiudiFoglio(true); var h = leggiHash(); if (h.vista === S.vista && h.sotto === S.sotto) return; }   // indirizzo diverso: è il tocco su una notifica
-  instrada();
+  S.torna = true; instrada(); S.torna = false;
 });
 document.addEventListener('click', function (ev) {
   var a = ev.target.closest && ev.target.closest('a[href^="#"]');
@@ -642,11 +642,19 @@ function disegna() {
   var foc = document.activeElement && document.activeElement.id, pos = foc && document.activeElement.selectionStart;
   var qui = S.vista + '/' + (S.sotto || ''), html = f();
   var sc = v.querySelector('.schede'), x0 = sc && (S.schermata || '').split('/')[0] === S.vista ? sc.scrollLeft : 0, prima = sc && sc.querySelector('.on');
-  if (S.schermata === qui) aggiornaVista(v, html); else { S.schermata = qui; v.innerHTML = html; if (x0) v.querySelector('.schede').scrollLeft = x0; }
+  if (S.schermata === qui) aggiornaVista(v, html); else { var da = S.schermata; S.schermata = qui; v.innerHTML = html; passaggio(v, da, qui); if (x0) v.querySelector('.schede').scrollLeft = x0; }
   if ((sc = v.querySelector('.schede .on')) && sc !== prima) schedaInVista(sc);
   riblocca();
   if (/^(vendite|preventivo)$/.test(S.vista)) prevSalva();
   if (foc && document.activeElement.id !== foc && document.getElementById(foc) && /^(q|qGr|testoPrev|prevCliente|pm-.+|qConti|gr-.+)$/.test(foc)) { var el = document.getElementById(foc); el.focus(); try { el.setSelectionRange(pos, pos); } catch (e) {} }
+}
+/** da una schermata all'altra: dissolvenza tra le voci della barra, uno scorrimento breve dentro la stessa sezione (al contrario tornando) */
+function passaggio(v, da, a) {
+  if (!da || fermo()) return;
+  da = da.split('/'); a = a.split('/');
+  if (v.querySelector('.barra-roma') || da[0] !== a[0] && TAB.indexOf(da[0]) >= 0 && TAB.indexOf(a[0]) >= 0) { v.animate([{ opacity: 0 }, { opacity: 1 }], 120); return; }
+  var torna = S.torna || !a[1] && da[0] === a[0];
+  v.animate([{ opacity: .3, transform: 'translateX(' + (torna ? -20 : 20) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
 }
 function fermo() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
 /** la scheda aperta scorre in vista, con un pezzo di quella accanto */
@@ -1229,7 +1237,7 @@ function apriFoglio(html, titolo) {
 function indietro() { if (fogloAperto()) history.back(); }
 function chiudiFoglio(daIndietro) {
   if (!daIndietro && fogloAperto() && history.state && history.state.foglio) { history.back(); return; }
-  S.prop = null; S.postaPezzi = null; S.regAnt = null;
+  volaFoto(false); S.prop = null; S.postaPezzi = null; S.regAnt = null;
   document.getElementById('velo').className = 'velo'; document.getElementById('foglio').className = 'foglio'; document.body.style.overflow = '';
 }
 
@@ -1831,7 +1839,25 @@ function risultatiLocali() {
   if (ris.length > S.risMag.length) h += '<p class="nota">E altri ' + (ris.length - S.risMag.length) + ': aggiungi una parola o la serie per restringere.</p>';
   return h;
 }
-function apriPezzo(i) { var p = S.risMag && S.risMag[i]; if (p) apriFoglio(schedaPezzo(p), p.nome); }
+function apriPezzo(i) {
+  var p = S.risMag && S.risMag[i]; if (!p) return;
+  var riga = document.querySelector('#vista [onclick="apriPezzo(' + i + ')"] .mini');
+  apriFoglio(schedaPezzo(p), p.nome);
+  S.fotoDa = riga && { riga: riga, titolo: p.nome }; volaFoto(true);
+}
+/** la miniatura della riga cresce fino alla foto della scheda, e tornando rifà la strada. Vola una copia: la scheda sotto è già quella vera */
+function volaFoto(apre) {
+  var x = S.fotoDa, f = document.getElementById('foglio'), g = f.querySelector('.mini.xl'); if (!apre) S.fotoDa = null;
+  if (!x || !g || !x.riga.isConnected || S.foglio !== x.titolo || fermo() || !g.animate) return;
+  var r = x.riga.getBoundingClientRect(), b = g.getBoundingClientRect(), q = f.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > window.innerHeight) return;
+  var sx = apre ? b.left - q.left + f.offsetLeft : b.left, su = apre ? b.top - q.top + f.offsetTop : b.top;   // aprendo la finestra sta ancora salendo: conta dove arriva
+  var c = g.cloneNode(true); c.removeAttribute('onclick'); c.setAttribute('aria-hidden', 'true');
+  c.style.cssText += ';position:fixed;margin:0;z-index:40;pointer-events:none;transform-origin:0 0;left:' + sx + 'px;top:' + su + 'px;width:' + b.width + 'px;height:' + b.height + 'px';
+  document.body.appendChild(c); g.style.visibility = 'hidden';
+  var piccola = { transform: 'translate(' + (r.left - sx) + 'px,' + (r.top - su) + 'px) scale(' + r.width / b.width + ')' }, grande = { transform: 'none' };
+  var via = function () { c.remove(); g.style.visibility = ''; };
+  c.animate(apre ? [piccola, grande] : [grande, piccola], { duration: 250, easing: 'cubic-bezier(.2, .8, .3, 1)' }).finished.then(via, via);
+}
 function schedaPezzo(p) {
   var n = function (x) { return x == null ? '–' : x; };
   var h = '<div class="card"><div class="riga">' + miniPezzo(p.scheda, p.nome, { foto: p.foto, popolo: p.popolo, cls: 'xl' }) + '<div style="flex:1;min-width:0"><div class="tit" style="font-size:20px">' + esc(p.nome) + '</div>' +

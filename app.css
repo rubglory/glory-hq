@@ -628,3 +628,6 @@ html[data-tema="chiaro"] button.voce:active, html[data-tema="chiaro"] a.voce:act
 p.msg-err { margin: 6px 0 0; } .pm > .msg-err { grid-column: 1 / -1; }
 .trema { animation: trema .3s; }
 @keyframes trema { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+
+/* Passaggi tra schermate (app.js, passaggio e volaFoto): lo scorrimento breve non deve allargare la pagina */
+main { overflow-x: clip; }
