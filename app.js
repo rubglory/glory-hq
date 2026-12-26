@@ -3000,7 +3000,7 @@ function vNumeri() {
   var best = val.indexOf(Math.max.apply(null, val));
   h += '<h2 class="sez">Netto mese per mese</h2>' + (best >= 0 && val[best] > 0 ? '<div class="nota" style="padding-top:0">Il mese migliore del ' + a + ': ' + esc(String(m.mesiNomi[best]).toLowerCase()) + ', ' + euroTondo(val[best]) + '</div>' : '') +
     '<div class="mesi-bar">' + mesi.map(function (x, i) {
-      return '<div class="' + (i + 1 === me ? 'on' : '') + (x.futuro ? ' futuro' : '') + '" onclick="S.num.m=' + (i + 1) + ';disegna()"><span class="' + (val[i] < 0 ? 'neg' : '') + '" style="height:' + Math.round(Math.abs(val[i]) / max * 100) + '%"></span></div>';
+      return '<div class="' + (i + 1 === me ? 'on' : '') + (x.futuro ? ' futuro' : '') + '" onclick="meseNum(' + a + ',' + (i + 1) + ')"><span class="' + (val[i] < 0 ? 'neg' : '') + '" style="height:' + Math.round(Math.abs(val[i]) / max * 100) + '%"></span></div>';
     }).join('') + '</div><div class="mesi-lab">' + (m.mesiBrevi || []).map(function (x, i) { return '<span' + (i + 1 === me ? ' style="color:var(--oro);font-weight:600"' : '') + '>' + esc(String(x).charAt(0)) + '</span>'; }).join('') + '</div>';
   var mks = per.mks.filter(function (x) { return x.s.vend; }), mmax = Math.max.apply(null, mks.map(function (x) { return x.s.vend - (x.s.feeV || 0); }).concat([1]));
   if (mks.length) h += '<h2 class="sez">Dove hai venduto (incassi meno commissioni)' + (me ? ' a ' + esc(String(m.mesiNomi[me - 1]).toLowerCase()) : ' nel ' + a) + '</h2>' + mks.map(function (x) {
@@ -3017,8 +3017,28 @@ function spostaNum(d) {
   var m = S.dati.numeri, a = S.num.a, me = S.num.m + d;
   if (me < 0) { a--; me = 12; } if (me > 12) { a++; me = 0; }
   if (!m.periodi[a + '-' + me]) { if (m.periodi[a + '-0'] && me > 0) me = 0; else return; }
-  S.num = { a: a, m: me }; disegna();
+  meseNum(a, me);
 }
+/** cambia il periodo di Numeri: il nome entra dal verso giusto e il telefono fa un colpetto */
+function meseNum(a, me) {
+  var p = S.num, m = S.dati.numeri; if (!m.periodi[a + '-' + me] || p.a === a && p.m === me) return;
+  vibra(12); S.num = { a: a, m: me }; disegna();
+  entra(document.querySelector('.periodo .lab'), a * 13 + me > p.a * 13 + p.m ? 1 : -1, 200);
+}
+/** il dito sul grafico sceglie il mese; se invece va su o giù la pagina scorre (touch-action: pan-y). Il tocco semplice è l'onclick della barra */
+(function () {
+  var g = null, x0;
+  document.addEventListener('pointerdown', function (e) { g = e.isPrimary && e.button === 0 && e.target.closest && e.target.closest('.mesi-bar, .mesi-lab'); x0 = e.clientX; });
+  document.addEventListener('pointermove', function (e) {
+    if (!g || !e.isPrimary) return;
+    if (!g.isConnected) { g = null; return; }
+    if (x0 !== null && Math.abs(e.clientX - x0) < 6) return;
+    if (x0 !== null) { x0 = null; try { g.setPointerCapture(e.pointerId); } catch (x) {} }
+    var l = g.children, i = 0; while (i < l.length - 1 && e.clientX > l[i].getBoundingClientRect().right + 3) i++;   // 3: metà dello spazio tra due barre
+    meseNum(S.num.a, i + 1);
+  });
+  ['pointerup', 'pointercancel'].forEach(function (t) { document.addEventListener(t, function (e) { if (e.isPrimary) g = null; }); });
+})();
 
 // ======================= B4 (dalla 2026-12-24.3): ANALISI =======================
 /* Numeri → Analisi: anno su anno e marketplace (dal Registro), valore del magazzino (Listone × stima), più venduti e pezzi fermi

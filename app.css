@@ -636,6 +636,10 @@ main { overflow-x: clip; }
 .schede button.on { isolation: isolate; }
 .schede button.on::before { content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: 18px; background: #f5f5f4; transform-origin: left; opacity: 0; }
 
+/* Il grafico dei mesi si sceglie anche col dito (Numeri) */
+.mesi-bar, .mesi-lab { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.mesi-bar span { transition: background-color .2s; }
+
 /* Movimento ridotto: tutto arriva subito. Restano, più lenti, solo i segni che dicono «sto lavorando» e il riempimento di «tieni premuto» */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; transition-delay: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
