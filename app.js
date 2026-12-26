@@ -427,8 +427,34 @@ function aggiornaUno(v, f) {
   Array.prototype.slice.call(f.attributes).forEach(function (a) { if (v.getAttribute(a.name) !== a.value) v.setAttribute(a.name, a.value); });
   if (v.nodeName === 'SELECT') aggiornaFigli(v, f);
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(v.nodeName)) { if (v !== document.activeElement && v.value !== f.value) v.value = f.value; return; }   // dove si sta scrivendo il testo non si tocca
+  if (v._rulli) { if (v._rulli.t === f.textContent) return; fermaRulli(v); }   // il numero sta ancora scattando
   aggiornaFigli(v, f);
 }
+
+// ======================= NUMERI A SCATTO (dalla 2026-12-26.6) =======================
+/* Un elemento con data-cifre="nome" scatta quando il suo valore è diverso dall'ultimo visto con quel nome. Il testo è già quello nuovo: solo durante lo scatto
+ * ogni cifra cambiata diventa una finestrella con sopra la colonna 0-9 (app.css, .ru). Finito, torna testo normale: a riposo non cambia niente. */
+var CIFRE = {};
+function scatta() {
+  document.querySelectorAll('[data-cifre]').forEach(function (el) {
+    var k = el.getAttribute('data-cifre'), t = el.textContent, da = CIFRE[k]; if (el._rulli) return;
+    CIFRE[k] = t; if (da === undefined || da === t || !/\d/.test(t) || fermo()) return;
+    var vecchie = da.replace(/\D/g, ''), i = t.replace(/\D/g, '').length, ultima = 0, r = document.createElement('span'), dentro = document.createElement('span'), moti = [];
+    r.setAttribute('role', 'img'); r.setAttribute('aria-label', t); dentro.setAttribute('aria-hidden', 'true'); r.appendChild(dentro);
+    t.split('').forEach(function (c) {
+      if (!/\d/.test(c)) { dentro.appendChild(document.createTextNode(c)); return; }
+      var pos = --i, era = Number(vecchie[vecchie.length - 1 - pos] || 0), x = document.createElement('span'); x.textContent = c; dentro.appendChild(x);
+      if (era === Number(c)) return;
+      x.className = 'ru'; ultima = Math.max(ultima, pos); moti.push([x, era, Number(c), pos]);
+    });
+    if (!moti.length) return;
+    el.textContent = ''; el.appendChild(r);
+    var y = function (n) { return { transform: 'translateY(-' + n * 10 + '%)' }; };
+    moti.forEach(function (m) { m[0].animate([y(m[1]), y(m[2])], { pseudoElement: '::before', duration: 520, delay: m[3] * 45, easing: 'cubic-bezier(.34, 1.35, .5, 1)', fill: 'both' }); });
+    var q = el._rulli = { t: t }; setTimeout(function () { if (el._rulli === q) fermaRulli(el); }, 540 + ultima * 45);
+  });
+}
+function fermaRulli(el) { el.textContent = el._rulli.t; el._rulli = null; }
 
 // ======================= BOTTONI CHE SCRIVONO (dalla 2026-12-26.5) =======================
 /* Un modo solo: blocca(bottone) lo spegne con la rotellina e ridà la funzione da chiamare alla fine, con true (spunta per 0,9 s) o false (torna com'era).
@@ -472,6 +498,7 @@ function blocca(b, testo) {
 }
 /** dopo un ridisegno: i bottoni appena nati di una scrittura ancora in corso */
 function riblocca() {
+  scatta();
   Object.keys(ERR).forEach(function (id) { segnaErrore(id); });
   if (Object.keys(INVII).length) document.querySelectorAll('#vista button:not([data-invio]), #foglio button:not([data-invio])').forEach(function (b) { var x = INVII[chiaveInvio(b)]; if (x) spegni(b, x.testo); });
 }
@@ -772,8 +799,9 @@ function vOggi() {
   if (!o) return h + codaBox() + erroreBox('oggi', 'Leggo il Listone…');
   var rotto = ['oggi', 'daSpedire', 'contaOggi'].filter(erroreDi)[0];   // uno solo: «Riprova» li richiede tutti
   h += codaBox() + avvisoPorte() + (rotto ? S.dati[rotto] ? vecchio(rotto) : erroreBox(rotto) : '');
+  S.contati = !!sp && (!!co || !CFG.conta);   // finché manca una parte i conteggi sono a metà: non devono scattare
   var righe = '', nAn = nAnnullati(co);
-  if (nAn) { var an = co.pacchi.annullati.primo; righe += riga('#vendite/spedire', nAn, 'rosso', nAn > 1 ? 'Vendite annullate' : an.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire', an.titolo.slice(0, 40) + ' (' + an.conto + ')', true); }
+  if (nAn) { var an = co.pacchi.annullati.primo; righe += riga('#vendite/spedire', nAn, 'rosso', nAn > 1 ? 'Vendite annullate' : an.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire', an.titolo.slice(0, 40) + ' (' + an.conto + ')', true, 'annullate'); }
   var altro = co && co.pacchi && co.pacchi.n ? pacchettoTempi(co.pacchi.primo) : null, nPac = quantiPacchi(sp, co);
   if (nPac) {
     var p = sp && sp.lista.length ? sp.lista[0] : null;
@@ -799,7 +827,7 @@ function vOggi() {
   if (co && co.feedback) righe += riga('#vendite/feedback', co.feedback, '', 'Feedback da ricambiare', 'Li lasci con un tocco ciascuno');
   if (o.erroreRegistro) righe += '<div class="errore-box">Registro: ' + esc(o.erroreRegistro) + '</div>';
   var nFare = (righe.match(/class="voce"/g) || []).length;
-  h += blocco('Da fare adesso', nFare ? '<span class="conta">' + nFare + '</span>' : '', '',
+  h += blocco('Da fare adesso', nFare ? '<span class="conta"' + (S.contati ? ' data-cifre="fare"' : '') + '>' + nFare + '</span>' : '', '',
     righe || '<div class="tutto-ok">Niente che aspetti te. ' + (sp && !nPac ? 'Nessun pacco da spedire.' : '') + '</div>');
   if (o.eventi && o.eventi.length) {
     h += blocco('Successo da poco', '', 'calmo', o.eventi.map(function (e) {
@@ -821,8 +849,8 @@ function iconaEvento(e) {
   return '<span class="mini pers' + (foto && foto === arch ? ' arch' : '') + '" role="img" aria-label="' + esc(e.nome || 'Personaggio') + '">' + ICO.pers +
     (foto ? '<img src="' + esc(foto) + '"' + (arch && arch !== foto ? ' data-arch="' + esc(arch) + '"' : '') + ' alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' : '') + '</span>';
 }
-function riga(href, n, col, t1, t2, rosso) {
-  return '<a class="voce" href="' + href + '"><span class="num ' + col + '">' + n + '</span><span class="corpo"><span class="t1">' + esc(t1) + '</span>' +
+function riga(href, n, col, t1, t2, rosso, nome) {   // nome: per i numeri a scatto, se la pagina è la stessa di un'altra riga
+  return '<a class="voce" href="' + href + '"><span class="num ' + col + '"' + (S.contati ? ' data-cifre="' + (nome || href) + '"' : '') + '>' + n + '</span><span class="corpo"><span class="t1">' + esc(t1) + '</span>' +
     (t2 ? '<span class="t2' + (rosso ? ' rosso' : '') + '">' + esc(t2) + '</span>' : '') + '</span><span class="chev">' + ICO.chev + '</span></a>';
 }
 
@@ -832,7 +860,7 @@ function vVendite() {
   var sp = S.dati.daSpedire, o = S.dati.oggi, co = S.dati.contaOggi;
   var sc = [['spedire', 'Da spedire', sp || co ? quantiPacchi(sp, co) : ''], ['pacchi', 'Pacchi', nPacchi(co) || ''], ['conferma', 'Da confermare', o ? o.daConfermare : ''], ['posta', 'Dalle email', co ? co.posta : ''], ['preventivi', 'Preventivi', ''], ['feedback', 'Feedback', co ? co.feedback : '']];
   var h = testa('Vendite', '<div class="schede">' + sc.map(function (s) {
-    return '<button class="' + (s[0] === sotto ? 'on' : '') + '" onclick="vai(\'vendite\',\'' + s[0] + '\')">' + s[1] + (s[2] ? '<b>' + s[2] + '</b>' : '') + '</button>';
+    return '<button class="' + (s[0] === sotto ? 'on' : '') + '" onclick="vai(\'vendite\',\'' + s[0] + '\')">' + s[1] + (s[2] ? '<b' + (s[0] === 'spedire' && sp && (co || !CFG.conta) ? ' data-cifre="#vendite/spedire"' : '') + '>' + s[2] + '</b>' : '') + '</button>';
   }).join('') + '</div>');
   return h + '<div id="corpo">' + ({ spedire: vSpedire, pacchi: vPacchi, conferma: vConferma, posta: vPosta, preventivi: vPreventivi, feedback: vFeedback }[sotto] || vSpedire)() + '</div>';   // corpo: la parte che si muove cambiando scheda
 }
@@ -1758,7 +1786,7 @@ function vMagazzino() {
   h += '<a class="voce" href="#magazzino/ebay"><span class="corpo"><span class="t1">Vendite eBay</span><span class="t2">Il registro delle vendite scalate dal Listone' + (suPC() ? ', in tabella' : '') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla ' + (colDito() ? 'tenendo premuto' : 'con due tocchi') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   if (st) h += '<div class="voce"><span class="corpo"><span class="t1">Cesto Mystery Box</span><span class="t2">' + (st.mov.cestoContato ? 'Pezzi nel cesto' : 'Conta i pezzi già nel cesto e scrivi il numero') + '</span></span>' +
-    '<span class="num" style="width:auto">' + st.mov.cesto + '</span><button class="btn2" onclick="correggiCesto()">Correggi</button></div>';
+    '<span class="num" style="width:auto" data-cifre="cesto">' + st.mov.cesto + '</span><button class="btn2" onclick="correggiCesto()">Correggi</button></div>';
   return h;
 }
 function scriviCerca(v) {
@@ -1918,8 +1946,8 @@ function schedaPezzo(p) {
   var h = '<div class="card"><div class="riga">' + miniPezzo(p.scheda, p.nome, { foto: p.foto, popolo: p.popolo, cls: 'xl' }) + '<div style="flex:1;min-width:0"><div class="tit" style="font-size:20px">' + esc(p.nome) + '</div>' +
     '<div class="det">' + esc(p.serie) + (p.popolo ? ', ' + esc(p.popolo) : '') + '</div>' + (p.signore ? '<span class="signore">Signore</span>' : '') +
     (p.note ? '<div class="det" style="color:var(--medio)">Nota: ' + esc(p.note) + '</div>' : '') + '</div></div>' +
-    '<div class="stat"><div><div class="n">' + n(p.tot) + '</div><div class="l">TOT</div></div><div><div class="n">' + n(p.roma) + '</div><div class="l">Roma</div></div>' +
-    '<div><div class="n">' + n(p.prato) + '</div><div class="l">Prato</div></div><div><div class="n">' + n(p.carta) + '</div><div class="l">Carte</div></div></div>' + cartaPezzo(p);
+    '<div class="stat">' + [['tot', 'TOT'], ['roma', 'Roma'], ['prato', 'Prato'], ['carta', 'Carte']].map(function (x) {
+      return '<div><div class="n"' + (p.row ? ' data-cifre="' + esc(p.scheda + '|' + p.row + '|' + x[0]) + '"' : '') + '>' + n(p[x[0]]) + '</div><div class="l">' + x[1] + '</div></div>'; }).join('') + '</div>' + cartaPezzo(p);
   var t = [];
   if (p.vendibili.pers != null) t.push(p.ebay.pers ? 'Su eBay il personaggio è in vendita, ' + plur(p.ebay.pers, 'copia', 'copie') + '.' :
     'Su eBay il personaggio non è in vendita' + (p.soglia.pers ? ': ' + p.soglia.pers : '') + '.');
@@ -3016,7 +3044,7 @@ function vNumeri() {
   var h = '<header class="testa"><span class="strisce"></span><div style="display:flex;align-items:center;gap:8px"><h1>Numeri</h1>' +
     '<div class="periodo"><button onclick="spostaNum(-1)" aria-label="Prima">' + ICO.sx + '</button><span class="lab">' + esc(nomeP.charAt(0).toUpperCase() + nomeP.slice(1)) + (me ? ' ' + a : '') + '</span>' +
     '<button onclick="spostaNum(1)" aria-label="Dopo">' + ICO.dx + '</button></div></div>' +
-    '<div class="incassi"><div><div class="grande">' + euroTondo(nettoV) + '</div><div class="di">di netto (colonna NETTO del Registro)</div></div>' +
+    '<div class="incassi"><div><div class="grande" data-cifre="netto">' + euroTondo(nettoV) + '</div><div class="di">di netto (colonna NETTO del Registro)</div></div>' +
     '<div class="lato">' + euroTondo(incTot) + ' incassati<br>' + euroTondo(s.acq || 0) + ' di acquisti<br>' + euroTondo(s.spese || 0) + ' di spese<br>' + plur(s.nVend || 0, 'vendita', 'vendite') + '</div></div>' +
     '<div class="sotto">' + (a === m.annoOggi && (me === m.meseOggi || !me) && m.ultimaOp ? 'Registro fino al ' + esc(m.ultimaOp.slice(0, 5)) + '. ' : '') + (s.rimb ? 'Negli incassati anche ' + euro(s.rimb) + ' di rimborsi ricevuti.' : '') + '</div></header>';
   h += '<a class="voce" href="#numeri/conti"><span class="corpo"><span class="t1">Registro e conti</span><span class="t2">Righe di ogni tipo e categoria, rimborsi, note, correzioni</span></span><span class="chev">' + ICO.chev + '</span></a>' +

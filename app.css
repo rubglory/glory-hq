@@ -636,6 +636,10 @@ main { overflow-x: clip; }
 .schede button.on { isolation: isolate; }
 .schede button.on::before { content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: 18px; background: #f5f5f4; transform-origin: left; opacity: 0; }
 
+/* Numeri a scatto (app.js, scatta): la cifra vera tiene il posto, trasparente; la colonna 0-9 le scorre sopra */
+.ru { position: relative; display: inline-block; clip-path: inset(0 -.08em); -webkit-text-fill-color: transparent; }
+.ru::before { content: '0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9'; position: absolute; top: 0; left: -.2em; right: -.2em; text-align: center; white-space: pre; -webkit-text-fill-color: currentColor; }
+
 /* Il grafico dei mesi si sceglie anche col dito (Numeri) */
 .mesi-bar, .mesi-lab { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .mesi-bar span { transition: background-color .2s; }
