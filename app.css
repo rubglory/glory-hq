@@ -442,7 +442,7 @@ html[data-tema="chiaro"] .reg-tab tbody tr:hover { background: rgba(0,0,0,.035);
 .carte-pz { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; padding: 14px 0 2px; }
 .carta-gira { position: relative; padding: 0; border: 0; background: none; perspective: 900px; cursor: pointer; }
 .carta-gira:disabled { cursor: default; opacity: 1; }
-.carta-gira > span { display: block; position: relative; width: 220px; height: 220px; transform-style: preserve-3d; transition: transform .45s; }
+.carta-gira > span { display: block; position: relative; width: 220px; height: 220px; transform-style: preserve-3d; transition: transform .3s; }
 .carta-gira.girata > span { transform: rotateY(180deg); }
 .carta-gira img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; backface-visibility: hidden; filter: drop-shadow(0 3px 8px rgba(0,0,0,.35)); }
 .carta-gira .dietro { transform: rotateY(180deg); }
@@ -613,3 +613,12 @@ html[data-tema="chiaro"] button.voce:active, html[data-tema="chiaro"] a.voce:act
   .pz .opzioni, .pz .dove, .pz .interruttori { row-gap: 14px; }
   .f-piede { gap: 7px; } .riga-spunta { margin-bottom: 12px; }
 }
+
+/* La finestra si trascina dalla testata; tirando giù la pagina compare la rotellina */
+.foglio .maniglia, .f-testa { touch-action: none; }
+#tira { position: fixed; left: 50%; top: -44px; z-index: 25; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; display: grid; place-items: center; background: #f5f5f4; box-shadow: 0 4px 14px rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: transform .2s, opacity .2s; }
+#tira.su { opacity: .7; transition: none; } #tira.pronto { opacity: 1; }
+#tira.gira { opacity: 1; transform: translateY(72px); }
+#tira span { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid #1c1917; border-top-color: transparent; }
+#tira.pronto span { border-color: var(--ambra); border-top-color: transparent; }
+#tira.gira span { animation: gira .7s linear infinite; }

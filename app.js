@@ -576,6 +576,10 @@ document.addEventListener('click', function (ev) {
   if (!a) return;
   ev.preventDefault();
   var p = a.getAttribute('href').slice(1).split('/');
+  if (a.parentNode.id === 'tabbar' && p[0] === S.vista) {   // secondo tocco sulla voce aperta: la ricerca in Magazzino, in cima altrove (già in cima: la prima pagina della sezione)
+    if (S.vista === 'magazzino') { vaiACerca(); return; }
+    if (window.scrollY > 0) { window.scrollTo({ top: 0, behavior: fermo() ? 'auto' : 'smooth' }); return; }
+  }
   vai(p[0], p.slice(1).join('/'));
 });
 
@@ -1191,6 +1195,58 @@ function chiudiFoglio(daIndietro) {
   S.prop = null; S.postaPezzi = null;
   document.getElementById('velo').className = 'velo'; document.getElementById('foglio').className = 'foglio'; document.body.style.overflow = '';
 }
+
+/** la finestra segue il dito dalla testata: oltre il 30% o con un gesto veloce si chiude, per la stessa strada della X e di Indietro */
+(function () {
+  var f = document.getElementById('foglio'), v = document.getElementById('velo'), chi = null, y0, t0, dy;
+  function lascia() { f.style.transition = f.style.transform = v.style.transition = v.style.opacity = ''; }
+  f.addEventListener('pointerdown', function (e) {
+    if (chi !== null || e.pointerType === 'mouse' || suPC() || !e.target.closest('.maniglia, .f-testa') || e.target.closest('button, a')) return;
+    chi = e.pointerId; y0 = e.clientY; t0 = performance.now(); dy = 0; try { f.setPointerCapture(chi); } catch (x) {}
+  });
+  f.addEventListener('pointermove', function (e) {
+    if (e.pointerId !== chi) return;
+    dy = Math.max(0, e.clientY - y0); f.style.transition = v.style.transition = 'none';
+    f.style.transform = 'translateY(' + dy + 'px)'; v.style.opacity = Math.max(0, 1 - dy / f.offsetHeight);
+  });
+  var fine = function (e) {
+    if (e.pointerId !== chi) return;
+    chi = null; f.style.transition = v.style.transition = '';
+    if (e.type === 'pointerup' && fogloAperto() && (dy > f.offsetHeight * .3 || dy > 40 && dy / (performance.now() - t0) > .6)) { window.addEventListener('popstate', lascia, { once: true }); indietro(); }
+    else lascia();
+  };
+  f.addEventListener('pointerup', fine); f.addEventListener('pointercancel', fine);
+})();
+
+// ---------- tirare giù per aggiornare: Oggi, Da spedire, Magazzino, solo dalla cima ----------
+function aggiornaQui() {
+  scordaErrori();
+  if (S.vista === 'oggi') { ['oggi', 'daSpedire', 'contaOggi'].forEach(dimentica); S.notif.quando = 0; disegna(); }
+  else if (S.vista === 'vendite') { ['pacchi', 'contaOggi'].forEach(dimentica); aggiornaPacchi(); disegna(); }
+  else { dimentica('stato'); listoneLocale(true); disegna(); }
+}
+(function () {
+  var t = document.createElement('div'), y0 = null, x0, dy = 0; t.id = 'tira'; t.setAttribute('aria-hidden', 'true'); t.innerHTML = '<span></span>'; document.body.appendChild(t);
+  function via() { y0 = null; dy = 0; t.className = ''; t.style.transform = ''; }
+  document.addEventListener('touchstart', function (e) {
+    y0 = null; if (e.touches.length > 1 || window.scrollY > 0 || fogloAperto() || !CFG.base || t.className === 'gira' || e.target.closest('input, textarea, .scorri, [data-tieni], .tabbar')) return;
+    if (!(S.vista === 'oggi' || S.vista === 'magazzino' && !S.sotto || S.vista === 'vendite' && /^(spedire)?$/.test(S.sotto || ''))) return;
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (y0 === null) return;
+    var d = e.touches[0].clientY - y0;
+    if (window.scrollY > 0 || e.touches.length > 1 || !dy && (d < 0 || Math.abs(e.touches[0].clientX - x0) > d)) { via(); return; }   // sta scorrendo la pagina o le schede
+    dy = Math.max(1, d); t.className = dy > 110 ? 'su pronto' : 'su'; t.style.transform = 'translateY(' + Math.min(80, dy * .6) + 'px)';
+  }, { passive: true });
+  document.addEventListener('touchend', function () {
+    if (y0 === null) return;
+    if (dy <= 110) { via(); return; }
+    y0 = null; dy = 0; t.className = 'gira'; t.style.transform = ''; aggiornaQui();
+    var giri = 0; setTimeout(function fine() { if (S.inCorso && giri++ < 100) setTimeout(fine, 200); else via(); }, 500);
+  });
+  document.addEventListener('touchcancel', function () { if (y0 !== null) via(); });
+})();
 
 // ---------- anteprima dei pezzi (stesse regole della pagina Movimenti) ----------
 function mostraProp(p) {
