@@ -2905,9 +2905,12 @@ function apriAnnuncio(i) {
   var o = S.annRighe && S.annRighe[i]; if (!o) return;
   S.annAperta = o;
   apriFoglio('<div class="caricamento">Leggo i testi di ' + esc(o.sku) + '…</div>', o.sku);
-  annP('riga', { r: o.r, sku: o.sku }).then(disegnaAnnuncio).catch(function (e) { chiudiFoglio(); errore(e); });
+  annP('riga', { r: o.r, sku: o.sku }).then(disegnaAnnuncio).catch(function (e) { if (annQui(o)) chiudiFoglio(); errore(e); });
 }
+/** la finestra aperta è quella di questo annuncio (o quella che lo sta creando)? Le risposte arrivano anche dopo minuti */
+function annQui(o) { return fogloAperto() && (S.foglio === 'Nuovo annuncio' || String(S.foglio).split(' · ')[0] === o.sku); }
 function disegnaAnnuncio(o) {
+  if (fogloAperto() && !annQui(o)) return;   // nel frattempo è stata aperta un'altra finestra: non si copre
   S.annAperta = o;
   var op = S.annOpz || { categorie: [], condizioni: [], spedizioni: [] }, st = ANN_STATO(o), suEbay = !!o.idEbay, lavora = o.genera || o.crea;
   var dis = suEbay ? ' disabled' : '';
@@ -2939,7 +2942,7 @@ function disegnaAnnuncio(o) {
   h += '</div>' + (suEbay ? '<p class="aiuto">Già su eBay: titolo, descrizione e prezzo si cambiano da eBay. «Sposta in Pubblicati» quando l\'hai caricato anche su Vinted.</p>' :
     o.titoloE ? '<p class="aiuto">«Crea su eBay» lo programma tra 7 giorni con la foto provvisoria, come la spunta del Master: le foto vere le metti poi da eBay.</p>' : '');
   apriFoglio(h, o.sku + ' · ' + (o.titoloE || o.titoloV || 'Annuncio').slice(0, 40));
-  if (lavora) setTimeout(function () { if (S.annAperta && S.annAperta.sku === o.sku && fogloAperto()) annP('riga', { r: o.r, sku: o.sku }).then(function (n) { dimentica('annMaster'); if (fogloAperto()) disegnaAnnuncio(n); }).catch(errore); }, 12000);
+  if (lavora) setTimeout(function () { if (annQui(o)) annP('riga', { r: o.r, sku: o.sku }).then(function (n) { dimentica('annMaster'); if (annQui(o)) disegnaAnnuncio(n); }).catch(errore); }, 12000);
 }
 function copiaVinted() {
   var t = document.getElementById('aTitV').value.trim() + '\n\n' + document.getElementById('aDescV').value.trim();
@@ -2966,7 +2969,7 @@ function spuntaAnnuncio(cosa) {
   disegnaAnnuncio(Object.assign({}, o, cosa === 'genera' ? { genera: true } : cosa === 'crea' ? { crea: true } : {}));
   annP(cosa, { r: o.r, sku: o.sku }, true).then(function (n) {
     dimentica('annMaster'); dimentica('programmati');
-    if (n && n.spostato) { chiudiFoglio(); toast(o.sku + ' spostato in Pubblicati'); disegna(); return; }
+    if (n && n.spostato) { if (annQui(o)) chiudiFoglio(); toast(o.sku + ' spostato in Pubblicati'); disegna(); return; }
     toast(n.esito ? n.esito.slice(0, 140) : 'Fatto'); disegnaAnnuncio(n);
   }).catch(function (e) { errore(e); disegnaAnnuncio(o); });
 }
