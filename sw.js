@@ -1,6 +1,6 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2026-12-26.6';
-var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
+var CACHE = 'glory-2026-12-27.2';
+var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'glory.js', 'scene.js', 'archivo.woff2', 'loghi/ebay-lungo.png', 'loghi/subito.png', 'loghi/subito-lungo.png', 'loghi/vinted.png', 'loghi/vinted-lungo.png', 'loghi/wallapop.png', 'loghi/wallapop-lungo.png', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE && x !== 'condiviso' && x !== 'foto'; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
@@ -30,10 +30,6 @@ self.addEventListener('fetch', function (e) {
     e.respondWith((e.request.mode === 'navigate' ? fetch(e.request) : fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })).then(function (r) {
       if (r.ok) { var c = r.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); } return r;   // un errore del sito non sostituisce la copia buona
     }).catch(function () { return caches.match(e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); }); }));
-  } else if (/fonts\.(googleapis|gstatic)\.com$/.test(u.hostname)) {
-    e.respondWith(caches.match(e.request).then(function (r) {
-      return r || fetch(e.request).then(function (n) { if (n.ok || n.type === 'opaque') { var c = n.clone(); caches.open(CACHE).then(function (x) { x.put(e.request, c); }); } return n; });
-    }));
   }
 });
 // notifiche push (dalla 2026-12-22.5): le manda il Listone (Push.gs) con Firebase Cloud Messaging, messaggi solo "data"
