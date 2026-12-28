@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2027-01-03.2';
+var VERSIONE_APP = '2027-01-03.3';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2026-12-26.4', dati: '2026-12-26.4' };   // 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2027-01-03.3', dati: '2027-01-03.3' };   // 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -63,33 +63,53 @@ function leggiCfg() { try { return JSON.parse(localStorage.getItem('gloryCfg') |
 function salvaCfg() { localStorage.setItem('gloryCfg', JSON.stringify(CFG)); }
 
 // ======================= PORTE DATI =======================
-/** azione sulla porta del Listone ('api') o della Contabilità ('dati'); scritture in POST */
+/** azione sulla porta del Listone ('api') o della Contabilità ('dati'); scritture in POST. Le scritture passano dalla coda (codaMetti), una alla volta;
+ *  dirette solo quelle qui sotto: lavori lunghi, chiavi, cose di questo dispositivo (una prova di minuti fermerebbe tutta la coda) */
+var DIRETTE = /^(nuovaChiave|contabilita|push\w+|ripara|ricontrolla|postaChiediProva|preventivoSalva|genera|crea|erroriVisti|oraSera)$/;
 function porta(quale, azione, d, scrive) {
-  return scrive && tocco && !SENZA_ATTESA.test(azione) ? finche(tocco, '', function () { return chiama(quale, azione, d, scrive); }) : chiama(quale, azione, d, scrive);
+  if (!scrive || SENZA_ATTESA.test(azione)) return manda(quale, azione, d, scrive);
+  var fa = DIRETTE.test(azione) || azione === 'nuovo' && d.genera ? diretta : codaMetti;
+  return tocco && !cambiaSubito(azione, d) ? finche(tocco, '', function () { return fa(quale, azione, d); }) : fa(quale, azione, d);
 }
-function chiama(quale, azione, d, scrive) {
+/** la porta di Annunci può aver cambiato link o chiave: li richiede al Listone e riprova una volta */
+function manda(quale, azione, d, scrive, op) {
+  if (quale !== 'ann' || azione === 'nuovaChiave') return chiama(quale, azione, d, scrive, op);
+  var giro = function (forza) { return collegaAnn(forza).then(function () { return chiama(quale, azione, d, scrive, op); }); };
+  return giro(false).catch(function (e) { if (e.chiave || e.vecchioLink) { delete CFG.ann; salvaCfg(); return giro(true); } throw e; });
+}
+/** scrittura fuori dalla coda: se lo script è occupato riprova quattro volte, con lo stesso id */
+function diretta(quale, azione, d) {
+  var op = azione === 'nuovaChiave' ? '' : nuovoId(), giro = 0;   // la risposta di nuovaChiave non deve restare nella memoria dello script
+  return (function va() { return manda(quale, azione, d, true, op).catch(function (e) {
+    if (!e.occupato || giro >= 4) throw e;
+    return new Promise(function (si) { setTimeout(si, CODA_ATTESE[giro++] * 1000); }).then(va);
+  }); })();
+}
+/** op: id della scrittura; la porta non la rifà se le arriva due volte */
+function chiama(quale, azione, d, scrive, op) {
   var base = quale === 'dati' ? (CFG.conta && CFG.conta.url) : quale === 'ann' ? (CFG.ann && CFG.ann.url) : CFG.base, k = quale === 'dati' ? (CFG.conta && CFG.conta.k) : quale === 'ann' ? (CFG.ann && CFG.ann.k) : CFG.k;
   var nomePorta = quale === 'dati' ? 'La porta della Contabilità' : quale === 'ann' ? 'La porta di Annunci e Planner' : 'La porta del Listone';   // 'ann' dalla 2026-12-23.9 (C2)
   if (!base) return Promise.reject(new Error(quale === 'dati' ? 'Contabilità non collegata: apri Impostazioni' : quale === 'ann' ? 'Annunci e Planner non collegato' : 'App non collegata al Listone'));
   attesa(1);
   var t0 = Date.now();
-  var corpo = { k: k, a: azione, d: d || {} };
+  var corpo = { k: k, a: azione, d: d || {} }, stop = scrive && window.AbortController ? new AbortController() : null; if (op) corpo.op = op;
+  var tMax = stop && !DIRETTE.test(azione) && setTimeout(function () { stop.abort(); }, 120000);   // una risposta che non arriva mai non deve fermare la coda
   var r = scrive
-    ? fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), redirect: 'follow' })
+    ? fetch(base, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo), redirect: 'follow', signal: stop ? stop.signal : undefined })
     : fetch(base + '?p=' + (quale === 'dati' ? 'dati' : quale === 'ann' ? 'annunci' : 'api') + '&k=' + encodeURIComponent(k) + '&a=' + encodeURIComponent(azione) +
         (d ? '&d=' + encodeURIComponent(JSON.stringify(d)) : ''), { redirect: 'follow' });
-  return r.then(function (res) { return res.text(); }, function () {
+  return r.then(function (res) { return res.text(); }).catch(function () {
     var er = new Error(navigator.onLine === false ? 'Sei offline: ti mostro i dati dell\'ultima volta' : 'Google non risponde: riprova tra poco');
     er.rete = true; throw er;   // D3: chi scrive può mettere in coda
   }).then(function (t) {
-    attesa(-1); tempoSegna(quale, azione, t0);
+    clearTimeout(tMax); attesa(-1); tempoSegna(quale, azione, t0);
     if (!CFG.base) throw new Error('App scollegata');   // uscito mentre la risposta era in viaggio: non si salva niente
     var j = null;
     try { j = JSON.parse(t); } catch (e) {}
     if (!j) { var ev = new Error(quale === 'dati'
       ? 'La porta della Contabilità non risponde: serve la Nuova versione del deployment di Feedback'
       : quale === 'ann' ? 'La porta di Annunci e Planner non risponde: serve la Nuova versione del deployment di Annunci'
-      : 'La porta del Listone non risponde: serve la Nuova versione del deployment del Listone'); ev.vecchioLink = quale === 'ann'; throw ev; }
+      : 'La porta del Listone non risponde: serve la Nuova versione del deployment del Listone'); ev.vecchioLink = quale === 'ann'; ev.illeggibile = true; throw ev; }
     if (j.chiave && quale === 'api' && k === CFG.k && !S.provaLink && !S.chiaviInCorso) chiaveSpenta();
     if (j.chiave) { var e = new Error('Chiave non valida: ricollega l\'app da Impostazioni'); e.chiave = true; throw e; }
     if (j.v && S.vPorta[quale] !== j.v) {
@@ -98,9 +118,9 @@ function chiama(quale, azione, d, scrive) {
     }
     if (!j.ok && /^Azione sconosciuta/.test(j.errore || '')) throw new Error(nomePorta +
       ' non conosce ancora questa funzione: serve la Nuova versione del deployment' + (quale === 'dati' ? ' di Feedback' : quale === 'ann' ? ' di Annunci' : ' del Listone'));
-    if (!j.ok) throw new Error(j.errore || 'Errore');
+    if (!j.ok) { var eo = new Error(j.errore || 'Errore'); eo.occupato = !!j.occupato; throw eo; }
     return j.dati;
-  }, function (e) { attesa(-1); throw e; });
+  }, function (e) { clearTimeout(tMax); attesa(-1); throw e; });
 }
 var api = function (a, d) { return porta('api', a, d, false); };
 var apiScrivi = function (a, d) { return porta('api', a, d, true); };
@@ -136,14 +156,15 @@ function sec(ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' s'; }
 var ATTESE = [5, 15, 45, 120];
 function dato(chiave, prendi, forza) {
   if (!S.dati[chiave]) {
-    try { var c = JSON.parse(localStorage.getItem('gd:' + chiave) || 'null'); if (c) { S.dati[chiave] = c.v; S.quando[chiave] = c.t; } } catch (e) {}
+    try { var c = JSON.parse(localStorage.getItem('gd:' + chiave) || 'null'); if (c) { S.dati[chiave] = c.v; S.quando[chiave] = c.t; ritocca(chiave); } } catch (e) {}
   }
   var err = S.carica[chiave + ':err'], fresco = err ? Date.now() < err.dopo : S.quando[chiave] && Date.now() - S.quando[chiave] < 45000;
   if ((forza || !fresco) && !S.carica[chiave]) {
     var io = S.carica[chiave] = prendi().then(function (v) {
-      if (S.superata[chiave] === io) { S.quando[chiave] = Date.now(); return; }   // chiesta prima di un «Annulla»: resta quella che c'è
+      if (S.superata[chiave] === io) { delete S.superata[chiave]; if (io.basta) S.quando[chiave] = Date.now(); else delete S.quando[chiave]; return; }   // chiesta prima di una scrittura: resta quella che c'è e si rilegge (dopo un «Annulla» no: basta)
       S.dati[chiave] = v; S.quando[chiave] = Date.now(); delete S.carica[chiave + ':err'];
       try { localStorage.setItem('gd:' + chiave, JSON.stringify({ v: v, t: Date.now() })); } catch (e) {}
+      ritocca(chiave);   // la copia sul telefono resta quella del server
     }, function (e) {
       var prima = S.carica[chiave + ':err'], att = e.chiave ? 0 : ATTESE[prima ? prima.volte : 0];
       e.volte = prima ? prima.volte + 1 : 1; e.dopo = att ? Date.now() + att * 1000 : Infinity; S.carica[chiave + ':err'] = e;
@@ -206,7 +227,13 @@ function gloryCarica() {
     var a = document.createElement('script'); a.src = 'glory.js'; a.onload = function () { var b = document.createElement('script'); b.src = 'scene.js'; document.head.appendChild(b); }; document.head.appendChild(a);
   });
 }
-function errore(e) { toast((e && e.message) || String(e), true); }
+/** e.inCoda: la scrittura è al sicuro nella coda; la finestra da cui è partita si chiude, così non si rimanda a mano. e.fermata: l'ha già detto quella da cui dipendeva */
+function errore(e) {
+  if (e && e.fermata) return;
+  if (!e || !e.inCoda) { toast((e && e.message) || String(e), true); return; }
+  if (e.foglio && fogloAperto() && S.foglio === e.foglio.t) chiudiFoglio();
+  disegna(); toast((!e.rete ? e.message : navigator.onLine === false ? 'Senza rete' : 'Google non risponde') + ': la scrittura è in attesa e parte da sola', !e.rete);
+}
 var GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
 var MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 function parti(d) {   // data in ora di Roma
@@ -513,16 +540,23 @@ function vibraTocco() { vibrato = true; vibra(forza()[1]); }
 function vibra(come) { try { if (navigator.vibrate) navigator.vibrate(come); } catch (e) {} }
 document.addEventListener('click', function (ev) {
   var b = ev.target.closest && ev.target.closest('button'); if (!b) return;
-  if (!confermato(b)) { ev.stopImmediatePropagation(); ev.preventDefault(); return; }
-  tocco = b; toccoQuando = performance.now(); setTimeout(function () { if (tocco === b) tocco = null; }, 0);
+  if (!confermato(b) || appenaFatto && Math.abs(ev.clientX - appenaFatto.x) < 24 && Math.abs(ev.clientY - appenaFatto.y) < 24) { ev.stopImmediatePropagation(); ev.preventDefault(); return; }   // doppio tocco su una carta appena sparita: sotto il dito ce n'è già un'altra
+  tocco = b; toccoDove = { x: ev.clientX, y: ev.clientY }; toccoQuando = performance.now(); setTimeout(function () { if (tocco === b) tocco = null; }, 0);
   vibrato = !!b._ok;   // scorri e tieni premuto hanno già vibrato arrivando in fondo
   if (b.matches(IMPORTANTI)) vibraTocco(); else if (b.matches(PICCOLI)) vibra(VIBRA.passo);
 }, true);
 function chiaveInvio(b) { return b.id + '|' + b.getAttribute('onclick'); }
-function spegni(b, testo) {
-  b._era = { spento: b.disabled, html: testo ? b.innerHTML : null };
-  b.disabled = true; b.setAttribute('data-invio', testo ? 'testo' : ''); b.setAttribute('aria-busy', 'true');
-  if (testo) b.textContent = testo;
+var appenaFatto = null, toccoDove = null, bottoneOra = '';   // bottoneOra: chiave del bottone da cui parte la scrittura, per la coda
+function spegni(b, x) { b._era = { spento: b.disabled, html: null }; b.disabled = true; b.setAttribute('aria-busy', 'true'); veste(b, x); }
+/** x.fila: aspetta il suo turno nella coda */
+function veste(b, x) {
+  var t = x.fila ? 'In coda…' : x.testo;
+  if (t && b._era.html == null) b._era.html = b.innerHTML; else if (!t && b._era.html != null) { b.innerHTML = b._era.html; b._era.html = null; }
+  b.setAttribute('data-invio', t ? 'testo' : ''); if (t) b.textContent = t;
+}
+function inFila(k, si) {
+  var x = k && INVII[k]; if (!x || !!x.fila === si) return; x.fila = si;
+  document.querySelectorAll('[data-invio]:not([data-invio="ok"])').forEach(function (b) { if (b._era && chiaveInvio(b) === k) veste(b, x); });
 }
 function accendi(b) {
   b.removeAttribute('data-invio'); b.disabled = b._era.spento;
@@ -533,8 +567,8 @@ function blocca(b, testo) {
   if (typeof b === 'string') b = document.getElementById(b);
   if (b && b === tocco) { tocco = null; if (!vibrato) vibraTocco(); }
   var k = b && chiaveInvio(b); if (!b || INVII[k]) return function () {};
-  INVII[k] = { testo: testo }; spegni(b, testo);
-  return function (ok) {
+  INVII[k] = { testo: testo }; spegni(b, INVII[k]);
+  var fine = function (ok) {
     if (!INVII[k]) return; delete INVII[k];
     var tutti = Array.prototype.filter.call(document.querySelectorAll('[data-invio]'), function (x) { return x !== b && chiaveInvio(x) === k; }).concat(b);
     tutti.forEach(function (x) { x.removeAttribute('aria-busy'); if (x._era.html != null) x.innerHTML = x._era.html; if (ok) x.setAttribute('data-invio', 'ok'); else accendi(x); });
@@ -543,12 +577,16 @@ function blocca(b, testo) {
     var giri = 0;
     setTimeout(function fine() { if (S.inCorso && giri++ < 50) setTimeout(fine, 200); else tutti.forEach(accendi); }, 900);   // e finché non sono arrivati i dati nuovi: sotto c'è ancora la lista vecchia
   };
+  fine.k = k; return fine;
 }
 /** dopo un ridisegno: i bottoni appena nati di una scrittura ancora in corso */
 function riblocca() {
   scatta();
+  var attende = {}; codaLeggi().forEach(function (x) { if (x.k && !x.errore && !VIVE[x.id]) attende[x.k] = 1; });   // bottoni in attesa della rete, anche dopo aver riaperto l'app
+  Object.keys(INVII).forEach(function (k) { if (INVII[k].orfano && !attende[k]) { delete INVII[k]; document.querySelectorAll('[data-invio]').forEach(function (b) { if (b._era && chiaveInvio(b) === k) { b.removeAttribute('aria-busy'); if (b._era.html != null) b.innerHTML = b._era.html; accendi(b); } }); } });
+  Object.keys(attende).forEach(function (k) { if (!INVII[k]) INVII[k] = { fila: true, orfano: true }; });
   Object.keys(ERR).forEach(function (id) { segnaErrore(id); });
-  if (Object.keys(INVII).length) document.querySelectorAll('#vista button:not([data-invio]), #foglio button:not([data-invio])').forEach(function (b) { var x = INVII[chiaveInvio(b)]; if (x) spegni(b, x.testo); });
+  if (Object.keys(INVII).length) document.querySelectorAll('#vista button:not([data-invio]), #foglio button:not([data-invio])').forEach(function (b) { var x = INVII[chiaveInvio(b)]; if (x) spegni(b, x); });
 }
 // ---------- errori nei campi ----------
 /* sbagliato(id, frase, giusto): il campo trema, si borda di rosso e la frase va sotto; sparisce appena giusto() dice sì. Resta anche se la schermata si ridisegna. */
@@ -584,8 +622,9 @@ document.addEventListener('focusout', function (e) {   // campi controllati ment
 /** blocca il bottone per tutta la durata di una scrittura in più passaggi */
 function finche(b, testo, fa) {
   var fine = blocca(b, testo);
-  return fa().then(function (x) { fine(!(x && x.ok === false)); return x; }, function (e) { fine(false); throw e; });
+  return conBottone(fine.k, fa).then(function (x) { fine(!(x && x.ok === false)); return x; }, function (e) { fine(false); throw e; });
 }
+function conBottone(k, fa) { var era = bottoneOra; bottoneOra = k || ''; try { return fa(); } finally { bottoneOra = era; } }
 // ---------- scorri per confermare, tieni premuto per cancellare ----------
 /* Solo col dito. Il bottone tiene il suo onclick: qui si decide quando il clic vale. Mouse, tastiera e lettore dello schermo: scorri = clic normale,
  * tieni premuto = «Tocca di nuovo» (data-tieni è la stessa chiave di S.armato, così le funzioni non cambiano). Tutti e due partono quando si alza il dito.
@@ -971,7 +1010,7 @@ function leggiPacchi() { return CFG.conta ? dato('pacchi', function () { return 
 function tuttiPacchi(sp, pk, oggi) {
   var tutte = sp ? cartePacchiEbay(sp, oggi) : [];
   (pk ? pk.lista : []).forEach(function (p) {
-    var x = pacchettoTempi(p), c = { id: p.id, entro: p.entro, html: cartaPacco(p), foto: miniSito(p.conto, p.titolo, p.foto, 'm'), nome: p.titolo, sito: p.conto, prezzo: p.prezzo, breve: x.inRitardo ? 'in ritardo' : x.entroTesto, col: x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '' }, i = 0;
+    var x = pacchettoTempi(p), c = { id: p.id, entro: p.entro, html: cartaPacco(p), foto: miniSito(p.conto, p.titolo, fotoDove(p) && fotoMia(fotoDove(p)) || p.foto, 'm'), nome: p.titolo, sito: p.conto, prezzo: p.prezzo, breve: x.inRitardo ? 'in ritardo' : x.entroTesto, col: x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '' }, i = 0;
     while (i < tutte.length && !prima(c, tutte[i])) i++; tutte.splice(i, 0, c);
   });
   return tutte;
@@ -1096,14 +1135,23 @@ function rigaFotoNuova() {
   var x = S.fotoDopo; if (!x || S.dati.fotoAcquisti && S.dati.fotoAcquisti[x.id]) return '';
   return '<div class="nota foto-dopo">Registrato: ' + esc(x.titolo) + ' ' + bottoneFoto(x.id, x.titolo, '') + '</div>';
 }
-/** bottone «Aggiungi foto» di un acquisto, facoltativo: dove l'email non la dà, o per cambiare quella aggiunta. In evidenza solo con un titolo generico, se no piccolo */
+/** bottone «Aggiungi foto» di un acquisto in Dalle email, facoltativo: dove l'email non la dà, o per cambiare quella aggiunta. In evidenza solo con un titolo generico, se no piccolo */
 function bottoneFoto(id, titolo, foto) {
   var ho = S.dati.fotoAcquisti && S.dati.fotoAcquisti[id]; if (foto && !ho) return '';
-  return '<button class="' + (!ho && titoloGenerico(titolo) ? 'btn2 foto-si' : 'btn-testo') + '" data-id="' + esc(id) + '" data-titolo="' + esc(titolo) + '" onclick="apriFotoMia(this.dataset.id,this.dataset.titolo)">' + (ho ? 'Cambia foto' : 'Aggiungi foto') + '</button>';
+  return btFoto(id, titolo, !ho && titoloGenerico(titolo), ho);
 }
-/** x: { titolo, conto, foto, foti, ordine } */
+function btFoto(id, titolo, grande, ho) { return '<button class="' + (grande ? 'btn2 foto-si' : 'btn-testo') + '" data-id="' + esc(id) + '" data-titolo="' + esc(titolo) + '" onclick="apriFotoMia(this.dataset.id,this.dataset.titolo)">' + (ho ? 'Cambia foto' : 'Aggiungi foto') + '</button>'; }
+/** pacchi (dalla 2027-01-03.3): x.fid = ID sotto cui può stare la foto di Ruben (ordine, pacco, traccia); così segue il pacco quando si collega a un ordine */
+function fotoIds(x) { return x.fid && x.fid.length ? x.fid : [x.ordine || x.id]; }
+function fotoDove(x) { var l = S.dati.fotoAcquisti || {}; return fotoIds(x).filter(function (i) { return Object.prototype.hasOwnProperty.call(l, i); })[0] || ''; }
+/** ben visibile su ogni pacco senza foto: in arrivo, in partenza, già spedito, senza ordine. Piccolo se c'è già quella aggiunta o una d'archivio */
+function bottoneFotoPacco(x) {
+  var ho = fotoDove(x); if (x.foto && !ho) return '';
+  return btFoto(ho || fotoIds(x)[0], x.titolo, !ho && !fotoArchivio('', x.titolo), ho);
+}
+/** x: { titolo, conto, foto, foti, ordine o fid } */
 function conFotoPacco(x, html) {
-  var mia = x.ordine && fotoMia(x.ordine); if (mia) x = { titolo: x.titolo, conto: x.conto, foto: mia };
+  var ho = fotoDove(x), mia = ho && fotoMia(ho); if (mia) x = { titolo: x.titolo, conto: x.conto, foto: mia };
   var l = x.foti && x.foti.length > 1 ? x.foti : null;
   var h = l ? '<span class="mini-pila">' + l.slice(0, 2).map(function (f) { return miniSito(x.conto, '', f, 'g'); }).join('') + (l.length > 2 ? '<b class="altre">+' + (l.length - 2) + '</b>' : '') + '</span>' : miniSito(x.conto, x.titolo, x.foto, 'g');
   return '<div class="riga">' + conSito(conZoom(x.titolo, h, l), x.conto) + '<div style="flex:1;min-width:0">' + html + '</div></div>';
@@ -1122,15 +1170,9 @@ function cartaAnnullata(p) {
     '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>') +
     '<div class="azioni"><button class="btn2 pieno" onclick="annullataVista(\'' + escJs(p.id) + '\',this)">Visto</button></div></div>';
 }
-function annullataVista(id) {
-  contaScrivi('pacchiVisto', { id: id }).then(function () {
-    var a = S.dati.contaOggi && S.dati.contaOggi.pacchi && S.dati.contaOggi.pacchi.annullati, l = S.dati.pacchi;
-    if (a) a.n = Math.max(0, a.n - 1);
-    if (l && l.annullati) l.annullati = l.annullati.filter(function (p) { return p.id !== id; });
-    dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
-  }).catch(errore);
-}
+function annullataVista(id) { contaScrivi('pacchiVisto', { id: id }).catch(errore); }   // sparisce subito: RITOCCO
 function cartaPacco(p) {
+  fotoMieChiedi();
   var x = pacchettoTempi(p), cosa = p.reso ? 'Reso da spedire' : 'Da spedire', circa = p.stima ? 'circa ' : '';
   var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? cosa + ' entro ' + circa + x.entroTesto + (x.urgente || x.entroTesto === 'domani' ? ' alle ' + parti(new Date(p.entro)).ora : '') : cosa;
   if (p.stima) quando = quando.replace(/ alle \d\d:\d\d$/, '');
@@ -1141,14 +1183,14 @@ function cartaPacco(p) {
     (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '')) +
     '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + escJs(p.id) + '\',this)">Spedito</button>' +
     (p.registra ? '<a class="btn2" href="#vendite/posta">Registra la vendita</a>' : '') +
-    (p.mail ? '<a class="btn2" href="' + (p.et ? 'https://drive.google.com/file/d/' + encodeURIComponent(p.et) + '/view' : linkEmail(p.mail)) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
+    (p.mail ? '<a class="btn2" href="' + (p.et ? 'https://drive.google.com/file/d/' + encodeURIComponent(p.et) + '/view' : linkEmail(p.mail)) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + bottoneFotoPacco(p) + '</div></div>';
 }
 function paccoSpedito(id, b, annulla) {
   var scrive = contaScrivi('pacchiSpedito', { id: id, annulla: !!annulla }), c = !annulla && b && b.closest('[data-pacco]'); if (c) S.pacco = id;   // in Oggi resta aperto, anche se intanto arriva una lista nuova
   var esce = spinta(c);
   scrive.then(function (r) { esce(!annulla && r.stato !== 'annullato', function () {
     var co = S.dati.contaOggi, l = S.dati.pacchi, era = l && l.lista.some(function (p) { return p.id === id; });
-    if (annulla && r.stato === 'daSpedire' && era && S.via[id]) { S.superata.pacchi = S.carica.pacchi; S.superata.contaOggi = S.carica.contaOggi; era = false; }   // le letture partite dopo «Spedito» non hanno il pacco
+    if (annulla && r.stato === 'daSpedire' && era && S.via[id]) { ['pacchi', 'contaOggi'].forEach(function (k) { if (S.carica[k]) { S.superata[k] = S.carica[k]; S.carica[k].basta = true; } }); era = false; }   // le letture partite dopo «Spedito» non hanno il pacco
     if (co && co.pacchi && l && era !== !!annulla) co.pacchi.n = Math.max(0, co.pacchi.n + (annulla ? (r.stato === 'daSpedire' ? 1 : 0) : -1));   // il numero cambia subito
     if (annulla) { if (r.stato === 'daSpedire') { delete S.via[id]; S.entra = S.pacco = id; } } else if (r.stato !== 'annullato') S.via[id] = l;   // si muove in pacchiMossi()
     dimentica('viaggio'); dimentica('pacchi'); dimentica('contaOggi'); disegna(); badge();
@@ -1227,7 +1269,7 @@ function apriVendita(id, linea, riletta) {
   if (riletta) { toast('Questa vendita non è tra i pacchi da spedire'); return; }
   toast('Cerco la vendita…');
   (pacco ? conta('pacchi') : api('daSpedire', { aggiorna: true })).then(function (v) {
-    var k = pacco ? 'pacchi' : 'daSpedire'; S.dati[k] = v; S.quando[k] = Date.now();
+    var k = pacco ? 'pacchi' : 'daSpedire'; S.dati[k] = v; S.quando[k] = Date.now(); ritocca(k);
     if (S.vista === 'vendite' && S.sotto === 'spedire') { if (!fogloAperto()) disegna(); badge(); apriVendita(id, linea, true); }
   }).catch(errore);
 }
@@ -1238,8 +1280,8 @@ function spedito(linea) {
   apiScrivi('spedito', { linea: linea }).then(function (r) {
     if (r.ok) { S.spediti[linea] = 1; vebCambiate(); if (S.vebAperta && S.vebAperta.linea === linea) chiudiFoglio(); toast(r.messaggio); disegna(); } else toast(r.messaggio, true);
   }).catch(function (e) {
-    if (!e.rete) { errore(e); return; }
-    codaAggiungi('spedito', 'spedito-' + linea, { linea: linea }, 'Spedito da casa (riga d\'ordine ' + linea + ')'); S.spediti[linea] = 1; disegna(); toast('Sei senza rete: «Spedito da casa» parte da solo appena torna');
+    if (e.inCoda) S.spediti[linea] = 1;
+    errore(e);
   });
 }
 
@@ -1275,12 +1317,12 @@ function statoPacco(x) {
 function cartaViaggio(x) {
   var s = statoPacco(x), id = '\'' + escJs(x.id) + '\'', bt = function (t, f, cls) { return '<button class="btn2 ' + (cls || '') + '" onclick="' + f + '">' + t + '</button>'; }, az = [];
   if (x.nascosto) az.push(bt('Rimetti in lista', 'viaggioSegna(' + id + ',\'nascosto\',this,true)'));
-  else if (x.arrivato) az.push(bt('Non è arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this,true)'));
+  else if (x.arrivato) az.push(bt('Non è arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this,true)'), bottoneFotoPacco(x));
   else {
     if (x.verso === 'in' && x.ordine) { if (!x.categoria || /gormit/i.test(x.categoria)) az.push(bt('Arrivo: carica i pezzi', 'viaggioArrivo(' + id + ',this)', 'pieno')); az.push(bt('Arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this)')); }
     else if (x.stato === 'ritiro' && !x.vecchio) az.push(bt('Ritirato', 'viaggioSegna(' + id + ',\'arrivato\',this)'));
     else if (!x.ordine && (x.vecchio || x.verso === 'in')) az.push(bt(x.verso === 'in' ? 'Arrivato' : 'Consegnato', 'viaggioSegna(' + id + ',\'arrivato\',this)'));
-    if (x.verso === 'in' && x.ordine) { var bf = bottoneFoto(x.ordine, x.titolo, x.foto); if (bf) az.push(bf); }
+    az.push(bottoneFotoPacco(x));
     if (x.codice && LINK_CORRIERE[x.corriere]) az.push('<a class="btn2" href="' + LINK_CORRIERE[x.corriere] + encodeURIComponent(x.codice) + '" target="_blank" rel="noopener">Segui su ' + esc(x.corriere) + '</a>');
     if (x.mail) az.push('<a class="btn2" href="' + linkEmail(x.mail) + '" target="_blank" rel="noopener">' + (x.stato === 'ritiro' && (x.verso === 'in' || x.torna) ? 'Apri l\'email con il PIN' : 'Apri l\'email') + '</a>');
     if (x.aMano) az.push(bt(x.auto ? 'Non è questo' : 'Cambia ordine', 'viaggioDi(' + id + ',null,this)'));
@@ -1317,12 +1359,11 @@ function viaggioTrova(id) { var v = S.dati.viaggio; return v ? v.partenza.concat
 function viaggioManda(azione, d) {
   return contaScrivi(azione, d).then(function (r) { ['viaggio', 'pacchi', 'contaOggi'].forEach(dimentica); disegna(); return r; });
 }
-function viaggioSegna(id, cosa, b, togli) {
-  viaggioManda('viaggioSegna', { id: id, cosa: cosa, togli: !!togli }).then(function () {
-    if (cosa === 'stella') { var x = viaggioTrova(id); if (x) x.stella = !togli; disegna(); return; }   // subito, senza aspettare la rilettura
-    if (togli) toast(cosa === 'nascosto' ? 'Rimesso in lista' : 'Rimesso tra quelli non arrivati');
-    else toast(cosa === 'nascosto' ? 'Nascosto: lo ritrovi in fondo alla pagina' : 'Segnato arrivato: resta qui tre giorni', false, function () { viaggioSegna(id, cosa, null, true); });
-  }).catch(errore);
+function viaggioSegna(id, cosa, b, togli) {   // cambia subito: RITOCCO
+  contaScrivi('viaggioSegna', { id: id, cosa: cosa, togli: !!togli }).catch(errore);
+  if (cosa === 'stella') return;
+  if (togli) toast(cosa === 'nascosto' ? 'Rimesso in lista' : 'Rimesso tra quelli non arrivati');
+  else toast(cosa === 'nascosto' ? 'Nascosto: lo ritrovi in fondo alla pagina' : 'Segnato arrivato: resta qui tre giorni', false, function () { viaggioSegna(id, cosa, null, true); });
 }
 function viaggioDi(id, ordine, b) {
   viaggioManda('viaggioDi', ordine === null ? { id: id, annulla: true } : { id: id, ordine: ordine }).then(function (r) { toast(r.collegato ? 'Collegato' : ordine === null ? 'Scollegato' : 'Va bene, non te lo chiedo più'); }).catch(errore);
@@ -1330,7 +1371,8 @@ function viaggioDi(id, ordine, b) {
 /** il pacco è arrivato: si segna e si apre Registra, Arrivo. I pezzi li scrive Ruben; nel Registro non cambia niente */
 function viaggioArrivo(id, b) {
   var x = viaggioTrova(id); if (!x) return;
-  viaggioManda('viaggioSegna', { id: id, cosa: 'arrivato' }).then(function () { apriRegistra('arrivo', ''); toast('Scrivi i pezzi di «' + x.titolo.slice(0, 60) + '»'); }).catch(errore);
+  contaScrivi('viaggioSegna', { id: id, cosa: 'arrivato', togli: false }).catch(errore);
+  apriRegistra('arrivo', ''); toast('Scrivi i pezzi di «' + x.titolo.slice(0, 60) + '»');
 }
 
 function vConferma() {
@@ -1368,7 +1410,7 @@ function vPosta() {
   }).join('') : '';
   if (!x.lista.length) return h + rigaFotoNuova() + '<div class="vuoto"><b>Niente da decidere</b>' + (x.attiva ? 'Vendite e acquisti compaiono qui dalle email.' : 'La lettura delle email non è attiva.') + '</div>' + auto;
   var parte = function (titolo, cose) {
-    var c = x.lista.map(function (p, i) { return cose.indexOf(p.cosa) >= 0 ? cartaPosta(p, i) : ''; }).join('');
+    var c = x.lista.map(function (p) { return cose.indexOf(p.cosa) >= 0 ? cartaPosta(p) : ''; }).join('');
     return c ? '<h2 class="sez">' + titolo + '</h2>' + c : '';
   };
   return h + parte('Vendite', ['vendita', 'annullata', 'problema', 'accredito']) + rigaFotoNuova() + parte('Acquisti', ['acquisto', 'rimborso']) + parte('Da guardare', ['guarda']) + auto;
@@ -1379,7 +1421,15 @@ function giornoPosta(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; 
 function indizioPosta(x) { var l = []; if (x.pezzi) l.push(plur(x.pezzi, 'pezzo', 'pezzi')); if (x.serie) l.push(x.serie + 'ª serie'); return l.length ? 'il titolo dice ' + l.join(', ') + '.' : 'il titolo non dice quanti sono.'; }
 /** pezzi scritti: separati da virgola o a capo, "x2" o "2x" vale due */
 function contaScritti(t) { return t.split(/[,;\n]+/).filter(function (s) { return s.trim(); }).reduce(function (n, s) { var q = s.match(/(?:^|\s)x\s?(\d{1,2})(?:\s|$)/i) || s.match(/(?:^|\s)(\d{1,2})\s?x(?:\s|$)/i); return n + (q ? Number(q[1]) : 1); }, 0); }
-function cartaPosta(p, i) {
+/** la lista cambia mentre altre scelte sono in coda: i bottoni portano la chiave della proposta, non la posizione */
+function chiavePosta(p) { return [p.id, p.cosa, p.rimborso || ''].join('|'); }
+function postaDi(k) {
+  var p = ((S.dati.posta || {}).lista || []).filter(function (x) { return chiavePosta(x) === k; })[0];
+  if (!p) { toast('Questa proposta non c\'è più'); disegna(); }
+  return p;
+}
+function cartaPosta(p) {
+  var i = '\'' + escJs(chiavePosta(p)) + '\'';
   var bt = function (testo, js, cls, tieni) { return '<button class="btn2' + (cls ? ' ' + cls : '') + '"' + (tieni ? ' data-tieni="' + esc(tieni) + '"' : '') + ' onclick="' + js + '">' + testo + '</button>'; };
   var testa_ = function (html) { return p.cosa === 'guarda' ? html : p.cosa === 'acquisto' ? conFotoPacco({ titolo: p.titolo || p.descrizione, conto: p.conto, foto: p.foto, ordine: p.id }, html) : conFoto(p.titolo || p.descrizione, p.foto, html, p.conto); };   // da guardare: non c'è un articolo sicuro
   var carta = function (su, colore, titolo, det, azioni) {
@@ -1424,20 +1474,17 @@ function cartaPosta(p, i) {
       .concat([bt('No, è un\'altra', 'postaConferma(' + i + ',true)'), scarta]));
   return carta(su, col, p.descrizione, righe, [bt(p.sospesa ? 'Registra lo stesso' : p.daSola ? 'Scrivi adesso' : p.indizio ? 'Scrivi i pezzi' : 'Conferma', 'postaConferma(' + i + ')', p.sospesa || p.daSola ? '' : 'pieno'), p.cosa === 'vendita' ? '' : bt('Modifica', 'apriPosta(' + i + ')'), p.cosa === 'acquisto' ? bottoneFoto(p.id, p.titolo || p.descrizione, p.foto) : '', scarta]);
 }
-/** dopo ogni scelta si rileggono le proposte; tra una e l'altra i bottoni non si toccano due volte */
-function postaManda(azione, d) {
-  if (S.postaInvio) return Promise.reject(new Error('Un momento, sto finendo la scelta di prima'));
-  S.postaInvio = true;
-  var fine = function () { S.postaInvio = false; };
-  return contaScrivi(azione, d).then(function (r) { fine(); dimentica('posta'); dimentica('contaOggi'); return r; }, function (e) { fine(); dimentica('posta'); throw e; });
+/** dopo ogni scelta si rileggono le proposte */
+function postaManda(azione, d) { return contaScrivi(azione, d).then(function (r) { dimentica('posta'); dimentica('contaOggi'); return r; }, function (e) { dimentica('posta'); throw e; }); }
+/** ridà true se è riuscita. «Visto» sparisce subito: RITOCCO */
+function postaSegna(k, cosa, altro) {
+  var p = postaDi(k); if (!p) return Promise.resolve(false);
+  var d = Object.assign({ id: p.id, cosa: cosa, rimborso: p.rimborso }, altro || {});
+  return (cambiaSubito('postaSegna', d) ? contaScrivi : postaManda)('postaSegna', d).then(function () { disegna(); return true; }, function (e) { disegna(); errore(e); return false; });
 }
-function postaSegna(i, cosa, altro) {
-  var p = S.dati.posta.lista[i];
-  return postaManda('postaSegna', Object.assign({ id: p.id, cosa: cosa, rimborso: p.rimborso }, altro || {})).then(function () { disegna(); }).catch(errore);
-}
-function postaOrdine(i, j) {
-  var c = S.dati.posta.lista[i].cand[j];
-  postaSegna(i, 'ordine', { ordine: c.id }).then(function () { toast('Collegata: l\'ordine si aggiorna alla prossima lettura delle email, entro un\'ora'); });
+function postaOrdine(k, j) {
+  var p = postaDi(k); if (!p) return;
+  postaSegna(k, 'ordine', { ordine: p.cand[j].id }).then(function (si) { if (si) toast('Collegata: l\'ordine si aggiorna alla prossima lettura delle email, entro un\'ora'); });
 }
 function armaPosta(b, chiave, testo) {   // secondo tocco per le scelte che non si annullano
   if (S.armato === chiave) { S.armato = null; if (b._disarma) b._disarma(); return true; }
@@ -1448,24 +1495,25 @@ function armaPosta(b, chiave, testo) {   // secondo tocco per le scelte che non 
   return false;
 }
 function postaSostituisce(i, b) {
-  var p = S.dati.posta.lista[i];
+  var p = postaDi(i); if (!p) return;
   if (!armaPosta(b, 'sost' + p.id, 'Tocca di nuovo per sostituirla')) return;
   postaManda('postaSegna', { id: p.id, cosa: 'sostituisce' }).then(function (r) {
     dimentica('pacchi'); disegna();
     toast(r.avviso ? 'Nel Registro c\'è ancora ' + euro(r.avviso.prima) + ' invece di ' + euro(r.avviso.adesso) + ': correggila in Conti' : r.scritta ? 'Fatto: vale la riga che c\'è già nel Registro' : 'Fatto: resta solo questa', !!r.avviso);
   }).catch(errore);
 }
-function postaScarta(i, b) { if (armaPosta(b, 'scarta' + S.dati.posta.lista[i].id, 'Tocca di nuovo per scartare')) postaSegna(i, 'scarta'); }
+function postaScarta(i, b) { if (armaPosta(b, 'scarta' + i.split('|')[0], 'Tocca di nuovo per scartare')) postaSegna(i, 'scarta'); }
 function postaCollega(i, j) {
-  var p = S.dati.posta.lista[i], r = p.simili[j];
+  var p = postaDi(i); if (!p) return;
+  var r = p.simili[j];
   postaManda('postaCollega', { id: p.id, rimborso: p.rimborso, scheda: r.scheda, riga: r.riga, descrizione: r.descrizione }).then(function () { disegna(); toast('Collegata alla riga che avevi già scritto'); }).catch(errore);
 }
 function postaConferma(i, nuova) {
-  var p = S.dati.posta.lista[i];
+  var p = postaDi(i); if (!p) return;
   if (p.cosa === 'vendita' || p.daScrivere || !p.categoria) apriPosta(i, nuova); else postaInvia(p, { nuova: nuova });
 }
 function apriPosta(i, nuova) {
-  var p = S.dati.posta.lista[i];
+  var p = postaDi(i); if (!p) return;
   var sc = p.scelte || {};
   S.postaMod = { p: p, nuova: !!nuova, descrizione: p.indizio ? '' : sc.descrizione || p.descrizione, categoria: sc.categoria || p.categoria || '', importo: sc.importo || '', spese: sc.spese || '' };
   disegnaPosta();
@@ -1487,8 +1535,8 @@ function disegnaPosta() {
 function campiPosta() { ['poImp', 'poSpese'].forEach(function (id) { var e = document.getElementById(id); if (e) S.postaMod[id === 'poImp' ? 'importo' : 'spese'] = e.value.trim(); }); }
 function catPosta(c) { campiPosta(); S.postaMod.descrizione = document.getElementById('poDesc').value; S.postaMod.categoria = c; disegnaPosta(); }
 function salvaPosta(dopo) {   // dopo: riga col titolo dell'annuncio, i pezzi restano in Da confermare
-  if (S.postaInvio) return;
   var m = S.postaMod, d = dopo ? m.p.descrizione : document.getElementById('poDesc').value.trim(), ind = m.p.indizio;
+  if (codaLeggi().some(function (x) { return x.a === 'postaScrivi' && x.d.id === m.p.id && (x.d.rimborso || '') === (m.p.rimborso || ''); })) { toast('È già in coda'); return; }
   if (!d) { sbagliato('poDesc', ind ? 'Scrivi i pezzi, oppure tocca «i pezzi dopo»' : 'Scrivi la descrizione', pieno); return; }
   if (!dopo && ind && ind.pezzi && /gormit/i.test(m.categoria) && contaScritti(d) !== ind.pezzi && !armaPosta(document.getElementById('poSalva'), 'pz' + m.p.id, 'Il titolo dice ' + ind.pezzi + ', ne hai scritti ' + contaScritti(d) + ': tocca di nuovo')) return;
   campiPosta();
@@ -1518,7 +1566,7 @@ function postaInvia(p, d) {
 }
 /** vendita annullata già nel Registro: 1) cancella la riga, 2) rimette i pezzi. Se la riga era ancora in Da confermare i pezzi non erano stati scalati */
 function postaTogli(i, b, gia) {
-  var p = S.dati.posta.lista[i];
+  var p = postaDi(i); if (!p) return;
   if (!gia && !armaPosta(b, 'togli' + p.id, 'Tocca di nuovo per cancellare')) return;
   finche(b, '', function () {
     return (p.dove && /gormit/i.test(p.registro.categoria) ? api('registroRiga', { scheda: p.dove.scheda, riga: p.dove.riga }) : Promise.resolve(null)).then(function (o) {
@@ -1531,12 +1579,13 @@ function postaTogli(i, b, gia) {
   }).catch(errore);
 }
 function postaRimetti(i) {
-  var p = S.dati.posta.lista[i];
+  var p = postaDi(i); if (!p) return;
   S.registra = null; apriFoglio('<div class="caricamento">Leggo i pezzi…</div>');
   api('leggi', { tipo: 'arrivo', testo: p.registro.descrizione }).then(function (x) { S.postaPezzi = p.id; mostraProp(x); }).catch(function (e) { chiudiFoglio(); errore(e); });
 }
 function postaAMano(i) {
-  var p = S.dati.posta.lista[i], e = p.evs[p.evs.length - 1], it = function (n) { return n ? String(Math.round(n * 100) / 100).replace('.', ',') : ''; };
+  var p = postaDi(i); if (!p) return;
+  var e = p.evs[p.evs.length - 1], it = function (n) { return n ? String(Math.round(n * 100) / 100).replace('.', ',') : ''; };
   apriNuovaRiga(e.tipo === 'rimborso' ? { tipo: 'Rimborso', marketplace: p.conto, importo: it(e.rimborso), descrizione: 'Rimborso: ' + e.titoli.join(', '), data: p.data }
     : { tipo: 'Acquisto', marketplace: p.conto, importo: it(e.prezzo), spese: it(e.totale - e.prezzo), descrizione: e.titoli.join(', '), data: p.data });
 }
@@ -1696,8 +1745,9 @@ function setRiga(i, k, v) { if (inPiede()) return; S.prop.righe[i][k] = v; S.pro
 function setAvv(i) { if (inPiede()) return; S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraProp(S.prop); ricalcola(); }
 
 /** Registra → Vendita: prima la riga nel Registro (porta della Contabilità), poi la stessa conferma di "Da confermare" */
+function mettiVendita(R) { return contaScrivi('vendita', { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }); }
 function scriviRegistro(R) {
-  return contaScrivi('vendita', { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }).then(function (v) {
+  return mettiVendita(R).then(function (v) {
     R.scritta = true; bozzaFatta();
     return api('registroRiga', { scheda: v.scheda, riga: v.riga }).then(function (o) { return { v: v, o: o }; });
   });
@@ -1705,11 +1755,11 @@ function scriviRegistro(R) {
 function applica() {
   if (inPiede()) return;
   var libera = blocca('applica'), p = S.prop, R = S.registra, B = S.regAnt; p.idOp = p.idOp || (B ? B.idPezzi = B.idPezzi || nuovoId() : nuovoId());   // un secondo tentativo dopo una risposta persa non si ripete
-  var prima = R ? scriviRegistro(R).then(function (x) {
+  var prima = R ? conBottone(libera.k, function () { return scriviRegistro(R); }).then(function (x) {
     if (!x.o) throw new Error('Riga scritta nel Registro (' + x.v.scheda + ', riga ' + x.v.riga + ') ma non la ritrovo: confermala da Da confermare');
     p.origine = x.o; S.registra = null; R.fatto = x.v;
   }) : Promise.resolve();
-  prima.then(function () { return apiScrivi('applica', { prop: p }); }).then(function (r) {
+  prima.then(function () { return conBottone(libera.k, function () { return apiScrivi('applica', { prop: p }); }); }).then(function (r) {
     libera(r.ok);
     if (!r.ok) { mostraProp(r.proposta); if (R && R.fatto) toast('Riga scritta nel Registro: controlla i pezzi e conferma', true); return; }
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
@@ -1722,9 +1772,10 @@ function applica() {
     toast((p.tipo === 'arrivo' ? 'Caricat' : 'Scalat') + (n === 1 ? 'o 1 pezzo' : 'i ' + n + ' pezzi') + (R ? ' e scritta la riga nel Registro' : '') + '. eBay si aggiorna entro 15 minuti');
   }).catch(function (e) {
     libera(false);
-    if (e.rete && R && !R.scritta) { codaVendita(R); return; }   // D3: stesso idOp, se era già arrivata non si riscrive
-    if (e.rete) return toast('Non so se è arrivato: tocca di nuovo, se era già salvato non si ripete', true);
-    errore(e);
+    if (!e.inCoda) return errore(e);
+    if (R && !R.scritta) { codaVendita(R); return; }   // in coda c'è solo la riga: i pezzi si leggono dopo
+    bozzaFatta(); if (p.griglia) grArriviFatti(p); (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();
+    errore(e); if (S.postaPezzi) toast('I pezzi sono in attesa e partono da soli. Poi in Dalle email tocca «Niente da rimettere»', true);
   });
 }
 function ignora() {
@@ -1743,7 +1794,7 @@ function soloRegistro() {
   }).then(function (st) {
     if (st) { S.dati.stato = st; S.quando.stato = Date.now(); }
     dimentica('oggi'); dimentica('contaOggi'); chiudiFoglio(); disegna(); toast('Riga scritta nel Registro, niente scalato');
-  }).catch(errore);
+  }).catch(function (e) { if (e.inCoda && !R.scritta) codaVendita(R); else errore(e); });
 }
 
 // ---------- Preventivi ----------
@@ -1969,7 +2020,7 @@ function vFeedback() {
   var fb = dato('feedback', function () { return conta('feedback'); });
   if (!fb) return erroreBox('feedback', 'Leggo i feedback…');
   if (!fb.lista.length) return vecchio('feedback') + '<div class="vuoto"><b>Nessun feedback da ricambiare</b>Hai ricambiato tutti.</div>';
-  return vecchio('feedback') + '<div class="nota">Scegli la frase e lascia il feedback positivo, uno alla volta.</div>' + fb.lista.map(function (x, i) {
+  return vecchio('feedback') + '<div class="nota">Scegli la frase e lascia il feedback positivo, uno alla volta.</div>' + fb.lista.map(function (x) {
     var sc = S.feedbackScelta[x.id] || { altra: false, i: 0 }, frasi = (sc.altra ? x.frasiAltra : x.frasi).slice(0, 3);
     var testo = sc.testo != null ? sc.testo : frasi[sc.i] || '';
     var foto = x.oggetti && x.oggetti[0] && x.oggetti[0].foto;
@@ -1977,19 +2028,20 @@ function vFeedback() {
       '<div class="tit">' + esc(x.acquirente) + (x.paese ? ' <span class="det" style="display:inline">da ' + esc(x.paese) + '</span>' : '') + '</div>' +
       '<div class="det">' + esc(x.oggetto) + '</div>' + (x.ricevuto ? '<div class="det" style="color:var(--medio)">Ti ha scritto: "' + esc(x.ricevuto) + '"</div>' : '') + '</div></div>' +
       frasi.map(function (f, j) { return '<button class="frase' + (sc.testo == null && j === sc.i ? ' on' : '') + '" onclick="sceltaFb(\'' + escJs(x.id) + '\',' + j + ')">' + esc(f) + '</button>'; }).join('') +
-      '<div class="azioni"><button class="btn2 pieno" onclick="lasciaFb(' + i + ',this)"' + (testo ? '' : ' disabled') + '>Lascia feedback</button>' +
+      '<div class="azioni"><button class="btn2 pieno" onclick="lasciaFb(\'' + escJs(x.id) + '\',this)"' + (testo ? '' : ' disabled') + '>Lascia feedback</button>' +
       '<button class="btn2" onclick="altraLingua(\'' + escJs(x.id) + '\')">' + (sc.altra ? (x.lingua === 'IT' ? 'In italiano' : 'In inglese') : (x.lingua === 'IT' ? 'In inglese' : 'In italiano')) + '</button>' +
       (x.ebay ? '<a class="btn2" href="' + esc(x.ebay) + '" target="_blank" rel="noopener">Ordine</a>' : '') + '</div></div>';
   }).join('');
 }
 function sceltaFb(id, j) { var s = S.feedbackScelta[id] || { altra: false }; s.i = j; s.testo = null; S.feedbackScelta[id] = s; disegna(); }
 function altraLingua(id) { var s = S.feedbackScelta[id] || { altra: false }; s.altra = !s.altra; s.i = 0; s.testo = null; S.feedbackScelta[id] = s; disegna(); }
-function lasciaFb(i) {
-  var x = S.dati.feedback.lista[i], sc = S.feedbackScelta[x.id] || { altra: false, i: 0 };
+function lasciaFb(id) {
+  var x = S.dati.feedback.lista.filter(function (y) { return y.id === id; })[0]; if (!x) return;
+  var sc = S.feedbackScelta[x.id] || { altra: false, i: 0 };
   var testo = (sc.altra ? x.frasiAltra : x.frasi)[sc.i || 0];
   contaScrivi('lascia', { id: x.id, testo: testo }).then(function (r) {
     if (r && r.ok === false) { toast(r.msg || 'Non riuscito', true); return; }
-    S.dati.feedback.lista.splice(i, 1);
+    S.dati.feedback.lista = S.dati.feedback.lista.filter(function (y) { return y.id !== id; });
     if (S.dati.contaOggi) S.dati.contaOggi.feedback = Math.max(0, S.dati.contaOggi.feedback - 1);
     badge(); disegna(); toast('Feedback lasciato a ' + x.acquirente);
   }).catch(errore);
@@ -2260,12 +2312,13 @@ function salvaCorreggi(k) {
   if (!campi.length) { toast('Niente da cambiare', true); return; }
   var intero = function (el) { return el.value.trim() !== '' && Number(el.value) >= 0 && Number(el.value) % 1 === 0; }, no = ['cTot', 'cRoma', 'cCarta'].filter(function (id) { var el = document.getElementById(id); return el && el.value !== el.getAttribute('data-da') && !intero(el); })[0];
   if (no) { sbagliato(no, 'Scrivi un numero intero da 0 in su', intero); return; }
-  var msg = [], catena = Promise.resolve();
+  var msg = [], attesa_ = null, catena = Promise.resolve();
   campi.forEach(function (c) {
     catena = catena.then(function () { return apiScrivi('correggi', { scheda: p.scheda, riga: p.row, campo: c.campo, da: c.da, a: c.a, motivo: motivo }); })
-      .then(function (r) { msg.push(r.messaggio); if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); } p[c.campo] = c.a; });
+      .then(function (r) { msg.push(r.messaggio); if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); } p[c.campo] = c.a; }, function (e) { if (!e.inCoda) throw e; attesa_ = e; });   // in coda: va accodato anche il campo dopo
   });
   finche('cSalva', '', function () { return catena; }).then(function () {
+    if (attesa_) return errore(attesa_);
     listoneCambiato(); dimenticaStorico(); chiudiFoglio(); S.cercaRis = null; disegna(); toast(msg.join(' · '));
   }).catch(function (e) { listoneCambiato(); if (msg.length) toast(msg.join(' · ') + ' — poi: ' + e.message, true); else errore(e); });
 }
@@ -2510,63 +2563,192 @@ function grArriviFatti(p) {
   grRicorda(); dimenticaStorico(); dimentica('portare'); listoneLocale(true);
 }
 
-// ======================= D3 (dalla 2026-12-24.3): CODA DELLE SCRITTURE SENZA RETE =======================
-/* Vendite e righe del Registro, e «Spedito da casa»: se manca la rete restano su questo dispositivo e partono da sole appena torna (o alla
- * riapertura dell'app). Ogni riga del Registro ha un idOp: se era già arrivata, la porta non la riscrive. I pezzi di una vendita in coda
- * si scalano poi da Vendite → Da confermare. Una scrittura rifiutata dalla porta resta in lista con il motivo. */
-function codaLeggi() { try { return JSON.parse(localStorage.getItem('gloryCoda') || '[]'); } catch (e) { return []; } }
-function codaScrivi(l) { localStorage.setItem('gloryCoda', JSON.stringify(l)); }
-function nuovoId() { return 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+// ======================= CODA DELLE SCRITTURE (D3, dalla 2026-12-24.3; per tutta l'app dalla 2027-01-03.3) =======================
+/* Ogni scrittura (porta()) si salva qui prima di partire e resta finché la porta non risponde: chiudendo l'app non si perde niente. Partono una alla volta, in ordine.
+ *  - script occupato: quella porta aspetta e riprova da sola con lo stesso id (op): la porta non la rifà. Soldi e pezzi hanno anche il loro idOp;
+ *  - rete assente o risposta illeggibile: resta in lista; chi l'aveva chiesta riceve e.inCoda e chiude la finestra;
+ *  - errore vero: esce dalla coda, lo schermo torna com'era e lo dice; si fermano solo quelle sullo stesso soggetto. Se chi l'aveva chiesta non c'è più
+ *    (app riaperta) resta in lista con il motivo. I pezzi di una vendita partita da qui si scalano poi da Vendite → Da confermare.
+ * Voce: { id, quale, a, d, testo, quando, k: chiave del bottone, errore } */
+var VIVE = {}, DISFA = {}, CODA_FERMA = {}, CODA_GIRI = {}, CODA_ATTESE = [5, 10, 20, 30, 60], codaRam = null, codaOrfane = null, codaLibera = null;   // VIVE: voci con qualcuno che aspetta la risposta
+var CODA_PRIMA = { vendita: ['dati', 'vendita'], riga: ['dati', 'riga'], nota: ['dati', 'registroNota'], spedito: ['api', 'spedito'] };   // voci salvate da una versione precedente
+function codaLeggi() {
+  if (codaRam) return codaRam.slice();
+  try { return JSON.parse(localStorage.getItem('gloryCoda') || '[]').map(function (x) { var p = CODA_PRIMA[x.tipo]; return p ? { id: x.id, quale: p[0], a: p[1], d: x.dati, testo: x.testo, quando: x.quando, errore: x.errore } : x; }); } catch (e) { return []; }
+}
+function codaScrivi(l) {
+  var t = JSON.stringify(l), salva = function () { localStorage.setItem('gloryCoda', t); codaRam = null; };
+  try { salva(); } catch (e) {   // memoria piena: prima si buttano le copie dei dati, che si rileggono
+    Object.keys(localStorage).forEach(function (k) { if (/^gd:/.test(k)) localStorage.removeItem(k); });
+    try { salva(); } catch (e2) { codaRam = l; }
+  }
+}
+function nuovoId() { return 'op-' + Date.now().toString(36) + '-' + chiaveACaso().slice(0, 12); }   // le porte riconoscono la scrittura da qui: mai due uguali
 /** id di una scrittura che si somma: resta lo stesso finché la porta non risponde di sì, così un nuovo tentativo non si somma due volte.
  * Dopo la risposta va tolto (delete S.idOp[k]): la volta dopo è una scrittura nuova, anche se uguale */
 function idOpDi(k) { S.idOp = S.idOp || {}; return S.idOp[k] = S.idOp[k] || nuovoId(); }
-function codaAggiungi(tipo, id, dati, testo) {
-  var l = codaLeggi(); if (l.some(function (x) { return x.id === id; })) return;
-  l.push({ id: id, tipo: tipo, dati: dati, testo: testo, quando: Date.now() }); codaScrivi(l);
+/** di cosa parla una scrittura: due che hanno un soggetto in comune dipendono una dall'altra. P-V-… è il pacco della vendita V-… */
+function soggetti(x) {
+  var d = x.d || {}, o = d.origine || d.prop && d.prop.origine || d;
+  return ['id', 'ordine', 'linea', 'sku', 'item'].map(function (c) { return d[c] && c + ':' + String(d[c]).replace(/^P-(?=V-)/, ''); })
+    .concat(o.scheda && o.riga ? 'riga:' + o.scheda + '|' + o.riga : '').filter(Boolean).map(function (t) { return t.replace(/^(id|ordine):/, ''); });
+}
+/** le voci che adesso non possono partire: in errore, con la porta ferma (ferme), o dopo una di queste sullo stesso soggetto */
+function codaFerme(l, ferme) {
+  var no = [];
+  l.forEach(function (x) { var s = soggetti(x); if (x.errore || ferme && (ferme[x.quale] || ferme.tutte) || no.some(function (y) { return soggetti(y).some(function (t) { return s.indexOf(t) >= 0; }); })) no.push(x); });
+  return no;
+}
+function nomeDi(id) {
+  var l = [].concat.apply([], [(S.dati.pacchi || {}).lista, (S.dati.pacchi || {}).annullati, (S.dati.posta || {}).lista, S.dati.viaggio && ['arrivo', 'partenza', 'nascosti', 'vecchi'].reduce(function (t, k) { return t.concat(S.dati.viaggio[k] || []); }, [])].map(function (x) { return x || []; }));
+  var x = l.filter(function (y) { return y.id === id; })[0], t = x && (x.titolo || x.descrizione || x.oggetto); return t ? ': ' + t.slice(0, 60) : '';
+}
+function testoVoce(a, d) {
+  var n = nomeDi(d.id), t = {
+    vendita: function () { return 'Vendita ' + d.marketplace + ': ' + d.descrizione + ', ' + euro(d.incasso); }, riga: function () { return d.tipo + ' ' + d.marketplace + ': ' + String(d.descrizione).trim() + ', ' + euro(d.importo); },
+    registroNota: function () { return (d.rimborso ? 'Rimborso ' + euro(d.rimborso) : 'Nota') + ': ' + d.descrizione; }, registroCorreggi: function () { return 'Correzione: ' + d.descrizione; }, registroElimina: function () { return 'Cancella la riga: ' + d.descrizione; },
+    spedito: function () { return 'Spedito da casa (riga d\'ordine ' + d.linea + ')'; }, pacchiSpedito: function () { return (d.annulla ? 'Rimetti da spedire' : 'Spedito') + n; }, pacchiVisto: function () { return 'Visto' + n; },
+    viaggioSegna: function () { return (d.togli ? 'Togli ' : '') + { stella: 'Preferito', nascosto: 'Nascosto', arrivato: 'Arrivato' }[d.cosa] + n; }, viaggioDi: function () { return 'Collega il pacco' + n; },
+    postaSegna: function () { return (d.cosa === 'scarta' ? 'Scarta' : 'Visto') + n; }, postaScrivi: function () { return 'Registra: ' + d.descrizione; }, postaCollega: function () { return 'Collega alla riga: ' + d.descrizione; }, postaTogli: function () { return 'Cancella la vendita annullata' + n; },
+    applica: function () { return (d.prop.tipo === 'arrivo' ? 'Arrivo: ' : 'Pezzi: ') + (d.prop.testo || ''); }, ignora: function () { return 'Niente da scalare: ' + (d.origine.descrizione || ''); }, annulla: function () { return 'Annulla un movimento'; }, ripristina: function () { return 'Rimetti da confermare'; },
+    correggi: function () { return 'Correggi ' + d.campo + ' di un pezzo'; }, correggiGruppo: function () { return 'Correggi ' + plur(d.pezzi.length, 'pezzo', 'pezzi'); }, portati: function () { return 'Portati a Roma'; }, cesto: function () { return 'Cesto: ' + d.n; },
+    soldiRicevuti: function () { return d.annulla ? 'Soldi rimessi in attesa' : 'Soldi ricevuti'; }, lascia: function () { return 'Feedback'; }, fotoAcquistoSalva: function () { return 'Foto' + n; }, fotoAcquistoTogli: function () { return 'Togli la foto' + n; },
+    collegaAnnuncio: function () { return 'Collega un annuncio'; }, collegaAnnulla: function () { return 'Scollega un annuncio'; }, nuovo: function () { return 'Annuncio: ' + d.appunti; }, salva: function () { return 'Testi di ' + d.sku; }, sposta: function () { return 'Sposta ' + d.sku; } }[a];
+  try { return t().slice(0, 200); } catch (e) { return 'Scrittura (' + a + ')'; }
+}
+/** mette in coda e ridà la promessa della risposta. La stessa scrittura già in attesa e senza altre dopo sullo stesso soggetto si riusa: non parte due volte */
+function codaMetti(quale, a, d) {
+  d = d || {}; var l = codaLeggi(), t = JSON.stringify(d), nuova = { id: nuovoId(), quale: quale, a: a, d: JSON.parse(t), testo: testoVoce(a, d), quando: Date.now(), k: /\('/.test(bottoneOra) ? bottoneOra : '' }, s = soggetti(nuova);
+  var x = l.filter(function (y) { return soggetti(y).some(function (z) { return s.indexOf(z) >= 0; }); }).pop();
+  if (x && x.quale === quale && x.a === a && JSON.stringify(x.d) === t) { if (VIVE[x.id]) return VIVE[x.id].p.catch(function (e) { throw Object.assign(new Error(e.message), e, { fermata: true }); }); delete x.errore; }   // doppio tocco: l'errore lo dice il primo
+  else { x = nuova; l.push(x); }
+  codaScrivi(l);
+  var b = bottoneOra, p = new Promise(function (si, no) { VIVE[x.id] = { si: si, no: no, k: b, foglio: fogloAperto() ? { t: S.foglio } : null }; });
+  VIVE[x.id].p = p;
+  if (cambiaSubito(a, d)) {
+    if (tocco) { tocco = null; if (!vibrato) vibraTocco(); appenaFatto = toccoDove; setTimeout(function () { appenaFatto = null; }, 400); }
+    if (!DISFA[x.id]) Object.keys(RITOCCO).forEach(function (c) { ritoccaUna(c, x); });
+    disegna(); badge();
+  }
+  codaAvanti(); if (S.codaInvio !== x.id) inFila(b, true);
+  return p;
 }
 function codaTogli(id) { codaScrivi(codaLeggi().filter(function (x) { return x.id !== id; })); }
-var CODA_INVIO = { vendita: function (d) { return contaScrivi('vendita', d); }, riga: function (d) { return contaScrivi('riga', d); }, nota: function (d) { return contaScrivi('registroNota', d); },
-  spedito: function (d) { return apiScrivi('spedito', d).then(function (r) { if (!r.ok) throw new Error(r.messaggio); return r; }); } };
+/** chiamata da fuori: avvio, ritorno in primo piano, rete tornata, ogni minuto. tutte: anche quelle in errore («Invia ora») */
 function codaInvia(tutte) {
-  if (S.codaInvio || !CFG.base) return;
-  if (tutte) codaScrivi(codaLeggi().map(function (x) { delete x.errore; return x; }));
-  var fatte = 0, vendite = 0, provate = {}, fine = blocca(tutte && tocco);
-  S.codaInvio = true;
-  (function avanti() {
-    var x = codaLeggi().filter(function (y) { return !y.errore && !provate[y.id]; })[0];
-    if (!x) return Promise.resolve();
-    provate[x.id] = 1;
-    return CODA_INVIO[x.tipo](x.dati).then(function () { codaTogli(x.id); fatte++; if (x.tipo === 'vendita') vendite++; return avanti(); }, function (e) {
-      if (e.rete) return;                                          // ancora senza rete: si riprova dopo
-      codaScrivi(codaLeggi().map(function (y) { if (y.id === x.id) y.errore = e.message; return y; }));
-      return avanti();
-    });
-  })().then(function () {
-    S.codaInvio = false; fine(!!fatte);
-    if (fatte) {
-      ['oggi', 'contaOggi', 'stato', 'daSpedire', 'pacchi', 'viaggio'].forEach(dimentica); contiCambiati(); listoneCambiato();
-      toast((fatte === 1 ? 'Inviata la scrittura' : 'Inviate ' + fatte + ' scritture') + ' in attesa' + (vendite ? '. Conferma i pezzi da Vendite, Da confermare' : ''));
-    }
-    if ((fatte || codaLeggi().some(function (y) { return y.errore; }) || tutte) && !fogloAperto()) disegna();
-  });
+  CODA_FERMA = {}; CODA_GIRI = {};
+  if (tutte) {
+    var l = codaLeggi(), rotte = l.filter(function (x) { return x.errore; }); rotte.forEach(function (x) { delete x.errore; }); codaScrivi(l);
+    rotte.forEach(function (x) { Object.keys(RITOCCO).forEach(function (c) { ritoccaUna(c, x); }); });
+    if (tocco) codaLibera = blocca(tocco);
+  }
+  codaAvanti();
 }
+function codaAvanti() {
+  if (S.codaInvio || !CFG.base) return;
+  var l = codaLeggi(), no = codaFerme(l, CODA_FERMA), x = l.filter(function (y) { return no.indexOf(y) < 0; })[0];
+  if (!x) return codaFinita();
+  S.codaInvio = x.id; if (VIVE[x.id]) inFila(VIVE[x.id].k, false);
+  manda(x.quale, x.a, x.d, true, x.id).then(function (r) {
+    if (!VIVE[x.id] && r && (r.ok === false || r.simili)) throw new Error(r.messaggio || r.msg || (r.simili ? 'Nel Registro c\'è già una riga simile: decidi in Vendite, Dalle email' : 'Il Listone nel frattempo è cambiato: rifalla dall\'inizio'));
+    return r;
+  }).then(function (r) { S.codaInvio = ''; codaRiuscita(x, r); }, function (e) { S.codaInvio = ''; codaNonRiuscita(x, e); }).then(codaAvanti);
+}
+/** la porta (o tutte) aspetta sempre un po' di più, poi riprova da sola */
+function codaAspetta(quale) {
+  var n = CODA_GIRI[quale] || 0, io = CODA_FERMA[quale] = {}; CODA_GIRI[quale] = n + 1;
+  setTimeout(function () { if (CODA_FERMA[quale] === io) { delete CODA_FERMA[quale]; codaAvanti(); } }, CODA_ATTESE[Math.min(n, CODA_ATTESE.length - 1)] * 1000);
+  return n;
+}
+function codaRiuscita(x, r) {
+  var v = VIVE[x.id]; delete VIVE[x.id]; delete DISFA[x.id]; CODA_GIRI = {}; codaTogli(x.id);
+  if (cambiaSubito(x.a, x.d)) {   // le letture partite prima non ce l'hanno; si rilegge quando sono finiti tutti i tocchi
+    Object.keys(RITOCCO).forEach(function (c) { if (S.carica[c]) { S.superata[c] = S.carica[c]; S.carica[c].basta = false; } });
+    if (!codaLeggi().some(function (y) { return !y.errore && cambiaSubito(y.a, y.d); })) { Object.keys(RITOCCO).forEach(dimentica); setTimeout(disegna, 0); }
+  }
+  if (v) v.si(r); else { codaOrfane = codaOrfane || { n: 0, vendite: 0 }; codaOrfane.n++; if (x.a === 'vendita') codaOrfane.vendite++; }
+}
+function codaNonRiuscita(x, e) {
+  if (e.occupato) {
+    var v = VIVE[x.id]; if (!codaAspetta(x.quale) && v && !cambiaSubito(x.a, x.d)) toast('Google sta finendo un altro lavoro: riprovo da sola');
+    if (v) inFila(v.k, true); return;
+  }
+  if (e.rete || e.chiave || e.illeggibile) {
+    codaAspetta(e.rete ? 'tutte' : x.quale);
+    codaLeggi().forEach(function (y) { if (e.rete || y.quale === x.quale) codaRispondi(y.id, { inCoda: true, rete: !!e.rete, message: e.message }); });
+    return;
+  }
+  // errore vero: tornano com'erano questa e quelle dopo sullo stesso soggetto
+  var viva = VIVE[x.id], l = codaLeggi().map(function (y) { if (y.id === x.id) y.errore = e.message; return y; }), prima = codaLeggi(), gia = codaFerme(prima).map(function (y) { return y.id; });
+  var dopo = codaFerme(l).filter(function (y) { return y.id !== x.id && gia.indexOf(y.id) < 0; }), via = dopo.filter(function (y) { return VIVE[y.id]; });
+  if (dopo.length) dopo.slice().reverse().forEach(disfa);
+  disfa(x);
+  if (!viva) { codaScrivi(l); toast('Non riuscita, ' + x.testo + ': ' + e.message, true); disegna(); return; }
+  var tolte = via.concat(x).map(function (y) { return y.id; });
+  codaScrivi(l.filter(function (y) { return tolte.indexOf(y.id) < 0; }).map(function (y) { if (dopo.some(function (z) { return z.id === y.id; })) y.errore = 'Ferma: prima non è riuscita «' + x.testo + '»'; return y; }));
+  via.forEach(function (y) { codaRispondi(y.id, { fermata: true, message: 'Fermata' }); });
+  if (dopo.length) e.message += '. Ho fermato anche: ' + dopo.map(function (y) { return y.testo; }).join('; ');
+  disegna(); delete VIVE[x.id]; viva.no(e);
+}
+function codaRispondi(id, cosa) { var v = VIVE[id]; if (!v) return; delete VIVE[id]; v.no(Object.assign(new Error(cosa.message), cosa, cosa.inCoda ? { foglio: v.foglio } : {})); }
+function codaFinita() {
+  var o = codaOrfane, b = codaLibera; codaOrfane = codaLibera = null; if (b) b(!!o);
+  if (o) {
+    var ko = codaLeggi().filter(function (x) { return x.errore; }).length;
+    ['oggi', 'contaOggi', 'stato', 'daSpedire', 'pacchi', 'viaggio', 'posta', 'soldi', 'feedback', 'portare', 'annMaster'].forEach(dimentica); dimenticaStorico(); contiCambiati(); listoneCambiato();
+    toast((o.n === 1 ? 'Inviata la scrittura' : 'Inviate ' + o.n + ' scritture') + ' in attesa' + (o.vendite ? '. Conferma i pezzi da Vendite, Da confermare' : '') + (ko ? '. ' + (ko === 1 ? 'Una non è riuscita' : ko + ' non sono riuscite') + ': guarda in Oggi' : ''), !!ko);
+  }
+  if ((o || b) && !fogloAperto()) disegna();
+}
+/** solo quelle che aspettano la rete o hanno un errore: le altre finiscono in un momento e le dice il loro bottone */
 function codaBox() {
-  var l = codaLeggi(); if (!l.length) return '';
-  return '<div class="card coda"><div class="tit">' + plur(l.length, 'scrittura da inviare', 'scritture da inviare') + '</div><div class="det">Restano su questo dispositivo e partono da sole quando torna la rete.</div>' + l.map(function (x) {
-    return '<div class="art"><span style="flex:1">' + esc(x.testo) + (x.errore ? '<span class="msg-err" style="display:block">' + esc(x.errore) + '</span>' : '') + '</span><button class="btn2' + (S.armato === x.id ? ' armato' : '') + '" data-tieni="' + esc(x.id) + '" onclick="codaElimina(\'' + escJs(x.id) + '\')">' +
+  var l = codaLeggi(), no = codaFerme(l); l = l.filter(function (x) { return x.errore || !VIVE[x.id]; }); if (!l.length) return '';
+  return '<div class="card coda"><div class="tit">' + plur(l.length, 'scrittura da inviare', 'scritture da inviare') + '</div><div class="det">Restano su questo dispositivo e partono da sole appena si può.</div>' + l.map(function (x) {
+    var m = x.errore || (no.some(function (y) { return y.id === x.id; }) ? 'Aspetta quella sopra' : '');
+    return '<div class="art"><span style="flex:1">' + esc(x.testo) + (m ? '<span class="msg-err" style="display:block">' + esc(m) + '</span>' : '') + '</span><button class="btn2' + (S.armato === x.id ? ' armato' : '') + '" data-tieni="' + esc(x.id) + '" onclick="codaElimina(\'' + escJs(x.id) + '\')">' +
       (S.armato === x.id ? 'Tocca di nuovo' : 'Elimina') + '</button></div>';
   }).join('') + '<div class="azioni"><button class="btn2 pieno" onclick="codaInvia(true)">Invia ora</button></div></div>';
 }
-function codaElimina(id) { if (armato(id)) { codaTogli(id); disegna(); } }
-/** Registra senza rete: la vendita va in coda, i pezzi si leggono dopo */
+function codaElimina(id) {
+  if (!armato(id)) return;
+  var x = codaLeggi().filter(function (y) { return y.id === id; })[0]; codaTogli(id); if (x) disfa(x); disegna(); codaAvanti();
+}
+/** Registra senza rete: la vendita è già in coda, i pezzi si leggono dopo */
 function codaVendita(R) {
-  codaAggiungi('vendita', R.idOp, { descrizione: R.testo, marketplace: R.marketplace, incasso: R.incasso, data: R.data, idOp: R.idOp }, 'Vendita ' + R.marketplace + ': ' + R.testo + ', ' + euro(R.incasso));
   S.registra = null; if (R.prev) R.prev.venduto = true; bozzaFatta();
   chiudiFoglio(); disegna(); toast('Sei senza rete: la vendita è in attesa e parte da sola');
 }
+// ---------- cambi che si vedono subito ----------
+/* «Visto», «Arrivato», «Nascondi» e stella: lo schermo cambia al tocco. Ogni ritocco cambia la copia in memoria e ridà la funzione che la rimette com'era;
+ * si rifà su ogni lettura finché la voce è in coda. Soldi e pezzi mai: aspettano la porta. */
+function cambiaSubito(a, d) { return a === 'viaggioSegna' || a === 'pacchiVisto' || a === 'postaSegna' && /^(visto|problema|accredito)$/.test(d.cosa); }
+function leva(l, quale) {
+  var i = l ? l.findIndex(quale) : -1; if (i < 0) return null; var x = l.splice(i, 1)[0];
+  return { x: x, rimetti: function () { l.splice(Math.min(i, l.length), 0, x); } };
+}
+var RITOCCO = {
+  viaggio: function (v, x) {
+    var d = x.d, su = !d.togli; if (x.a !== 'viaggioSegna') return null;
+    var l = ['partenza', 'arrivo', 'nascosti', 'vecchi'].map(function (k) { return v[k] || []; }).filter(function (q) { return q.some(function (y) { return y.id === d.id; }); })[0]; if (!l) return null;
+    var p = l.filter(function (y) { return y.id === d.id; })[0], era = Object.assign({}, p), com = function () { p.stella = era.stella; p.arrivato = era.arrivato; p.stato = era.stato; p.nascosto = era.nascosto; };
+    p[d.cosa] = su; if (d.cosa === 'arrivato') p.stato = su ? 'consegnato' : p.stato;
+    if (d.cosa !== 'nascosto') return com;
+    var q = leva(l, function (y) { return y === p; }), a = su ? v.nascosti : p.verso === 'in' ? v.arrivo : v.partenza; a.unshift(p);
+    return function () { com(); leva(a, function (y) { return y === p; }); q.rimetti(); };
+  },
+  pacchi: function (v, x) { var q = x.a === 'pacchiVisto' && leva(v.annullati, function (y) { return y.id === x.d.id; }); return q ? q.rimetti : null; },
+  posta: function (v, x) { var q = x.a === 'postaSegna' && cambiaSubito(x.a, x.d) && leva(v.lista, function (y) { return y.id === x.d.id && y.cosa === (x.d.cosa === 'visto' ? 'guarda' : x.d.cosa); }); return q ? q.rimetti : null; },
+  contaOggi: function (v, x) {
+    var o = x.a === 'pacchiVisto' ? v.pacchi && v.pacchi.annullati : x.a === 'postaSegna' && cambiaSubito(x.a, x.d) ? v : null, k = o === v ? 'posta' : 'n'; if (!o || !(o[k] > 0)) return null;
+    o[k]--; return function () { o[k]++; };
+  }
+};
+function ritoccaUna(chiave, x) { var v = S.dati[chiave], u = v && RITOCCO[chiave](v, x); if (u) (DISFA[x.id] = DISFA[x.id] || []).push({ c: chiave, v: v, fa: u }); }
+function ritocca(chiave) { if (!RITOCCO[chiave]) return; var l = codaLeggi(), no = codaFerme(l); l.forEach(function (x) { if (no.indexOf(x) < 0) ritoccaUna(chiave, x); }); }
+function disfa(x) { (DISFA[x.id] || []).forEach(function (u) { if (S.dati[u.c] === u.v) u.fa(); }); delete DISFA[x.id]; }
 function oggiIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 window.addEventListener('online', function () { scordaErrori(); disegna(); codaInvia(); });
-setInterval(function () { if (!document.hidden && codaLeggi().length) codaInvia(); }, 60000);
+setInterval(function () { if (!document.hidden && !S.codaInvio && codaLeggi().length) codaInvia(); }, 60000);
 
 // ======================= CONTI (dalla 2026-12-23.2): righe del Registro di ogni tipo, note, rimborsi, correzioni =======================
 /* Numeri → Registro e conti. Le righe le dà la porta della Contabilità (azione registro): le ultime 50, una ricerca, o un mese intero
@@ -2667,10 +2849,7 @@ function salvaNotaConti() {
     delete S.idOp[k]; contiCambiati(); chiudiFoglio(); disegna();
     toast(x.giaScritta ? 'Era già salvato: non l\'ho aggiunto due volte' : rimborso ? 'Rimborso aggiunto: SPESE ' + euro(x.prima.spese || 0) + ' → ' + euro(x.dopo.spese || 0) : 'Nota aggiunta');
   }).catch(function (e) {
-    if (e.rete) {   // in attesa con lo stesso idOp: se era già arrivato non si somma di nuovo
-      delete S.idOp[k]; codaAggiungi('nota', d.idOp, d, (rimborso ? 'Rimborso ' + euro(rimborso) : 'Nota') + ': ' + r.descrizione);
-      chiudiFoglio(); disegna(); toast('Senza rete: ' + (rimborso ? 'il rimborso' : 'la nota') + ' è in attesa e parte da sé. Non serve riscriverlo'); return;
-    }
+    if (e.inCoda) delete S.idOp[k];   // è in coda con il suo idOp: il prossimo è un altro
     errore(e);
   });
 }
@@ -2771,10 +2950,8 @@ function salvaNuovaRiga() {
     contiCambiati(); chiudiFoglio(); disegna();
     toast(x.tipo + ' scritta nel Registro (' + x.scheda + ', riga ' + x.riga + ')');
   }).catch(function (e) {
-    if (!e.rete) { errore(e); return; }
-    if (S.nrB === n) S.nrB = null;
-    codaAggiungi('riga', n.idOp, riga, n.tipo + ' ' + n.marketplace + ': ' + n.descrizione.trim() + ', ' + euro(imp));
-    chiudiFoglio(); disegna(); toast('Sei senza rete: la riga è in attesa e parte da sola');
+    if (e.inCoda && S.nrB === n) S.nrB = null;
+    errore(e);
   });
 }
 
@@ -3106,11 +3283,7 @@ function collegaAnn(forza) {
     CFG.ann = { url: x.url, k: x.k }; salvaCfg(); return CFG.ann;
   });
 }
-function annP(azione, d, scrive) {
-  var giro = function (forza) { return collegaAnn(forza).then(function () { return porta('ann', azione, d, scrive); }); };
-  var tutto = function () { return giro(false).catch(function (e) { if (e.chiave || e.vecchioLink) { delete CFG.ann; salvaCfg(); return giro(true); } throw e; }); };
-  return scrive && tocco ? finche(tocco, '', tutto) : tutto();
-}
+function annP(azione, d, scrive) { return porta('ann', azione, d, scrive); }
 var ANN_STATO = function (o) {
   if (o.genera) return ['ambra', 'Genero i testi…'];
   if (o.crea) return ['ambra', 'Creo su eBay…'];
@@ -3682,6 +3855,7 @@ function cambiaChiavi() {
 function pulisciDispositivo(tieniCoda) {
   if (CFG.push) pushSpegniQui();
   CFG = { tema: CFG.tema, segui: CFG.segui }; S.cercaImp = ''; glory('pulisci');
+  Object.keys(VIVE).forEach(function (id) { codaRispondi(id, { fermata: true, message: 'App scollegata' }); }); if (!tieniCoda) codaRam = null; DISFA = {};
   Object.keys(localStorage).forEach(function (k) { if (/^(gd:|glory)/.test(k) && !(tieniCoda && k === 'gloryCoda')) localStorage.removeItem(k); });
   salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.prev = S.prevTesto = S.prevCliente = S.prevMk = S.reg = S.regB = S.nr = S.nrB = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null;
   if (window.caches) ['foto', 'condiviso'].forEach(function (c) { caches.delete(c); });
@@ -3774,7 +3948,7 @@ function leggiRegistra() {
   } else S.registra = null;
   var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>'; S.foglio = null;
   var daPrev = r.prev && r.tipo === 'vendita' && testo === r.testo0;   // testo del preventivo non toccato: i pezzi esatti, senza rileggere i nomi
-  (daPrev ? apiScrivi('anteprima', { prop: { tipo: 'vendita', testo: testo, origine: null, avvisi: [], righe: prevPezzi(r.prev), preventivo: true } }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.regAnt = r; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { S.regAnt = r; codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
+  (daPrev ? apiScrivi('anteprima', { prop: { tipo: 'vendita', testo: testo, origine: null, avvisi: [], righe: prevPezzi(r.prev), preventivo: true } }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.regAnt = r; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { S.regAnt = r; mettiVendita(S.registra).then(function () { ['oggi', 'contaOggi', 'stato'].forEach(dimentica); contiCambiati(); disegna(); }, function (x) { if (x.inCoda) disegna(); else errore(x); }); codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
 }
 
 // ======================= D2 (dalla 2026-12-24.5): CONDIVIDI VERSO GLORY HQ =======================
