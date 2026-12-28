@@ -1,6 +1,6 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2027-01-03.3';
-var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'glory.js', 'scene.js', 'archivo.woff2', 'loghi/ebay-lungo.png', 'loghi/subito.png', 'loghi/subito-lungo.png', 'loghi/vinted.png', 'loghi/vinted-lungo.png', 'loghi/wallapop.png', 'loghi/wallapop-lungo.png', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
+var CACHE = 'glory-2027-01-03.4';
+var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-notifica.png', 'glory.js', 'scene.js', 'archivo.woff2', 'loghi/ebay-lungo.png', 'loghi/subito.png', 'loghi/subito-lungo.png', 'loghi/vinted.png', 'loghi/vinted-lungo.png', 'loghi/wallapop.png', 'loghi/wallapop-lungo.png', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE && x !== 'condiviso' && x !== 'foto'; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
@@ -42,7 +42,7 @@ self.addEventListener('push', function (e) {
   var titolo = d.titolo || n.title || 'Glory HQ', opz = { body: d.testo || n.body || '', icon: 'icona-192.png', data: { dove: d.dove || '#oggi', casa: d.casa || '' } };
   if (d.casa) opz.actions = [{ action: 'casa', title: 'Spedito da casa' }];   // apre l'app, che chiede conferma
   var ic = /^foto\/[0-9a-f]+\.webp$/.test(d.foto || '') ? fotoDati(d.foto) : Promise.resolve(/^https:\/\//.test(d.foto || '') ? d.foto : '');   // foto dell'annuncio venduto (dalla 2026-12-24.23)
-  opz.badge = 'icona-192.png';
+  opz.badge = 'icona-notifica.png';   // sagoma bianca su trasparente: Android ne usa solo la forma
   if (d.tag) { opz.tag = d.tag; opz.renotify = true; }
   e.waitUntil(Promise.all([
     ic.then(function (f) { if (f) opz.icon = f; return self.registration.showNotification(titolo, opz); }),

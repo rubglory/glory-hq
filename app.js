@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2027-01-03.3';
+var VERSIONE_APP = '2027-01-03.4';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2027-01-03.3', dati: '2027-01-03.3' };   // 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -317,8 +317,8 @@ function sitoB(nome, on, fn) {
     '<span' + (l ? ' class="nascosto"' : '') + '>' + esc(nome) + '</span></button>';
 }
 /** telefono: filtri e ricerca in basso, sopra la barra (Magazzino, Registro). filtri: [testo, acceso, onclick] */
-function dock(id, ph, val, fn, filtri) {
-  return '<div class="dock" data-suolo="50-338" data-base="1"><div class="filtri" role="group">' + filtri.map(function (x) { return '<button class="' + (x[1] ? 'on' : '') + '" aria-pressed="' + !!x[1] + '" onclick="' + x[2] + '">' + esc(x[0]) + '</button>'; }).join('') + '</div>' +
+function dock(id, ph, val, fn, filtri, sopra) {
+  return '<div class="dock" data-suolo="50-338" data-base="1">' + (sopra || '') + '<div class="filtri" role="group">' + filtri.map(function (x) { return '<button class="' + (x[1] ? 'on' : '') + '" aria-pressed="' + !!x[1] + '" onclick="' + x[2] + '">' + esc(x[0]) + '</button>'; }).join('') + '</div>' +
     '<label class="cerca">' + ICO.cerca + '<input id="' + id + '" type="search" enterkeyhint="search" autocomplete="off" placeholder="' + ph + '" aria-label="' + ph + '" value="' + esc(val) + '" oninput="' + fn + '"><button type="button" class="icona via" aria-label="Cancella la ricerca" onclick="var q=document.getElementById(\'' + id + '\');q.value=\'\';q.dispatchEvent(new Event(\'input\'));q.focus()">' + ICO.x + '</button></label></div>';
 }
 /* tastiera aperta (index.html: la pagina si accorcia): la barra in basso si toglie finché si cerca */
@@ -530,7 +530,7 @@ function fermaRulli(el) { el.textContent = el._rulli.t; el._rulli = null; }
  * Chi scrive in un passaggio solo non deve fare niente: porta() blocca da sola il bottone appena toccato. Chi scrive in più passaggi chiama blocca() all'inizio. */
 var INVII = {}, tocco = null, toccoQuando = 0, tVibra = null;
 var SENZA_ATTESA = /^(anteprima|inArrivo|ping|notificaLetta)$/;   // POST che non sono una scrittura chiesta col dito
-var PICCOLI = '.interr, .stella, .spunta, .passo .btn2, .passo-mini button';
+var PICCOLI = '.arr button, .interr, .stella, .spunta, .passo .btn2, .passo-mini button';
 /* Vibrazione (dalla 2026-12-26.6): i valori stanno solo qui. forze: nome, al tocco, alla conferma del server; quale lo sceglie Ruben in Sistema (CFG.vibra).
  * Al tocco vibrano da soli i bottoni che scrivono (blocca) e quelli in IMPORTANTI. Menu, sezioni e scorrimento: niente */
 var VIBRA = { forze: [['Leggera', 20, 35], ['Media', 30, 50], ['Forte', 45, 80], ['Molto forte', 70, 120]], errore: [60, 80, 60], passo: 12 };
@@ -1292,8 +1292,19 @@ var LINK_CORRIERE = {
   Poste: 'https://www.poste.it/cerca/index.html#/risultati-spedizioni/', InPost: 'https://inpost.it/trova-il-tuo-pacco?number=', FedEx: 'https://www.fedex.com/fedextrack/?trknbr='
 };
 function nPacchi(co) { return co && co.viaggio ? co.viaggio.ritiri + co.viaggio.chiedi : 0; }
-/** resta il sito anche sul telefono: l'app Gmail rifiuta i link a un'email precisa */
 function linkEmail(id) { return 'https://mail.google.com/mail/#all/' + encodeURIComponent(id); }
+/** L'app Gmail rifiuta i link a un'email precisa: su Android il bottone copia cosa cercare e prova ad aprire l'app sulla posta (se non può, Chrome apre l'email sul sito). Altrove il sito */
+function bottoniEmail(x, testo) {
+  var sito = function (t) { return '<a class="btn2" href="' + linkEmail(x.mail) + '" target="_blank" rel="noopener">' + t + '</a>'; };
+  if (!/Android/.test(navigator.userAgent)) return [sito(testo)];
+  return ['<button class="btn2" data-cerca="' + esc(x.codice || x.titolo || '') + '" onclick="apriGmail(this,\'' + escJs(x.mail) + '\')">' + testo + '</button>', sito('Apri nel browser')];
+}
+function linkGmail(id) { return 'intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;S.browser_fallback_url=' + encodeURIComponent(linkEmail(id)) + ';end'; }
+var apriLink = function (u) { location.href = u; };
+function apriGmail(b, id) {
+  var t = b.getAttribute('data-cerca'), va = function (m) { toast(m); apriLink(linkGmail(id)); };
+  (t && navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { va('Copiato: ' + t + '. Incollalo nella ricerca di Gmail'); }, function () { va(t ? 'Non riesco a copiare. Cerca in Gmail: ' + t : 'Cerca l\'email in Gmail'); });
+}
 /** Su Android prova l'app di eBay sull'elenco dei programmati (un annuncio preciso non lo apre); se manca o rifiuta, Chrome apre la modifica sul sito. Altrove il sito */
 function linkProgrammato(id) {
   var sito = 'https://www.ebay.it/sl/list?mode=ReviseItem&itemId=' + encodeURIComponent(id);
@@ -1324,7 +1335,7 @@ function cartaViaggio(x) {
     else if (!x.ordine && (x.vecchio || x.verso === 'in')) az.push(bt(x.verso === 'in' ? 'Arrivato' : 'Consegnato', 'viaggioSegna(' + id + ',\'arrivato\',this)'));
     az.push(bottoneFotoPacco(x));
     if (x.codice && LINK_CORRIERE[x.corriere]) az.push('<a class="btn2" href="' + LINK_CORRIERE[x.corriere] + encodeURIComponent(x.codice) + '" target="_blank" rel="noopener">Segui su ' + esc(x.corriere) + '</a>');
-    if (x.mail) az.push('<a class="btn2" href="' + linkEmail(x.mail) + '" target="_blank" rel="noopener">' + (x.stato === 'ritiro' && (x.verso === 'in' || x.torna) ? 'Apri l\'email con il PIN' : 'Apri l\'email') + '</a>');
+    if (x.mail) az = az.concat(bottoniEmail(x, x.stato === 'ritiro' && (x.verso === 'in' || x.torna) ? 'Apri l\'email con il PIN' : 'Apri l\'email'));
     if (x.aMano) az.push(bt(x.auto ? 'Non è questo' : 'Cambia ordine', 'viaggioDi(' + id + ',null,this)'));
     az.push(bt('Nascondi', 'viaggioSegna(' + id + ',\'nascosto\',this)'));
   }
@@ -1669,7 +1680,7 @@ function mostraProp(p) {
   S.prop = p;
   var arr = p.tipo === 'arrivo', o = p.origine, R = S.registra, f = document.getElementById('foglio');
   var titolo = R ? 'Vendita ' + esc(R.marketplace) : o ? (arr ? 'Acquisto del ' : 'Vendita ' + esc(o.marketplace || '') + ' del ') + esc(o.data) : (arr ? 'Arrivo' : 'Vendita');
-  var sottot = R ? 'Hai scritto "' + esc(R.testo) + '", incasso ' + euro(R.incasso) : o ? 'Nel Registro hai scritto "' + esc(o.descrizione) + '"' : 'Hai scritto "' + esc(p.testo) + '"';
+  var sottot = p.griglia ? 'Scelti nel Magazzino. Ecco dove vanno' : R ? 'Hai scritto "' + esc(R.testo) + '", incasso ' + euro(R.incasso) : o ? 'Nel Registro hai scritto "' + esc(o.descrizione) + '"' : 'Hai scritto "' + esc(p.testo) + '"';
   var h = '<div class="maniglia"><span></span></div><div class="f-testa"><div class="tit"><h2>' + titolo + '</h2><div class="orig">' + sottot + '</div></div>' +
     '<button class="icona" onclick="indietro()" aria-label="Chiudi">' + ICO.x + '</button></div><div class="f-corpo" id="fcorpo">';
   if (p.cambiato) h += '<div class="banner">' + esc(p.cambiato) + '</div>';
@@ -1685,7 +1696,7 @@ function mostraProp(p) {
   var nPezzi = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
   var motivo = p.bloccanti ? (p.bloccanti === 1 ? 'Resta 1 punto da sistemare' : 'Restano ' + p.bloccanti + ' punti da sistemare') : (!p.nMov ? 'Nessun pezzo del Listone' : '');
   var quanti = plur(nPezzi, 'pezzo', 'pezzi');
-  h += '<div class="f-piede">' + (motivo ? '<div class="riassunto blocco">' + esc(motivo) + '</div>' : R ? '<div class="riassunto">Scrive anche la riga nel Registro</div>' : '') +
+  h += '<div class="f-piede">' + (motivo ? '<div class="riassunto blocco">' + esc(motivo) + '</div>' : R ? '<div class="riassunto">Scrive anche la riga nel Registro</div>' : p.griglia ? '<div class="riassunto">' + arrDove(p) + '</div>' : '') +
     scorri('applica', (arr ? 'Carica ' : 'Scala ') + quanti, 'Scorri per ' + (arr ? 'caricare ' : 'scalare ') + quanti, 'applica()', !p.pronta) +
     (o ? '<button class="btn-testo" id="ignora" onclick="ignora()">' + (arr ? 'Niente da caricare' : 'Niente da scalare') + '</button>' : '') +
     (R ? '<button class="btn-testo" id="soloReg" onclick="soloRegistro()">Solo nel Registro, niente da scalare</button>' : '') + '</div>';
@@ -1764,7 +1775,7 @@ function applica() {
     if (!r.ok) { mostraProp(r.proposta); if (R && R.fatto) toast('Riga scritta nel Registro: controlla i pezzi e conferma', true); return; }
     var n = p.righe.filter(function (x) { return x.includi && x.dopo; }).reduce(function (s, x) { return s + (x.qta || 1); }, 0);
     if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
-    bozzaFatta(); dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti(p);
+    bozzaFatta(); dimentica('oggi'); dimentica('contaOggi'); listoneCambiato(); if (p.griglia) grArriviFatti();
     (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();   // il preventivo aperto non si scala due volte
     if (S.postaPezzi) postaManda('postaSegna', { id: S.postaPezzi, cosa: 'pezzi' }).then(disegna).catch(function () { toast('Pezzi rimessi. Nella proposta tocca «Niente da rimettere», non rimetterli di nuovo', true); });   // vendita annullata: finita
     chiudiFoglio(); disegna(); glory('mosso', p.tipo === 'arrivo');
@@ -1774,7 +1785,7 @@ function applica() {
     libera(false);
     if (!e.inCoda) return errore(e);
     if (R && !R.scritta) { codaVendita(R); return; }   // in coda c'è solo la riga: i pezzi si leggono dopo
-    bozzaFatta(); if (p.griglia) grArriviFatti(p); (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();
+    bozzaFatta(); if (p.griglia) grArriviFatti(); (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();
     errore(e); if (S.postaPezzi) toast('I pezzi sono in attesa e partono da soli. Poi in Dalle email tocca «Niente da rimettere»', true);
   });
 }
@@ -2088,7 +2099,8 @@ function vMagazzino() {
   h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla ' + (colDito() ? 'tenendo premuto' : 'con due tocchi') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   if (st) h += '<div class="voce"><span class="corpo"><span class="t1">Cesto Mystery Box</span><span class="t2">' + (st.mov.cestoContato ? 'Pezzi nel cesto' : 'Conta i pezzi già nel cesto e scrivi il numero') + '</span></span>' +
     '<span class="num" style="width:auto" data-cifre="cesto">' + st.mov.cesto + '</span><button class="btn2" onclick="correggiCesto()">Correggi</button></div>';
-  if (tel) h += dock('q', 'Nome, serie o tutti e due', S.cerca, 'scriviCerca(this.value)', FILTRI_MAG.map(function (x) { return [x[1], (S.filtroMag || 'tutti') === x[0], 'S.filtroMag=\'' + x[0] + '\';disegna();scrollTo(0,0)']; }));
+  if (tel) h += dock('q', 'Nome, serie o tutti e due', S.cerca, 'scriviCerca(this.value)', FILTRI_MAG.map(function (x) { return [x[1], (S.filtroMag || 'tutti') === x[0], 'S.filtroMag=\'' + x[0] + '\';disegna();scrollTo(0,0)']; }), '<div id="arrBarra">' + arrBarra() + '</div>');
+  else h += '<div id="arrBarra" class="barra-portati">' + arrBarra() + '</div>';
   return h;
 }
 function scriviCerca(v) {
@@ -2207,22 +2219,22 @@ function risultatiLocali() {
   if (S.magQ !== q + f) { S.magQ = q + f; S.magMax = LISTONE_MAX_RIGHE; }
   S.risMag = ris.slice(0, S.magMax);
   var perSerie = {}, titoli = !tel; ris.forEach(function (p) { if ((perSerie[p.serie] = (perSerie[p.serie] || 0) + 1) > 1) titoli = true; });   // telefono: il titolo della serie solo se raggruppa, tanto è scritta in ogni riga
-  var h = info + chips + '<p class="nota conta-mag">' + plur(ris.length, 'risultato', 'risultati') + (f !== 'tutti' ? ' (su ' + tutti.length + ')' : '') + (tel && q ? ' per ' + esc(q) : '') + '</p>', serie = null;
+  var h = info + chips + '<p class="nota conta-mag">' + plur(ris.length, 'risultato', 'risultati') + (f !== 'tutti' ? ' (su ' + tutti.length + ')' : '') + (tel && q ? ' per ' + esc(q) : '') + '</p>' + arrScelta(), serie = null;
   S.risMag.forEach(function (p, i) {
     if (titoli && p.serie !== serie) {
       serie = p.serie;
       h += '<h2 class="sez">' + esc(serie) + '<span class="dx">' + perSerie[serie] + '</span></h2>';
     }
-    var n = function (x) { return x == null ? '–' : x; };
+    var n = function (x) { return x == null ? '–' : x; }, apre = '" data-k="' + esc(grK(p)) + '"><button class="pz-apri" onclick="apriPezzo(' + i + ')">', arr = '</button>' + arrPasso(p, S.arrCosa || 'pers') + '</div>';   // un bottone non può contenerne altri: la riga è un div
     if (tel) {
-      h += '<button class="voce pz-riga tel" onclick="apriPezzo(' + i + ')">' + miniPezzo(p.scheda, p.nome, { popolo: p.popolo, cls: 'l' }) + '<span class="corpo"><span class="cima"><span class="t1">' + esc(p.nome) + (p.signore ? ' <span class="signore">S</span>' : '') + '</span>' +
-        (p.ebay.pers || p.ebay.carta ? '<span class="eb si">Su eBay</span>' : p.ebay.annunci ? '<span class="eb">Su eBay, 0 copie</span>' : '<span class="eb">Non su eBay</span>') + '</span><span class="t2">' + [p.serie, p.popolo].filter(Boolean).map(esc).join(', ') + (p.note ? ' · ' + esc(p.note) : '') + '</span>' +
-        '<span class="n4t"><span><b>' + n(p.tot) + '</b> in tutto</span><span><b>' + n(p.roma) + '</b> Roma</span><span><b>' + n(p.prato) + '</b> Prato</span><span><b>' + n(p.carta) + '</b> carte</span></span></span></button>'; return;
+      h += '<div class="voce pz-riga tel' + apre + miniPezzo(p.scheda, p.nome, { popolo: p.popolo, cls: 'l' }) + '<span class="corpo"><span class="cima"><span class="t1">' + esc(p.nome) + (p.signore ? ' <span class="signore">S</span>' : '') + '</span></span><span class="t2">' +
+        (p.ebay.pers || p.ebay.carta ? '<span class="eb si">Su eBay</span>' : p.ebay.annunci ? '<span class="eb">Su eBay, 0 copie</span>' : '<span class="eb">Non su eBay</span>') + ' · ' + [p.serie, p.popolo].filter(Boolean).map(esc).join(', ') + (p.note ? ' · ' + esc(p.note) : '') + '</span>' +
+        '<span class="n4t"><span><b>' + n(p.tot) + '</b> in tutto</span><span><b>' + n(p.roma) + '</b> Roma</span><span><b>' + n(p.prato) + '</b> Prato</span><span><b>' + n(p.carta) + '</b> carte</span></span></span>' + arr; return;
     }
     var eb = p.ebay.pers || p.ebay.carta ? '<span class="eb si">eBay</span>' : p.ebay.annunci ? '<span class="eb">eBay 0</span>' : '';
-    h += '<button class="voce pz-riga" onclick="apriPezzo(' + i + ')">' + miniPezzo(p.scheda, p.nome, { popolo: p.popolo, cls: 'm' }) + '<span class="corpo"><span class="t1">' + esc(p.nome) +
+    h += '<div class="voce pz-riga' + apre + miniPezzo(p.scheda, p.nome, { popolo: p.popolo, cls: 'm' }) + '<span class="corpo"><span class="t1">' + esc(p.nome) +
       (p.signore ? ' <span class="signore">S</span>' : '') + '</span><span class="t2">' + esc(p.popolo || '') + (p.note ? ' · ' + esc(p.note) : '') + '</span></span>' + eb +
-      '<span class="n4"><span><b>' + n(p.tot) + '</b>TOT</span><span><b>' + n(p.roma) + '</b>Roma</span><span><b>' + n(p.prato) + '</b>Prato</span><span><b>' + n(p.carta) + '</b>Carte</span></span></button>';
+      '<span class="n4"><span><b>' + n(p.tot) + '</b>TOT</span><span><b>' + n(p.roma) + '</b>Roma</span><span><b>' + n(p.prato) + '</b>Prato</span><span><b>' + n(p.carta) + '</b>Carte</span></span>' + arr;
   });
   if (ris.length > S.risMag.length) h += '<button class="voce" onclick="S.magMax=1e4;aggiornaVista(document.getElementById(\'risMag\'),risultatiLocali())"><span class="corpo"><span class="t1">Mostra gli altri ' + (ris.length - S.risMag.length) + '</span><span class="t2">Oppure aggiungi una parola o la serie per restringere</span></span></button>';
   return h;
@@ -2333,11 +2345,16 @@ var GR_NOMI = { tot: 'TOT', roma: 'Roma', carta: 'Carte', prezzoPers: 'Prezzo', 
 function gr() {
   if (!S.gr) {
     var c = null; try { c = JSON.parse(localStorage.getItem('gloryGriglia') || 'null'); } catch (e) {}
-    S.gr = { modo: (c && c.modo) || 'correggi', serie: c ? c.serie : null, q: '', mod: (c && c.mod) || {}, arr: (c && c.arr) || {} };
+    S.gr = { modo: (c && c.modo) || 'correggi', serie: c ? c.serie : null, q: '', mod: (c && c.mod) || {}, arr: (c && c.arr) || {} }; S.arrDi = null;
   }
+  if (S.listone && S.arrDi !== S.listone) { S.arrDi = S.listone; arrAlPosto(); }
   return S.gr;
 }
-function grRicorda() { try { localStorage.setItem('gloryGriglia', JSON.stringify({ modo: S.gr.modo, serie: S.gr.serie, mod: S.gr.mod, arr: S.gr.arr })); } catch (e) {} }
+function grRicorda() { try { salvaSicuro('gloryGriglia', JSON.stringify({ modo: S.gr.modo, serie: S.gr.serie, mod: S.gr.mod, arr: S.gr.arr })); } catch (e) {} }
+/** memoria piena: prima si buttano le copie dei dati, che si rileggono */
+function salvaSicuro(k, t) {
+  try { localStorage.setItem(k, t); } catch (e) { Object.keys(localStorage).forEach(function (x) { if (/^gd:/.test(x)) localStorage.removeItem(x); }); localStorage.setItem(k, t); }
+}
 function grK(p) { return p.scheda + '|' + p.row; }
 function grVal(p, c) { var v = c === 'prezzoPers' ? p.prezzo.pers : c === 'prezzoCarta' ? p.prezzo.carta : p[c]; return v === undefined ? null : v; }
 function grC(p, c) {   // la colonna c'è per questo pezzo?
@@ -2377,7 +2394,7 @@ function grPezzo(k) { if (S.grDi !== S.listone) { S.grDi = S.listone; S.grMappa 
 function vGriglia() {
   var g = gr(), L = listoneLocale(), h = testa('Griglia', '<div class="schede"><button class="' + (g.modo === 'correggi' ? 'on' : '') + '" onclick="grModo(\'correggi\')">Correggi</button>' +
     '<button class="' + (g.modo === 'arrivi' ? 'on' : '') + '" onclick="grModo(\'arrivi\')">Arrivi</button></div>', true);
-  if (!suPC()) return h + '<div class="vuoto"><b>La griglia è per il PC</b>Sul telefono cerca il pezzo in Magazzino e usa Correggi, oppure Registra per gli arrivi.</div>';
+  if (!suPC()) return h + '<div class="vuoto"><b>La griglia è per il PC</b>Sul telefono cerca il pezzo in Magazzino: + per gli arrivi, Correggi nella sua scheda.</div>';
   if (!L) return h + (S.listoneErr ? '<div class="vuoto"><b>Listone non letto</b>' + esc(S.listoneErr.e.message) + '<br><button class="btn2" onclick="listoneLocale(true);disegna()">Riprova</button></div>' : '<div class="caricamento">Leggo il Listone…</div>');
   var schede = [], visti = {};
   L.pezzi.forEach(function (p) { if (!visti[p.scheda]) { visti[p.scheda] = 1; schede.push(p.scheda); } });
@@ -2457,6 +2474,7 @@ function grAggiorna(p, tr) {
 function grMettiArr(p, c, t) {
   var g = gr(), k = grK(p), a = g.arr[k] || (g.arr[k] = {}), n = Math.min(99, Number(String(t).replace(/\D/g, '')) || 0);
   if (n) a[c] = n; else delete a[c];
+  a.nome = p.nome; a.serie = p.serie;   // se il foglio si sposta si ritrova da qui
   if (!a.pers && !a.carta) delete g.arr[k];
   grRicorda();
 }
@@ -2501,17 +2519,18 @@ var tGr = null;
 function grCerca(v) { gr().q = v; clearTimeout(tGr); tGr = setTimeout(function () { var t = document.getElementById('grTab'); if (t) t.innerHTML = grTabella(); }, 150); }
 /** modifiche pronte e ferme (tutte le serie, non solo quella aperta) */
 function grConta() {
-  var g = gr(), out = { pronte: [], ferme: [], copie: 0, arrivi: [] };
+  var g = gr(), out = { pronte: [], ferme: [], copie: 0, arrivi: [], arrFermi: [] };
   Object.keys(g.mod).forEach(function (k) { var p = grPezzo(k), m = g.mod[k], e = grProblema(p, m); (e ? out.ferme : out.pronte).push({ k: k, p: p, m: m, err: e }); });
-  Object.keys(g.arr).forEach(function (k) { var p = grPezzo(k); if (p) { out.arrivi.push({ k: k, p: p, a: g.arr[k] }); out.copie += (g.arr[k].pers || 0) + (g.arr[k].carta || 0); } });
+  Object.keys(g.arr).forEach(function (k) { var p = grPezzo(k); if (!p) out.arrFermi.push({ k: k, a: g.arr[k] }); else { out.arrivi.push({ k: k, p: p, a: g.arr[k] }); out.copie += (g.arr[k].pers || 0) + (g.arr[k].carta || 0); } });
   return out;
 }
 function grBarra() {
-  var c = grConta(), arr = gr().modo === 'arrivi', n = arr ? c.arrivi.length : c.pronte.length + c.ferme.length;
+  var c = grConta(), arr = gr().modo === 'arrivi', n = arr ? c.arrivi.length + c.arrFermi.length : c.pronte.length + c.ferme.length;
   if (!n) return '';
   return '<div class="gr-barra"><button class="btn2" onclick="grSvuota()">' + (S.armato === 'griglia' ? 'Tocca di nuovo per svuotare' : 'Svuota') + '</button>' +
     (!arr && c.ferme.length ? '<span class="gr-ferme">' + plur(c.ferme.length, 'pezzo da rivedere', 'pezzi da rivedere') + ': ' + esc(c.ferme.slice(0, 3).map(function (x) { return x.m.nome + ' (' + x.m.serie + ')'; }).join(', ')) + (c.ferme.length > 3 ? '…' : '') + '</span>' : '') +
-    '<button class="btn" id="grSalva" onclick="' + (arr ? 'grConfermaArrivi()' : 'grConferma()') + '"' + (arr || c.pronte.length ? '' : ' disabled') + '>' +
+    (arr && c.arrFermi.length ? '<span class="gr-ferme">Da rivedere in Magazzino: ' + esc(c.arrFermi.slice(0, 3).map(function (x) { return x.a.nome || 'pezzo'; }).join(', ')) + '</span>' : '') +
+    '<button class="btn" id="grSalva" onclick="' + (arr ? 'grConfermaArrivi()' : 'grConferma()') + '"' + ((arr ? c.arrivi : c.pronte).length ? '' : ' disabled') + '>' +
     (arr ? 'Controlla ' + plur(c.copie, 'arrivo', 'arrivi') : 'Salva ' + plur(c.pronte.length, 'pezzo', 'pezzi')) + '</button></div>';
 }
 function grSvuota() {
@@ -2550,17 +2569,106 @@ function grInvia() {
 }
 /** Arrivi: la stessa anteprima e conferma di Registra → Arrivo (regole del Listone, valori ricontrollati al momento di scrivere) */
 function grConfermaArrivi() {
-  var l = grConta().arrivi, righe = []; if (!l.length) return;
+  var l = grConta().arrivi, righe = [], lista = fogloAperto(), libera; if (!l.length) return;
   l.forEach(function (x) { ['pers', 'carta'].forEach(function (c) {
-    if (x.a[c]) righe.push({ scheda: x.p.scheda, row: x.p.row, nome: x.p.nome, serie: x.p.serie, scritto: '', cosa: c, qta: x.a[c], includi: true, stato: 'ok' });
+    if (x.a[c]) righe.push({ chi: { k: x.k, nome: x.p.nome, serie: x.p.serie }, scheda: x.p.scheda, row: x.p.row, nome: x.p.nome, serie: x.p.serie, scritto: '', cosa: c, qta: x.a[c], includi: true, stato: 'ok' });
   }); });
   S.registra = null;
-  apriFoglio('<div class="caricamento">Calcolo dove vanno…</div>', 'Arrivo');
-  apiScrivi('anteprima', { prop: { tipo: 'arrivo', testo: 'griglia dell\'app', origine: null, avvisi: [], righe: righe, griglia: true } }).then(function (p) { if (fogloAperto()) mostraProp(p); }).catch(function (e) { chiudiFoglio(); errore(e); });
+  if (lista) libera = blocca('arrOk', 'Calcolo dove vanno…'); else apriFoglio('<div class="caricamento">Calcolo dove vanno…</div>', 'Arrivo');   // dall'elenco: resta lì finché non c'è la risposta
+  apiScrivi('anteprima', { prop: { tipo: 'arrivo', testo: 'scelti nel Magazzino dell\'app', origine: null, avvisi: [], righe: righe, griglia: true } }).then(function (p) {
+    if (libera) libera(false); if (fogloAperto() && S.foglio === (lista ? 'Arrivi' : 'Arrivo')) mostraProp(p);
+  }).catch(function (e) { if (libera) libera(false); else chiudiFoglio(); errore(e); });
 }
-function grArriviFatti(p) {
-  p.righe.forEach(function (x) { var k = x.scheda + '|' + x.row, a = gr().arr[k]; if (x.includi && a) { delete a[x.cosa]; if (!a.pers && !a.carta) delete S.gr.arr[k]; } });
-  grRicorda(); dimenticaStorico(); dimentica('portare'); listoneLocale(true);
+function grArriviFatti() {
+  dimenticaStorico(); dimentica('portare'); listoneLocale(true);
+}
+
+// ---------- arrivi veloci: − numero + nelle righe della ricerca (dalla 2027-01-03.4) ----------
+/* La selezione è quella degli Arrivi della Griglia (gr().arr, in gloryGriglia): { 'scheda|riga': { pers, carta, nome, serie } }. Un tocco cambia solo la riga e il totale, senza ridisegni.
+ * Un pezzo sta o nella selezione o nella coda, mai in tutte e due: arrDaCoda() lo toglie quando la scrittura entra in coda e lo rimette se il Listone la rifiuta, anche dopo aver riaperto l'app. */
+/** Listone riletto: se le righe del foglio si sono spostate il pezzo si ritrova da nome e serie; se non è certo si ferma (chiave '?…') e lo decide Ruben */
+function arrAlPosto() {
+  var vecchi = S.gr.arr, nuovi = {}, spostati = [];
+  Object.keys(vecchi).forEach(function (k) { var p = grPezzo(k), a = vecchi[k]; if (p && (!a.nome || a.nome === p.nome && a.serie === p.serie)) nuovi[k] = a; else spostati.push(k); });
+  if (!spostati.length) return;
+  spostati.forEach(function (k) {
+    var a = vecchi[k], q = k.replace(/^\?/, ''), sc = q.slice(0, q.lastIndexOf('|')), l = S.listone.pezzi.filter(function (p) { return p.scheda === sc && p.nome === a.nome && p.serie === a.serie; });
+    arrSomma(nuovi, l.length === 1 ? grK(l[0]) : '?' + q, a);
+  });
+  S.gr.arr = nuovi; grRicorda();
+}
+function arrSomma(dove, k, a) {
+  var x = dove[k] || (dove[k] = { nome: a.nome, serie: a.serie }); ['pers', 'carta'].forEach(function (c) { if (a[c]) x[c] = (x[c] || 0) + a[c]; });
+}
+/** x: voce della coda. torna: il Listone l'ha rifiutata */
+function arrDaCoda(x, torna) {
+  var p = x.a === 'applica' && x.d.prop; if (!p || !p.griglia) return false;
+  var arr = gr().arr;
+  p.righe.forEach(function (r) {
+    if (!r.includi || !r.chi) return;
+    var a = arr[r.chi.k];
+    if (torna) { var b = { nome: r.chi.nome, serie: r.chi.serie }; b[r.cosa] = r.qta; arrSomma(arr, r.chi.k, b); }
+    else if (a) { a[r.cosa] = (a[r.cosa] || 0) - r.qta; if (a[r.cosa] <= 0) delete a[r.cosa]; if (!a.pers && !a.carta) delete arr[r.chi.k]; }
+  });
+  if (torna) S.arrDi = null;   // intanto il foglio può essersi spostato
+  grRicorda(); return true;
+}
+function arrCampi(p, cosa) { return ['pers', 'carta'].filter(function (c) { return (cosa === c || cosa === 'tutti') && (c === 'pers' ? p.tot : p.carta) != null; }); }
+/** numero grande, scritta sotto (solo se il numero non dice tutto), si può aggiungere, si può togliere */
+function arrStato(p, cosa) {
+  var a = gr().arr[grK(p)] || {}, l = arrCampi(p, cosa), n = l.reduce(function (m, c) { return Math.max(m, a[c] || 0); }, 0);
+  var det = a.pers && a.carta || cosa === 'tutti' && n || (a.pers || 0) + (a.carta || 0) > n ? [a.pers ? a.pers + ' pers.' : '', a.carta ? plur(a.carta, 'carta', 'carte') : ''].filter(Boolean).join(', ') : '';
+  return { n: l.length ? n : '–', det: det, piu: l.some(function (c) { return (a[c] || 0) < 99; }), meno: n > 0 };
+}
+function arrPasso(p, cosa) {
+  var s = arrStato(p, cosa), che = { pers: 'personaggio', carta: 'carta', tutti: 'personaggio e carta' }[cosa];
+  return '<span class="arr' + (s.meno ? ' on' : '') + '" data-cosa="' + cosa + '"><button aria-label="Una in meno, ' + esc(p.nome) + ', ' + che + '" onclick="arrTocca(this,-1)"' + (s.meno ? '' : ' disabled') + '>−</button><b>' + s.n + '</b>' +
+    '<button aria-label="Una in più, ' + esc(p.nome) + ', ' + che + '" onclick="arrTocca(this,1)"' + (s.piu ? '' : ' disabled') + '>+</button><small>' + s.det + '</small></span>';
+}
+function arrTocca(b, d) {
+  var k = b.closest('[data-k]').getAttribute('data-k'), p = S.listone && grPezzo(k); if (!p) return;
+  arrCampi(p, b.parentNode.getAttribute('data-cosa')).forEach(function (c) { grMettiArr(p, c, Math.max(0, ((gr().arr[k] || {})[c] || 0) + d)); });
+  document.querySelectorAll('.arr').forEach(function (e) {   // la stessa riga può stare anche nella finestra; i nodi restano: un tocco a metà non si perde
+    if (e.closest('[data-k]').getAttribute('data-k') !== k) return;
+    var s = arrStato(p, e.getAttribute('data-cosa')), t = e.querySelectorAll('button'); e.classList.toggle('on', s.meno);
+    e.querySelector('b').textContent = s.n; e.querySelector('small').textContent = s.det; t[0].disabled = !s.meno; t[1].disabled = !s.piu;
+  });
+  arrTotale();
+}
+function arrTotale() {
+  var b = document.getElementById('arrBarra'), t = document.getElementById('arrTot'), c;
+  if (b) aggiornaVista(b, arrBarra()); if (!t) return;
+  c = arrConta(); t.textContent = arrFrase(c);
+}
+function arrConta() { var a = gr().arr; return Object.keys(a).reduce(function (t, k) { t.pers += a[k].pers || 0; t.carta += a[k].carta || 0; return t; }, { pers: 0, carta: 0 }); }
+function arrFrase(c) { return [c.pers ? plur(c.pers, 'personaggio', 'personaggi') : '', c.carta ? plur(c.carta, 'carta', 'carte') : ''].filter(Boolean).join(' e ') || 'Nessun pezzo scelto'; }
+function arrBarra() {
+  var c = arrConta(); if (!c.pers && !c.carta) return '';
+  return '<button class="arr-barra" onclick="apriArrivi()"><span><b>' + plur(c.pers + c.carta, 'pezzo arrivato', 'pezzi arrivati') + '</b><small>' + arrFrase(c) + '</small></span><span class="va">Controlla</span></button>';
+}
+/** in cima ai risultati: cosa cambiano − e +. A ogni apertura dell'app riparte da Personaggio */
+function arrScelta() {
+  return '<div class="arr-scelta" role="group" aria-label="Cosa cambiano meno e più"><span>Arrivi</span>' + [['pers', 'Personaggio'], ['carta', 'Carta'], ['tutti', 'Entrambi']].map(function (x) {
+    var on = (S.arrCosa || 'pers') === x[0]; return '<button class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" onclick="S.arrCosa=\'' + x[0] + '\';aggiornaVista(document.getElementById(\'risMag\'),risultatiLocali())">' + x[1] + '</button>'; }).join('') + '</div>';
+}
+function apriArrivi() {
+  if (!listoneLocale()) { toast('Sto ancora leggendo il Listone', true); return; }
+  var c = grConta(), h = c.arrFermi.map(function (x) {
+    return '<div class="arr-riga"><div class="tit">' + esc(x.a.nome || 'Pezzo') + '</div><div class="det">' + esc(x.a.serie || '') + '</div><div class="msg-err">Nel Listone questa riga è cambiata e non so più quale pezzo sia. Toglilo e sceglilo di nuovo (' + arrFrase({ pers: x.a.pers, carta: x.a.carta }) + ')</div>' +
+      '<div class="azioni"><button class="btn2" onclick="arrTogli(\'' + escJs(x.k) + '\')">Togli</button></div></div>';
+  }).join('') + c.arrivi.map(function (x) {
+    return '<div class="arr-riga" data-k="' + esc(x.k) + '"><div class="riga">' + miniPezzo(x.p.scheda, x.p.nome, { popolo: x.p.popolo, cls: 'm' }) + '<div style="flex:1;min-width:0"><div class="tit">' + esc(x.p.nome) + '</div><div class="det">' + esc(x.p.serie) + '</div></div></div>' +
+      [['pers', 'Personaggio'], ['carta', 'Carta']].filter(function (y) { return x.a[y[0]]; }).map(function (y) { return '<div class="arr-cosa"><span>' + y[1] + '</span>' + arrPasso(x.p, y[0]) + '</div>'; }).join('') + '</div>';
+  }).join('');
+  apriFoglio('<p class="aiuto" style="margin-top:0" id="arrTot">' + arrFrase(arrConta()) + '</p>' + (h || '<div class="vuoto"><b>Nessun pezzo scelto</b>Cerca un pezzo in Magazzino e tocca +.</div>') +
+    (h ? '<div class="arr-piede"><button class="btn2 pericolo" data-tieni="arrSvuota" onclick="arrSvuota(this)">Svuota</button><button class="btn" id="arrOk" onclick="grConfermaArrivi()">Conferma arrivi</button></div>' : ''), 'Arrivi');
+}
+function arrTogli(k) { delete gr().arr[k]; grRicorda(); apriArrivi(); arrTotale(); }
+function arrSvuota(b) { if (!armaPosta(b, 'arrSvuota', 'Tocca di nuovo')) return; gr().arr = {}; grRicorda(); chiudiFoglio(); disegna(); }
+/** dove vanno in tutto, prima di confermare */
+function arrDove(p) {
+  var t = { roma: 0, prato: 0, cesto: 0, carta: 0 }; p.righe.forEach(function (x) { if (x.includi && x.dopo) Object.keys(t).forEach(function (k) { t[k] += (x.dest || {})[k] || 0; }); });
+  return [['Roma', t.roma], ['Prato', t.prato], ['Cesto', t.cesto], ['Carte', t.carta]].filter(function (x) { return x[1]; }).map(function (x) { return x[0] + ' ' + x[1]; }).join(' · ');
 }
 
 // ======================= CODA DELLE SCRITTURE (D3, dalla 2026-12-24.3; per tutta l'app dalla 2027-01-03.3) =======================
@@ -2577,11 +2685,7 @@ function codaLeggi() {
   try { return JSON.parse(localStorage.getItem('gloryCoda') || '[]').map(function (x) { var p = CODA_PRIMA[x.tipo]; return p ? { id: x.id, quale: p[0], a: p[1], d: x.dati, testo: x.testo, quando: x.quando, errore: x.errore } : x; }); } catch (e) { return []; }
 }
 function codaScrivi(l) {
-  var t = JSON.stringify(l), salva = function () { localStorage.setItem('gloryCoda', t); codaRam = null; };
-  try { salva(); } catch (e) {   // memoria piena: prima si buttano le copie dei dati, che si rileggono
-    Object.keys(localStorage).forEach(function (k) { if (/^gd:/.test(k)) localStorage.removeItem(k); });
-    try { salva(); } catch (e2) { codaRam = l; }
-  }
+  try { salvaSicuro('gloryCoda', JSON.stringify(l)); codaRam = null; } catch (e) { codaRam = l; }
 }
 function nuovoId() { return 'op-' + Date.now().toString(36) + '-' + chiaveACaso().slice(0, 12); }   // le porte riconoscono la scrittura da qui: mai due uguali
 /** id di una scrittura che si somma: resta lo stesso finché la porta non risponde di sì, così un nuovo tentativo non si somma due volte.
@@ -2622,7 +2726,7 @@ function codaMetti(quale, a, d) {
   var x = l.filter(function (y) { return soggetti(y).some(function (z) { return s.indexOf(z) >= 0; }); }).pop();
   if (x && x.quale === quale && x.a === a && JSON.stringify(x.d) === t) { if (VIVE[x.id]) return VIVE[x.id].p.catch(function (e) { throw Object.assign(new Error(e.message), e, { fermata: true }); }); delete x.errore; }   // doppio tocco: l'errore lo dice il primo
   else { x = nuova; l.push(x); }
-  codaScrivi(l);
+  codaScrivi(l); if (x === nuova && arrDaCoda(x)) arrTotale();
   var b = bottoneOra, p = new Promise(function (si, no) { VIVE[x.id] = { si: si, no: no, k: b, foglio: fogloAperto() ? { t: S.foglio } : null }; });
   VIVE[x.id].p = p;
   if (cambiaSubito(a, d)) {
@@ -2661,7 +2765,7 @@ function codaAspetta(quale) {
   return n;
 }
 function codaRiuscita(x, r) {
-  var v = VIVE[x.id]; delete VIVE[x.id]; delete DISFA[x.id]; CODA_GIRI = {}; codaTogli(x.id);
+  var v = VIVE[x.id]; delete VIVE[x.id]; delete DISFA[x.id]; CODA_GIRI = {}; codaTogli(x.id); if (r && r.ok === false) arrDaCoda(x, true);
   if (cambiaSubito(x.a, x.d)) {   // le letture partite prima non ce l'hanno; si rilegge quando sono finiti tutti i tocchi
     Object.keys(RITOCCO).forEach(function (c) { if (S.carica[c]) { S.superata[c] = S.carica[c]; S.carica[c].basta = false; } });
     if (!codaLeggi().some(function (y) { return !y.errore && cambiaSubito(y.a, y.d); })) { Object.keys(RITOCCO).forEach(dimentica); setTimeout(disegna, 0); }
@@ -2682,8 +2786,8 @@ function codaNonRiuscita(x, e) {
   var viva = VIVE[x.id], l = codaLeggi().map(function (y) { if (y.id === x.id) y.errore = e.message; return y; }), prima = codaLeggi(), gia = codaFerme(prima).map(function (y) { return y.id; });
   var dopo = codaFerme(l).filter(function (y) { return y.id !== x.id && gia.indexOf(y.id) < 0; }), via = dopo.filter(function (y) { return VIVE[y.id]; });
   if (dopo.length) dopo.slice().reverse().forEach(disfa);
-  disfa(x);
-  if (!viva) { codaScrivi(l); toast('Non riuscita, ' + x.testo + ': ' + e.message, true); disegna(); return; }
+  disfa(x); var torna = arrDaCoda(x, true);   // gli arrivi tornano nella selezione, non restano in lista
+  if (!viva) { codaScrivi(torna ? l.filter(function (y) { return y.id !== x.id; }) : l); toast('Non riuscita, ' + x.testo + ': ' + e.message + (torna ? '. I pezzi sono di nuovo in Magazzino, da confermare' : ''), true); disegna(); return; }
   var tolte = via.concat(x).map(function (y) { return y.id; });
   codaScrivi(l.filter(function (y) { return tolte.indexOf(y.id) < 0; }).map(function (y) { if (dopo.some(function (z) { return z.id === y.id; })) y.errore = 'Ferma: prima non è riuscita «' + x.testo + '»'; return y; }));
   via.forEach(function (y) { codaRispondi(y.id, { fermata: true, message: 'Fermata' }); });
