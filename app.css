@@ -620,6 +620,9 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .con-sito:has(.mini.sito):not(:has(.mini img)) > .sito-q { display: none; }
 .pk .card .mini-pila:not(.una) .mini.g { width: 56px; height: 56px; }   /* lotto con più foto: il titolo resta leggibile */
 .mini-pila .altre { align-self: flex-end; margin-left: -20px; z-index: 1; padding: 2px 6px; border-radius: 9px; background: var(--pannello); color: var(--testo); font-size: 12px; }
+.mini-pila.tre .mini.g, .pk .card .mini-pila.tre:not(.una) .mini.g { width: 48px; height: 48px; } .mini-pila.tre .mini + .mini { margin-left: -18px; } .mini-pila.tre .altre { align-self: flex-start; }
+.con-num { position: relative; display: inline-flex; } .con-num .num { position: absolute; left: -6px; top: -6px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 9px; background: var(--ambra); color: var(--su-ambra); font-size: 18px; line-height: 28px; font-weight: 800; text-align: center; }
+.nomi { margin: 4px 0; padding: 0; list-style: none; } .nomi li { padding: 3px 0; font-size: 14px; line-height: 18px; overflow-wrap: anywhere; } .nomi li + li { border-top: 1px solid var(--riga); }
 .foto-grandi { display: grid; gap: 12px; }
 .mini.mia img { object-position: 50% 25%; }   /* schermata di un annuncio: la foto dell'articolo sta in alto */
 #fotoAnte { margin-top: 12px; } #fotoAnte img { max-height: 38vh; object-fit: contain; }
