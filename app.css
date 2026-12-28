@@ -599,6 +599,25 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .card .stella.on { color: var(--spia); }
 .domanda { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--riga); font-size: 14.5px; }
 .domanda .btn2 { padding: 8px 14px; text-align: left; }
+.scelta { display: flex; gap: 12px; align-items: center; width: 100%; min-height: 60px; margin-top: 8px; padding: 8px 10px 8px 8px; border: 0; background: var(--sec); color: var(--testo); text-align: left; font: inherit; cursor: pointer; }
+.scelta > span:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.scelta b { display: block; font-weight: 600; font-size: 15px; }
+.scelta small { display: block; font-size: 13px; color: var(--tenue); }
+.zoom { flex: none; padding: 0; border: 0; background: none; color: inherit; cursor: zoom-in; } .zoom + .sito-q { pointer-events: none; }
+.mini.sito { font-weight: 600; font-size: 10.5px; }   /* senza foto: il nome del sito, e il quadratino col logo non serve */
+.mini.sito.m { font-size: 9.5px; } .pk .card .mini.sito { font-size: 15px; }
+.con-sito:has(.mini.sito):not(:has(.mini img)) > .sito-q { display: none; }
+.pk .card .mini-pila:not(.una) .mini.g { width: 56px; height: 56px; }   /* lotto con più foto: il titolo resta leggibile */
+.mini-pila .altre { align-self: flex-end; margin-left: -20px; z-index: 1; padding: 2px 6px; border-radius: 9px; background: var(--pannello); color: var(--testo); font-size: 12px; }
+.foto-grandi { display: grid; gap: 12px; }
+.mini.mia img { object-position: 50% 25%; }   /* schermata di un annuncio: la foto dell'articolo sta in alto */
+#fotoAnte { margin-top: 12px; } #fotoAnte img { max-height: 38vh; object-fit: contain; }
+.btn2.foto-si { color: var(--ambra); }
+.foto-dopo { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.largo-foto { display: flex; justify-content: center; margin-top: 12px; cursor: pointer; }
+.largo-foto input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.largo-foto:focus-within { outline: 2px solid var(--ambra); outline-offset: 2px; }
+.foto-grandi img { width: 100%; max-height: 70vh; object-fit: contain; background: var(--riga); }
 /* Lettura delle email in Sistema (dalla 2026-12-24.21) */
 .email-sis { margin: 8px 16px; font-size: 14.5px; }
 .email-sis summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
@@ -664,8 +683,8 @@ button.voce:active, a.voce:active, .reg-tab tr[onclick]:active { background: var
 :where(.btn, .btn2.pieno, .fab):focus-visible { outline: 0; box-shadow: inset 0 0 0 3px var(--su-ambra), inset 0 0 0 5px #fff; }   /* l'angolo tagliato taglierebbe un anello esterno */
 /* Area di tocco di almeno 48 px: si allarga senza cambiare quello che si vede. Le righe di bottoni bassi si staccano quanto basta perché due aree non si sovrappongano */
 @media not ((hover: hover) and (pointer: fine)) {
-  .icona, .btn2, .btn-testo, .chip, .schede button, .seg button, .opz, .pill-b, .frase, .spunta, .passo-mini button, .periodo button, .periodo-mini button, .stato-sis, .avv, summary, .riga-spunta { position: relative; }
-  .icona::after, .btn2::after, .btn-testo::after, .chip::after, .schede button::after, .seg button::after, .opz::after, .pill-b::after, .frase::after, .spunta::after, .passo-mini button::after, .periodo button::after, .periodo-mini button::after, .stato-sis::after, .avv::after, summary::after, .riga-spunta::after, .interr::before {
+  .icona, .btn2, .btn-testo, .chip, .schede button, .seg button, .opz, .pill-b, .frase, .spunta, .passo-mini button, .periodo button, .periodo-mini button, .stato-sis, .avv, summary, .riga-spunta, .zoom { position: relative; }
+  .icona::after, .btn2::after, .btn-testo::after, .chip::after, .schede button::after, .seg button::after, .opz::after, .pill-b::after, .frase::after, .spunta::after, .passo-mini button::after, .periodo button::after, .periodo-mini button::after, .stato-sis::after, .avv::after, summary::after, .riga-spunta::after, .interr::before, .zoom::after {
     content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 48px); height: max(100%, 48px); transform: translate(-50%, -50%); }
   .schede button, .seg button { height: 48px; } .testa .schede { margin-top: 2px; }
   .chips { row-gap: 10px; } .filtri-mag { row-gap: 14px; }

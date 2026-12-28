@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2026-12-27.2';
+var VERSIONE_APP = '2027-01-03.2';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2026-12-26.4', dati: '2026-12-26.4' };   // 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -682,7 +682,7 @@ function instrada() {
   }
   var ven = h.vista === 'vendite' && h.sotto.match(/^spedire\/([\w-]+)(?:\/([\w-]+))?$/);   // da una notifica: quella vendita (dalla 2026-12-25.11)
   if (ven) { history.replaceState(history.state, '', '#vendite/spedire'); h.sotto = 'spedire'; setTimeout(function () { apriVendita(ven[1], ven[2]); }, 0); }
-  if (S.vista !== h.vista || S.sotto !== h.sotto) S.armato = null;
+  if (S.vista !== h.vista || S.sotto !== h.sotto) S.armato = S.fotoDopo = null;   // fotoDopo: la riga «Registrato: …» vale solo finché si resta lì
   var qui = h.vista + '/' + h.sotto, cambia = S.schermata && S.schermata !== qui && !(S.vista === h.vista && CON_SCHEDE.test(h.vista));
   if (cambia) S.punti[S.schermata] = window.scrollY;
   S.vista = h.vista; S.sotto = h.sotto; scordaErrori();
@@ -905,7 +905,7 @@ function rigaPacco(x) {
 /** apre un pacco e chiude l'altro: la foto cresce da dov'era */
 function apriPacco(b, id) {
   var c = b.parentNode, m = b.querySelector('.mini'), r = m.getBoundingClientRect(); S.pacco = id; disegna();
-  var n = c.querySelector('.card .mini'), a = c.querySelector('.card a, .card button'); if (a) a.focus({ preventScroll: true });
+  var n = c.querySelector('.card .mini'), a = c.querySelector('.card a, .card button:not(.zoom)'); if (a) a.focus({ preventScroll: true });
   if (!n) return;
   c.scrollIntoView({ block: 'nearest' }); var q = n.getBoundingClientRect(); if (fermo() || !n.querySelector('img')) return;
   n.animate([{ transformOrigin: '0 0', transform: 'translate(' + (r.left - q.left) + 'px,' + (r.top - q.top) + 'px) scale(' + r.width / q.width + ')' }, { transformOrigin: '0 0', transform: 'none' }], { duration: 260, easing: CURVA });
@@ -971,7 +971,7 @@ function leggiPacchi() { return CFG.conta ? dato('pacchi', function () { return 
 function tuttiPacchi(sp, pk, oggi) {
   var tutte = sp ? cartePacchiEbay(sp, oggi) : [];
   (pk ? pk.lista : []).forEach(function (p) {
-    var x = pacchettoTempi(p), c = { id: p.id, entro: p.entro, html: cartaPacco(p), foto: miniPezzo('', p.titolo, { foto: p.foto, cls: 'm' }), nome: p.titolo, sito: p.conto, prezzo: p.prezzo, breve: x.inRitardo ? 'in ritardo' : x.entroTesto, col: x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '' }, i = 0;
+    var x = pacchettoTempi(p), c = { id: p.id, entro: p.entro, html: cartaPacco(p), foto: miniSito(p.conto, p.titolo, p.foto, 'm'), nome: p.titolo, sito: p.conto, prezzo: p.prezzo, breve: x.inRitardo ? 'in ritardo' : x.entroTesto, col: x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '' }, i = 0;
     while (i < tutte.length && !prima(c, tutte[i])) i++; tutte.splice(i, 0, c);
   });
   return tutte;
@@ -1001,12 +1001,125 @@ function miniRegistro(d) {
   return '<span class="mini-pila">' + l.slice(0, 3).map(function (f) { return mini(d, f, ''); }).join('') + '</span>';
 }
 function conFoto(nome, foto, html, dove) { return '<div class="riga">' + conSito(miniPezzo('', nome, { foto: foto, cls: 'g' }), dove) + '<div style="flex:1;min-width:0">' + html + '</div></div>'; }
+// ---------- Foto dei pacchi (dalla 2027-01-03.1): foto dell'email, se manca quella dell'archivio, se no il riquadro della piattaforma. Un tocco la ingrandisce ----------
+/** riquadro con il nome del sito; sopra, la foto se c'è. Se la foto non si apre fotoKo la toglie e resta il nome */
+function miniSito(conto, nome, foto, cls) {
+  var s = sito(conto), arch = fotoArchivio('', nome), f = foto || arch;
+  return '<span class="mini sito' + (/^blob:/.test(f) ? ' mia' : '') + (cls ? ' ' + cls : '') + (f && f === arch ? ' arch' : '') + '">' +
+    (f ? '<img src="' + esc(f) + '"' + (arch && arch !== f ? ' data-arch="' + esc(arch) + '"' : '') + ' alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' : '') + (s ? s[0].replace(/ 2$/, '') : 'Pacco') + '</span>';
+}
+/** bottone che ingrandisce le miniature che contiene; foti: tutte le foto, se sono più di quelle disegnate */
+function conZoom(nome, h, foti) {
+  return h.indexOf('<img') < 0 ? h : '<button type="button" class="zoom" data-nome="' + esc(nome) + '"' + (foti ? ' data-foti="' + esc(JSON.stringify(foti)) + '"' : '') + ' onclick="ingrandisci(this)" aria-label="Ingrandisci la foto">' + h + '</button>';
+}
+// ---------- Foto aggiunte da Ruben agli acquisti (dalla 2027-01-03.2): le tiene il Listone su Drive, qui restano nella memoria "foto" del dispositivo come m-<impronta> ----------
+var FOTO_MIE = {}, fotoMieCoda = [], fotoMieGiro = false, fotoMieProva = 0;   // FOTO_MIE: impronta → indirizzo blob, '' se non si riesce a leggere
+/** chiede l'elenco al massimo ogni 10 minuti, dopo che la schermata è già disegnata */
+function fotoMieChiedi() {
+  if (!CFG.base || Date.now() - fotoMieProva < 600000) return; fotoMieProva = Date.now();
+  setTimeout(function () { dato('fotoAcquisti', function () { return api('fotoAcquisti'); }, true); }, 0);
+}
+/** foto di un acquisto: '' se non c'è o non è ancora arrivata (la chiede in sottofondo, una alla volta) */
+function fotoMia(ordine) {
+  var l = S.dati.fotoAcquisti, h = l && Object.prototype.hasOwnProperty.call(l, ordine) ? l[ordine] : ''; if (!/^[0-9a-f]{10}$/.test(h)) return '';
+  if (FOTO_MIE[h] === undefined && !fotoMieCoda.some(function (x) { return x[1] === h; })) { fotoMieCoda.push([ordine, h]); setTimeout(fotoMieScarica, 0); }
+  return FOTO_MIE[h] || '';
+}
+function fotoMieScarica() {
+  if (fotoMieGiro || !fotoMieCoda.length) return; fotoMieGiro = true;
+  var x = fotoMieCoda[0], chi = CFG.k, nome = 'foto/m-' + x[1] + '.webp', c = null;
+  (window.caches ? caches.open('foto') : Promise.resolve(null)).then(function (k) { c = k; return c ? c.match(nome) : null; }).then(function (r) {
+    if (r) return r.blob();
+    return api('fotoAcquisto', { id: x[0] }).then(function (d) {
+      if (CFG.k !== chi) throw new Error('scollegato');
+      var b = atob(d.foto), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+      var B = new Blob([a], { type: d.tipo === 'image/jpeg' ? 'image/jpeg' : 'image/webp' });
+      return (c ? c.put(nome, new Response(B)) : Promise.resolve()).catch(function () {}).then(function () { return B; });
+    });
+  }).then(function (B) { FOTO_MIE[x[1]] = URL.createObjectURL(B); }, function () { FOTO_MIE[x[1]] = ''; }).then(function () {   // non riuscita: resta il riquadro, si riprova alla prossima apertura
+    fotoMieCoda.shift(); fotoMieGiro = false; if (fotoMieCoda.length) fotoMieScarica(); else if (!fogloAperto()) disegna();
+  });
+}
+/** foto scelta → WebP piccolo (JPEG dove WebP non c'è), senza i dati nascosti dello scatto */
+function fotoRiduci(file) {
+  return new Promise(function (ok, no) {
+    var u = URL.createObjectURL(file), i = new Image();
+    i.onerror = function () { URL.revokeObjectURL(u); no(new Error('Questo file non è una foto che so aprire')); };
+    i.onload = function () {
+      URL.revokeObjectURL(u);
+      var prova = function (lato, q) {
+        var k = Math.min(1, lato / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.naturalWidth * k)); c.height = Math.max(1, Math.round(i.naturalHeight * k));
+        c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+        var fine = function (b) { if (!b) return no(new Error('Non riesco a rimpicciolire la foto')); if (b.size > 150000 && lato > 400) return prova(lato - 200, 0.6); ok(b); };
+        c.toBlob(function (b) { if (b && b.type === 'image/webp') fine(b); else c.toBlob(fine, 'image/jpeg', q); }, 'image/webp', q);
+      };
+      prova(900, 0.72);
+    };
+    i.src = u;
+  });
+}
+function apriFotoMia(id, titolo) {
+  var ho = fotoMia(id); S.fotoNuova = null;
+  apriFoglio('<p class="aiuto">Scegli una schermata o una foto dell\'annuncio: ti aiuta a riconoscere il pacco. Resta privata sul tuo Drive e va nel cestino 60 giorni dopo l\'arrivo.</p>' +
+    '<div id="fotoAnte" class="foto-grandi">' + (ho ? '<img src="' + ho + '" alt="">' : '') + '</div><label class="btn2 largo-foto">' + (ho ? 'Scegli un\'altra foto' : 'Scegli la foto') + '<input type="file" id="fotoFile" accept="image/*" onchange="fotoScelta(this)"></label>' +
+    '<button class="btn largo" id="fotoSalva" style="margin-top:14px" disabled onclick="fotoMiaSalva(\'' + escJs(id) + '\')">Salva la foto</button>' +
+    (ho ? '<button class="btn2 pericolo largo-n" style="margin-top:10px" data-tieni="foto' + esc(id) + '" onclick="fotoMiaTogli(\'' + escJs(id) + '\',this)">Togli la foto</button>' : ''), 'Foto di «' + esc(String(titolo).slice(0, 60)) + '»');
+}
+function fotoScelta(i) {
+  var f = i.files && i.files[0]; if (!f) return;
+  fotoRiduci(f).then(function (b) {
+    var a = document.getElementById('fotoAnte'); if (!a) return;
+    S.fotoNuova = b; a.innerHTML = '<img src="' + URL.createObjectURL(b) + '" alt="La foto scelta">'; document.getElementById('fotoSalva').disabled = false;
+  }).catch(errore);
+}
+function fotoMiaFatta(testo) { fotoMieProva = Date.now(); try { localStorage.setItem('gd:fotoAcquisti', JSON.stringify({ v: S.dati.fotoAcquisti, t: Date.now() })); } catch (e) {} S.fotoNuova = null; if (fogloAperto()) chiudiFoglio(); disegna(); toast(testo); }
+function fotoMiaSalva(id) {
+  var B = S.fotoNuova; if (!B) return;
+  finche('fotoSalva', 'Salvo…', function () { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(',')[1]); }; r.onerror = function () { no(new Error('Non riesco a leggere la foto')); }; r.readAsDataURL(B); })
+    .then(function (t) { return apiScrivi('fotoAcquistoSalva', { id: id, foto: t }); }); }).then(function (r) {
+      FOTO_MIE[r.h] = URL.createObjectURL(B); if (window.caches) caches.open('foto').then(function (c) { return c.put('foto/m-' + r.h + '.webp', new Response(B)); }).catch(function () {});
+      S.dati.fotoAcquisti = Object.assign({}, S.dati.fotoAcquisti); S.dati.fotoAcquisti[id] = r.h; fotoMiaFatta('Foto salvata');
+    }).catch(errore);
+}
+function fotoMiaTogli(id, b) {
+  if (!armaPosta(b, 'foto' + id, 'Tocca di nuovo per togliere')) return;
+  apiScrivi('fotoAcquistoTogli', { id: id }).then(function () { S.dati.fotoAcquisti = Object.assign({}, S.dati.fotoAcquisti); delete S.dati.fotoAcquisti[id]; fotoMiaFatta('Foto tolta: è nel cestino di Drive'); }).catch(errore);
+}
+/** titolo che da solo non dice cosa c'è nel pacco: solo parole come lotto, set, Gormiti, misti e numeri. Un nome, una serie o un'altra parola bastano a riconoscerlo */
+function titoloGenerico(t) {
+  return !String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).some(function (w) {
+    return w.length > 1 && !/^(x?\d+(x|pz)?|lott[oi]|set|stock|bundle|blocco|gormit[io]|personagg[io]+|giocattol[io]|gioc(o|hi)|action|figures?|articol[io]|pezz[io]|pz|collezion[ei]|mist[oi]|vari[eo]?|assortit[io]|usat[io]|original[ei]|vintage|di|da|del|dei|con|per|in|ed|un)$/.test(w);
+  });
+}
+/** acquisto appena registrato: una riga in Dalle email, sopra gli altri acquisti, finché non si cambia schermata. Non apre niente e non è una cosa da fare */
+function rigaFotoNuova() {
+  var x = S.fotoDopo; if (!x || S.dati.fotoAcquisti && S.dati.fotoAcquisti[x.id]) return '';
+  return '<div class="nota foto-dopo">Registrato: ' + esc(x.titolo) + ' ' + bottoneFoto(x.id, x.titolo, '') + '</div>';
+}
+/** bottone «Aggiungi foto» di un acquisto, facoltativo: dove l'email non la dà, o per cambiare quella aggiunta. In evidenza solo con un titolo generico, se no piccolo */
+function bottoneFoto(id, titolo, foto) {
+  var ho = S.dati.fotoAcquisti && S.dati.fotoAcquisti[id]; if (foto && !ho) return '';
+  return '<button class="' + (!ho && titoloGenerico(titolo) ? 'btn2 foto-si' : 'btn-testo') + '" data-id="' + esc(id) + '" data-titolo="' + esc(titolo) + '" onclick="apriFotoMia(this.dataset.id,this.dataset.titolo)">' + (ho ? 'Cambia foto' : 'Aggiungi foto') + '</button>';
+}
+/** x: { titolo, conto, foto, foti, ordine } */
+function conFotoPacco(x, html) {
+  var mia = x.ordine && fotoMia(x.ordine); if (mia) x = { titolo: x.titolo, conto: x.conto, foto: mia };
+  var l = x.foti && x.foti.length > 1 ? x.foti : null;
+  var h = l ? '<span class="mini-pila">' + l.slice(0, 2).map(function (f) { return miniSito(x.conto, '', f, 'g'); }).join('') + (l.length > 2 ? '<b class="altre">+' + (l.length - 2) + '</b>' : '') + '</span>' : miniSito(x.conto, x.titolo, x.foto, 'g');
+  return '<div class="riga">' + conSito(conZoom(x.titolo, h, l), x.conto) + '<div style="flex:1;min-width:0">' + html + '</div></div>';
+}
+function ingrandisci(b) {
+  var l = [].map.call(b.querySelectorAll('img'), function (i) { return i.getAttribute('src'); }), t = b.getAttribute('data-foti'); if (!l.length) return;   // nessuna si è aperta: c'è solo il riquadro
+  if (t) l = JSON.parse(t);
+  apriFoglio('<div class="foto-grandi">' + l.map(function (f) { return '<img src="' + esc(f.replace('pictureSize=W320', 'pictureSize=W640')) + '" alt="" referrerpolicy="no-referrer" onerror="fotoGrandeKo(this)">'; }).join('') + '</div>', esc(b.getAttribute('data-nome') || 'Foto'));
+}
+function fotoGrandeKo(i) { var d = document.createElement('div'); d.className = 'nota'; d.textContent = 'Questa foto non si apre più.'; i.replaceWith(d); }
 /** vendita annullata quando il pacco era da spedire: in cima, finché non si tocca «Visto» (dalla 2026-12-24.16) */
 function cartaAnnullata(p) {
-  return '<div class="card urgente annullata" data-annullata="' + esc(p.id) + '">' + conFoto(p.titolo, p.foto, '<div class="quando rosso">' + (p.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire') + '</div>' +
+  return '<div class="card urgente annullata" data-annullata="' + esc(p.id) + '">' + conFotoPacco(p, '<div class="quando rosso">' + (p.dopo ? 'Annullata dopo la spedizione' : 'Annullata, non spedire') + '</div>' +
     '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
     '<div class="det">' + esc(p.conto) + ', annullata ' + quandoGiorno(p.quando) + (p.codice ? '. Codice ' + esc(p.codice) : '') + '</div>' +
-    '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>', p.conto) +
+    '<div class="det"><b>' + (p.dopo ? 'Il pacco è già partito: controlla su ' + esc(p.conto.replace(/ 2$/, '')) + ' cosa succede e se torna indietro.' : p.etichetta ? 'Tra i pacchi c\'è un\'etichetta Subito da collegare: controlla che non sia di questa vendita.' : 'Se il pacco è pronto, non consegnarlo.') + '</b></div>') +
     '<div class="azioni"><button class="btn2 pieno" onclick="annullataVista(\'' + escJs(p.id) + '\',this)">Visto</button></div></div>';
 }
 function annullataVista(id) {
@@ -1021,11 +1134,11 @@ function cartaPacco(p) {
   var x = pacchettoTempi(p), cosa = p.reso ? 'Reso da spedire' : 'Da spedire', circa = p.stima ? 'circa ' : '';
   var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? cosa + ' entro ' + circa + x.entroTesto + (x.urgente || x.entroTesto === 'domani' ? ' alle ' + parti(new Date(p.entro)).ora : '') : cosa;
   if (p.stima) quando = quando.replace(/ alle \d\d:\d\d$/, '');
-  return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + (S.trovata === p.id ? ' trovata' : '') + '" data-pacco="' + esc(p.id) + '">' + conFoto(p.titolo, p.foto, '<div class="quando ' + (x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '') + '">' + esc(quando) + '</div>' +
+  return '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + (S.trovata === p.id ? ' trovata' : '') + '" data-pacco="' + esc(p.id) + '">' + conFotoPacco(p, '<div class="quando ' + (x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '') + '">' + esc(quando) + '</div>' +
     '<div class="tit">' + esc(p.titolo.length > 120 ? p.titolo.slice(0, 118) + '…' : p.titolo) + '</div>' +
     '<div class="det">' + esc(p.conto) + (p.prezzo != null ? ', ' + euro(p.prezzo) : '') + (p.codice ? '. Codice ' + esc(p.codice) : p.conto === 'Wallapop' ? '. Le istruzioni per spedire sono nell\'app di Wallapop' : '. Etichetta non ancora arrivata') + '</div>' +
     (p.nota ? '<div class="det"><b>Attenzione:</b> ' + esc(p.nota) + '</div>' : '') +
-    (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : ''), p.conto) +
+    (p.conto === 'Wallapop' ? '<div class="det"><b>Prima di spedire guarda nell\'app Wallapop:</b> se la vendita viene annullata, qui non lo vedi.</div>' : '')) +
     '<div class="azioni"><button class="btn2 pieno" onclick="paccoSpedito(\'' + escJs(p.id) + '\',this)">Spedito</button>' +
     (p.registra ? '<a class="btn2" href="#vendite/posta">Registra la vendita</a>' : '') +
     (p.mail ? '<a class="btn2" href="' + (p.et ? 'https://drive.google.com/file/d/' + encodeURIComponent(p.et) + '/view' : linkEmail(p.mail)) + '" target="_blank" rel="noopener">Apri etichetta</a>' : '') + '</div></div>';
@@ -1082,8 +1195,8 @@ function cartePacchiEbay(sp, oggi) {
     var cls = x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '';
     var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? 'Da spedire entro ' + x.entroTesto : 'Da spedire';
     var art = x.articoli, titolo = art.length === 1 ? art[0].titolo : plur(art.length, 'articolo', 'articoli');
-    var mini1 = function (a, cls) { return miniPezzo(a.scheda, a.riga || a.variante || a.titolo, { foto: fotoEbay(a.linea), carta: a.tipo === 'carta', bw: a.tipo === 'carta' && fotoBw(a.variante), cls: cls }); };
-    var pila = conSito('<span class="mini-pila' + (art.length === 1 ? ' una' : '') + '">' + art.slice(0, 3).map(function (a) { return mini1(a, art.length === 1 ? 'g' : ''); }).join('') + '</span>', 'eBay');
+    var mini1 = function (a, cls) { var h = miniPezzo(a.scheda, a.riga || a.variante || a.titolo, { foto: fotoEbay(a.linea), carta: a.tipo === 'carta', bw: a.tipo === 'carta' && fotoBw(a.variante), cls: cls }); return h.indexOf('<img') < 0 ? miniSito('eBay', '', '', cls) : h; };
+    var pila = conSito(conZoom(titolo, '<span class="mini-pila' + (art.length === 1 ? ' una' : '') + '">' + art.slice(0, 3).map(function (a) { return mini1(a, art.length === 1 ? 'g' : ''); }).join('') + '</span>'), 'eBay');
     var dett = esc(x.acquirente) + (x.paeseNome ? ' da ' + esc(x.paeseNome) : '') + (x.servizio ? ', ' + esc(x.servizio) : '') + '. Pagato ' + euro(x.pagato);
     casa1 = ''; var righeArt = art.map(function (a) {
       var fatto = a.casa || S.spediti[a.linea];
@@ -1165,35 +1278,42 @@ function cartaViaggio(x) {
   else if (x.arrivato) az.push(bt('Non è arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this,true)'));
   else {
     if (x.verso === 'in' && x.ordine) { if (!x.categoria || /gormit/i.test(x.categoria)) az.push(bt('Arrivo: carica i pezzi', 'viaggioArrivo(' + id + ',this)', 'pieno')); az.push(bt('Arrivato', 'viaggioSegna(' + id + ',\'arrivato\',this)')); }
-    else if (x.stato === 'ritiro') az.push(bt('Ritirato', 'viaggioSegna(' + id + ',\'arrivato\',this)'));
+    else if (x.stato === 'ritiro' && !x.vecchio) az.push(bt('Ritirato', 'viaggioSegna(' + id + ',\'arrivato\',this)'));
+    else if (!x.ordine && (x.vecchio || x.verso === 'in')) az.push(bt(x.verso === 'in' ? 'Arrivato' : 'Consegnato', 'viaggioSegna(' + id + ',\'arrivato\',this)'));
+    if (x.verso === 'in' && x.ordine) { var bf = bottoneFoto(x.ordine, x.titolo, x.foto); if (bf) az.push(bf); }
     if (x.codice && LINK_CORRIERE[x.corriere]) az.push('<a class="btn2" href="' + LINK_CORRIERE[x.corriere] + encodeURIComponent(x.codice) + '" target="_blank" rel="noopener">Segui su ' + esc(x.corriere) + '</a>');
     if (x.mail) az.push('<a class="btn2" href="' + linkEmail(x.mail) + '" target="_blank" rel="noopener">' + (x.stato === 'ritiro' && (x.verso === 'in' || x.torna) ? 'Apri l\'email con il PIN' : 'Apri l\'email') + '</a>');
-    if (x.aMano) az.push(bt('Non è questo pacco', 'viaggioDi(' + id + ',null,this)'));
+    if (x.aMano) az.push(bt(x.auto ? 'Non è questo' : 'Cambia ordine', 'viaggioDi(' + id + ',null,this)'));
     az.push(bt('Nascondi', 'viaggioSegna(' + id + ',\'nascosto\',this)'));
   }
   var chi = [x.reso ? 'Reso' : '', x.conto, x.corriere, x.codice].filter(String).map(esc).join(' · ');
-  var html = '<div class="quando ' + s.col + '">' + esc(s.t) + '</div><div class="tit">' + esc(x.titolo) + '</div>' + (chi ? '<div class="det">' + chi + '</div>' : '') + (s.det ? '<div class="det">' + esc(s.det) + '</div>' : '') + (x.nota ? '<div class="det">' + esc(x.nota) + '</div>' : '');
+  var html = '<div class="quando ' + s.col + '">' + esc(s.t) + '</div><div class="tit">' + esc(x.titolo) + '</div>' + (chi ? '<div class="det">' + chi + '</div>' : '') + (s.det ? '<div class="det">' + esc(s.det) + '</div>' : '') + (x.nota ? '<div class="det">' + esc(x.nota) + '</div>' : '') + (x.auto ? '<div class="det"><b>Collegato da solo</b></div>' : '');
   return '<div class="card viaggio" data-suolo="285-336" data-viaggio="' + esc(x.id) + '"><button data-k="stella" class="stella' + (x.stella ? ' on' : '') + '" aria-label="' + (x.stella ? 'Togli dai preferiti' : 'Metti nei preferiti') + '" aria-pressed="' + !!x.stella + '" onclick="viaggioSegna(' + id + ',\'stella\',this,' + !!x.stella + ')">' + (x.stella ? '★' : '☆') + '</button>' +
-    conFoto(x.titolo, x.foto, html, x.conto) + (x.nascosto ? '' : domandaPacco(x)) + '<div class="azioni">' + az.join('') + '</div></div>';
+    conFotoPacco(x, html) + (x.nascosto ? '' : domandaPacco(x)) + '<div class="azioni">' + az.join('') + '</div></div>';
 }
 /** il codice non è di nessun ordine: decide Ruben */
 function domandaPacco(x) {
   if (!x.cand.length) return '';
-  var bt = function (t, v) { return '<button class="btn2" onclick="viaggioDi(\'' + escJs(x.id) + '\',\'' + escJs(v) + '\',this)">' + t + '</button>'; };
-  return '<div class="domanda"><b>' + (x.cand.length === 1 ? 'È il pacco di «' + esc(x.cand[0].titolo) + '»?' : 'Di quale ordine è?') + '</b><div class="azioni">' +
-    x.cand.map(function (c) { return bt((x.cand.length === 1 ? 'Sì, ' : esc(c.titolo) + ', ') + esc(c.conto) + ' del ' + giornoPosta(c.data), c.id); }).join('') + bt(x.cand.length === 1 ? 'No' : 'Nessuno di questi', '') + '</div></div>';
+  var va = function (v) { return ' onclick="viaggioDi(\'' + escJs(x.id) + '\',\'' + escJs(v) + '\',this)"'; };
+  return '<div class="domanda"><b>Quale pacco è?</b>' + x.cand.map(function (c) {   // foto, titolo, prezzo e data di ogni ordine possibile
+    return '<button class="scelta"' + va(c.id) + '>' + conSito(miniSito(c.conto, c.titolo, fotoMia(c.id) || c.foto, 'm'), c.conto) + '<span><b>' + esc(c.titolo) + '</b><small>' + [esc(c.conto), c.importo == null ? 'prezzo non indicato' : euro(c.importo), giornoPosta(c.data)].filter(String).join(' · ') + '</small></span></button>';
+  }).join('') + '<div class="azioni"><button class="btn2"' + va('') + '>Nessuno di questi</button></div></div>';
 }
 function vPacchi() {
   if (!CFG.conta) return '<div class="vuoto"><b>Contabilità non collegata</b>Collegala da Impostazioni per vedere dove sono i pacchi.</div>';
   var v = dato('viaggio', function () { return conta('viaggio'); });
   if (!v) return erroreBox('viaggio', 'Cerco i pacchi…');
+  fotoMieChiedi();
+  var vc = v.vecchi || [], pochi = S.viaggioVecchi ? vc : vc.slice(0, 5);   // v.vecchi: dalla 2027-01-03.1
   var sez = function (t, l, vuoto) { return '<h2 class="sez">' + t + (l.length ? ' (' + l.length + ')' : '') + '</h2>' + (l.length ? l.map(cartaViaggio).join('') : '<div class="nota">' + vuoto + '</div>'); };
   return vecchio('viaggio') + (v.errore ? '<div class="errore-box">La lettura delle email si è fermata: ' + esc(v.errore) + '</div>' : '') +
     (v.attiva ? '' : '<div class="nota">La lettura delle email dei pacchi è spenta.</div>') +
     sez('In arrivo', v.arrivo, 'Nessun pacco in arrivo.') + sez('In partenza', v.partenza, 'Nessun pacco in viaggio verso chi ha comprato.') +
+    (vc.length ? '<h2 class="sez">Senza ordine, da chiudere (' + vc.length + ')</h2><div class="nota">Pacchi finiti o fermi da tempo. Restano qui finché non dici di chi sono, li segni arrivati o li nascondi.</div>' + pochi.map(cartaViaggio).join('') +
+      (vc.length > pochi.length ? '<button class="btn-testo" onclick="S.viaggioVecchi=true;disegna()">Mostra tutti (' + vc.length + ')</button>' : '') : '') +
     (v.nascosti.length ? '<button class="btn-testo" onclick="S.viaggioNascosti=!S.viaggioNascosti;disegna()">' + (S.viaggioNascosti ? 'Chiudi i nascosti' : 'Mostra i nascosti (' + v.nascosti.length + ')') + '</button>' + (S.viaggioNascosti ? v.nascosti.map(cartaViaggio).join('') : '') : '');
 }
-function viaggioTrova(id) { var v = S.dati.viaggio; return v ? v.partenza.concat(v.arrivo, v.nascosti).filter(function (x) { return x.id === id; })[0] : null; }
+function viaggioTrova(id) { var v = S.dati.viaggio; return v ? v.partenza.concat(v.arrivo, v.nascosti, v.vecchi || []).filter(function (x) { return x.id === id; })[0] : null; }
 function viaggioManda(azione, d) {
   return contaScrivi(azione, d).then(function (r) { ['viaggio', 'pacchi', 'contaOggi'].forEach(dimentica); disegna(); return r; });
 }
@@ -1241,17 +1361,17 @@ function vPosta() {
   if (!CFG.conta) return '<div class="vuoto"><b>Contabilità non collegata</b><a href="#impostazioni">Collegala da Impostazioni</a></div>';
   var x = dato('posta', function () { return conta('posta'); });
   if (!x) return erroreBox('posta', 'Leggo le proposte…');
-  var h = vecchio('posta');
+  var h = vecchio('posta'); if (x.lista.some(function (p) { return p.cosa === 'acquisto'; })) fotoMieChiedi();
   if (x.errore) h += '<div class="errore-box">La lettura delle email si è fermata: ' + esc(x.errore) + '</div>';
   var auto = (x.auto || []).length ? '<h2 class="sez">Scritte da sole nel Registro</h2><p class="nota">Vendite degli ultimi 7 giorni che non sono Gormiti. Per correggerle: Conti.</p>' + x.auto.map(function (a) {
     return '<div class="card auto" data-auto="' + esc(a.id) + '">' + conFoto(a.titolo, a.foto, '<div class="quando">' + esc(a.conto) + ' · ' + giornoPosta(a.data) + '</div><div class="tit">' + esc(a.titolo) + '</div><div class="det">Incasso ' + euro(a.importo) + ' · ' + esc(a.categoria) + '</div>', a.conto) + '</div>';
   }).join('') : '';
-  if (!x.lista.length) return h + '<div class="vuoto"><b>Niente da decidere</b>' + (x.attiva ? 'Vendite e acquisti compaiono qui dalle email.' : 'La lettura delle email non è attiva.') + '</div>' + auto;
+  if (!x.lista.length) return h + rigaFotoNuova() + '<div class="vuoto"><b>Niente da decidere</b>' + (x.attiva ? 'Vendite e acquisti compaiono qui dalle email.' : 'La lettura delle email non è attiva.') + '</div>' + auto;
   var parte = function (titolo, cose) {
     var c = x.lista.map(function (p, i) { return cose.indexOf(p.cosa) >= 0 ? cartaPosta(p, i) : ''; }).join('');
     return c ? '<h2 class="sez">' + titolo + '</h2>' + c : '';
   };
-  return h + parte('Vendite', ['vendita', 'annullata', 'problema', 'accredito']) + parte('Acquisti', ['acquisto', 'rimborso']) + parte('Da guardare', ['guarda']) + auto;
+  return h + parte('Vendite', ['vendita', 'annullata', 'problema', 'accredito']) + rigaFotoNuova() + parte('Acquisti', ['acquisto', 'rimborso']) + parte('Da guardare', ['guarda']) + auto;
 }
 function problemaPosta(p) { return p.conto === 'Subito' ? 'Il pacco non è stato consegnato e torna indietro.' : 'L\'acquirente ha aperto un problema.'; }
 function giornoPosta(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; }
@@ -1261,7 +1381,7 @@ function indizioPosta(x) { var l = []; if (x.pezzi) l.push(plur(x.pezzi, 'pezzo'
 function contaScritti(t) { return t.split(/[,;\n]+/).filter(function (s) { return s.trim(); }).reduce(function (n, s) { var q = s.match(/(?:^|\s)x\s?(\d{1,2})(?:\s|$)/i) || s.match(/(?:^|\s)(\d{1,2})\s?x(?:\s|$)/i); return n + (q ? Number(q[1]) : 1); }, 0); }
 function cartaPosta(p, i) {
   var bt = function (testo, js, cls, tieni) { return '<button class="btn2' + (cls ? ' ' + cls : '') + '"' + (tieni ? ' data-tieni="' + esc(tieni) + '"' : '') + ' onclick="' + js + '">' + testo + '</button>'; };
-  var testa_ = function (html) { return p.cosa === 'guarda' ? html : conFoto(p.titolo || p.descrizione, p.foto, html, p.conto); };   // da guardare: non c'è un articolo sicuro
+  var testa_ = function (html) { return p.cosa === 'guarda' ? html : p.cosa === 'acquisto' ? conFotoPacco({ titolo: p.titolo || p.descrizione, conto: p.conto, foto: p.foto, ordine: p.id }, html) : conFoto(p.titolo || p.descrizione, p.foto, html, p.conto); };   // da guardare: non c'è un articolo sicuro
   var carta = function (su, colore, titolo, det, azioni) {
     return '<div class="card posta" data-posta="' + esc(p.id) + '">' + testa_('<div class="quando ' + (colore || '') + '">' + esc(su) + '</div><div class="tit">' + esc(titolo) + '</div>' +
       det.filter(Boolean).map(function (t) { return '<div class="det">' + t + '</div>'; }).join('')) + '<div class="azioni">' + azioni.filter(Boolean).join('') + '</div></div>';
@@ -1302,7 +1422,7 @@ function cartaPosta(p, i) {
   if (s.length) return carta(su, 'ambra', p.descrizione, righe.concat(['<b>Nel Registro c\'è già una riga simile. È la stessa?</b>']),
     s.map(function (r, j) { return bt('Sì: ' + esc(r.descrizione) + ', ' + giornoPosta(r.data) + ', ' + euro(r.importo), 'postaCollega(' + i + ',' + j + ')'); })
       .concat([bt('No, è un\'altra', 'postaConferma(' + i + ',true)'), scarta]));
-  return carta(su, col, p.descrizione, righe, [bt(p.sospesa ? 'Registra lo stesso' : p.daSola ? 'Scrivi adesso' : p.indizio ? 'Scrivi i pezzi' : 'Conferma', 'postaConferma(' + i + ')', p.sospesa || p.daSola ? '' : 'pieno'), p.cosa === 'vendita' ? '' : bt('Modifica', 'apriPosta(' + i + ')'), scarta]);
+  return carta(su, col, p.descrizione, righe, [bt(p.sospesa ? 'Registra lo stesso' : p.daSola ? 'Scrivi adesso' : p.indizio ? 'Scrivi i pezzi' : 'Conferma', 'postaConferma(' + i + ')', p.sospesa || p.daSola ? '' : 'pieno'), p.cosa === 'vendita' ? '' : bt('Modifica', 'apriPosta(' + i + ')'), p.cosa === 'acquisto' ? bottoneFoto(p.id, p.titolo || p.descrizione, p.foto) : '', scarta]);
 }
 /** dopo ogni scelta si rileggono le proposte; tra una e l'altra i bottoni non si toccano due volte */
 function postaManda(azione, d) {
@@ -1384,6 +1504,7 @@ function postaInvia(p, d) {
     contiCambiati(); dimentica('stato');
     var scritta = 'scritt' + (p.cosa === 'rimborso' ? 'o' : p.cosa === 'acquisto' ? 'o' : 'a') + ' nel Registro (' + r.scheda + ', riga ' + r.riga + ')';
     if (d.dopo || p.cosa !== 'vendita' || !/gormit/i.test(r.categoria)) {
+      if (p.cosa === 'acquisto' && !p.foto && !(S.dati.fotoAcquisti && S.dati.fotoAcquisti[p.id])) S.fotoDopo = { id: p.id, titolo: p.titolo || p.descrizione };   // la foto è facoltativa: solo una riga in Dalle email
       if (fogloAperto()) chiudiFoglio(); disegna();
       toast({ vendita: 'Vendita ', acquisto: 'Acquisto ', rimborso: 'Rimborso ' }[p.cosa] + scritta + (d.dopo ? '. I pezzi li confermi da Da confermare' : '')); return;
     }
