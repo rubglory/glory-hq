@@ -295,7 +295,7 @@ document.addEventListener('click', function (e) {
   e.preventDefault(); e.stopPropagation(); ingrandisci(f);
 }, true);
 /** «Set di 8 articoli», «Lotto da 5 pezzi»: il numero, solo se è scritto */
-function numeroScritto(t) { var m = String(t || '').match(/\b(?:lotto|set) (?:di|da) (\d{1,2}) (?:articoli|pezzi|gormiti)\b/i); return m ? Number(m[1]) : 0; }
+function numeroScritto(t) { var m = String(t || '').replace(/\bben 10\b/gi, 'ben').match(/\b(?:lotto|set)\b(?:.*?\s)?(?<!serie )(\d{1,2}) (?:articoli|pezzi|personaggi|gormiti)\b/i); return m ? Number(m[1]) : 0; }
 // ---------- Foto dei pezzi (dalla 2026-12-23.8) ----------
 // Archivio (G1/H7, dalla 2026-12-24.24): le foto stanno sul Drive di Ruben, le dà il Listone con la chiave (fotoIndice, fotoPacco) e
 // restano nella memoria "foto" del dispositivo (fotoPrepara). Vale come riserva: prima eBay o l'email.
@@ -2264,9 +2264,9 @@ function preparaListone(v) {
 /** il Listone in memoria (o null finché non arriva); lo rilegge in sottofondo se è vecchio */
 function listoneLocale(forza) {
   if (!S.listone) {
-    try { var c = JSON.parse(localStorage.getItem('gd:listone') || 'null'); if (c && c.v && c.v.righe) { S.listone = preparaListone(c.v); S.listone.t = c.t; } } catch (e) {}
+    try { var c = JSON.parse(localStorage.getItem('gd:listone') || 'null'); if (c && c.v && c.v.righe) { S.listone = preparaListone(c.v); S.listone.t = c.v.gruppi ? c.t : 0; } } catch (e) {}
   }
-  var primo = !S.listone, vecchio = primo || !S.listone.gruppi.length || Date.now() - S.listone.t > LISTONE_MIN * 60000;
+  var primo = !S.listone, vecchio = primo || Date.now() - S.listone.t > LISTONE_MIN * 60000;
   if ((forza || vecchio) && !S.listoneCarica && !(S.listoneErr && !forza && Date.now() - S.listoneErr.t < 60000)) {
     S.listoneCarica = api('listoneTutto').then(function (v) {
       S.listone = preparaListone(v); S.listone.t = Date.now(); S.listoneErr = null;
@@ -2381,7 +2381,7 @@ function rcTrova(q, K, pezzi, semplice) {
       if (!c.g.every(function (k) { return p.gs[k]; })) return;
       var punti = 0;
       for (var i = 0; i < c.w.length; i++) {
-        var eq = K.eq[c.w[i]] || [c.w[i]], x = c.w[i], ok = false, j;
+        var eq = !semplice && K.eq[c.w[i]] || [c.w[i]], x = c.w[i], ok = false, j;
         for (j = 0; j < p.w.length && !ok; j++) { if (eq.indexOf(p.w[j]) >= 0) { ok = true; punti += 3; } else if (p.w[j].indexOf(x) === 0) { ok = true; punti += 2; } }
         if (!ok && x.length >= 4) for (j = 0; j < p.w.length && !ok; j++) if (p.w[j].length >= 4 && distanza(x, p.w[j], 1) <= 1) { ok = true; punti += 1; }
         if (!ok) return;
@@ -2400,6 +2400,8 @@ function rcTrova(q, K, pezzi, semplice) {
 function cercaLocale(q, L, semplice) { return rcTrova(q, L, L.pezzi, semplice).l; }
 /** «Snap-X + Signori» se la ricerca è un gruppo, se no '' */
 function nomeGruppo(q, L) { return rcTrova(q, L, L.pezzi).g.map(function (k) { return L.gruppi[k].nome; }).join(' + '); }
+/** true se la ricerca è un gruppo, per chi cerca sul server */
+function gruppoQui(q) { var L = listoneQui(); return !!(q && L && nomeGruppo(q, L)); }
 /** al massimo 4 gruppi che cominciano come le ultime parole scritte: [[testo da cercare, quanti]] */
 function suggerimenti(q, L) {
   var t = rcParole(q), out = [], visti = {};
@@ -2434,10 +2436,10 @@ function risultatiLocali() {
     return '<button class="chip' + (f === x[0] ? ' on' : '') + '" onclick="S.filtroMag=\'' + x[0] + '\';aggiornaVista(document.getElementById(\'risMag\'),risultatiLocali())">' + x[1] + '</button>';
   }).join('') + '</div>';
   if (q.length < 2) return info + chips + '<p class="nota">' + (tel ? L.pezzi.length.toLocaleString('it-IT') + ' pezzi. ' : '') + 'Scrivi un nome (es. "noctis"), una serie ("1s", "mythos") o tutti e due ("gheos 1s").</p>';
-  info += suggeriti('q', q);
+  var sg = suggeriti('q', q); info += sg;
   var tutti = cercaLocale(q, L), gruppo = nomeGruppo(q, L), ris = tutti.filter(function (p) { return filtraMag(p, f); });
-  if (!ris.length) return info + chips + '<div class="vuoto"><b>' + (tutti.length ? 'Nessun pezzo con questo filtro' : 'Niente nel Listone') + '</b>' +
-    (tutti.length ? plur(tutti.length, 'risultato', 'risultati') + ' senza filtro.' : 'Prova con meno lettere o con la serie (es. "noctis 1s").') + '</div>';
+  if (!ris.length) return info + chips + '<div class="vuoto"><b>' + (tutti.length ? 'Nessun pezzo con questo filtro' : sg ? 'Nessun nome così' : 'Niente nel Listone') + '</b>' +
+    (tutti.length ? plur(tutti.length, 'risultato', 'risultati') + ' senza filtro.' : sg ? 'Tocca il gruppo qui sopra o continua a scrivere.' : 'Prova con meno lettere o con la serie (es. "noctis 1s").') + '</div>';
   if (S.magQ !== q + f) { S.magQ = q + f; S.magMax = LISTONE_MAX_RIGHE; }
   S.risMag = ris.slice(0, S.magMax);
   var perSerie = {}, titoli = !tel; ris.forEach(function (p) { if ((perSerie[p.serie] = (perSerie[p.serie] || 0) + 1) > 1) titoli = true; });   // telefono: il titolo della serie solo se raggruppa, tanto è scritta in ogni riga
@@ -3570,7 +3572,7 @@ function vebDaControllare(o) { return !o.riga || /a mano|non trovat|formula|già
 function vVenditeEbay() {
   S.veb = S.veb || { q: '', mese: '', solo: false };
   var c = S.veb, k = 'veb:' + c.mese + ':' + c.q;
-  var x = dato(k, function () { return api('venditeEbay', { mese: c.mese, q: c.q, n: c.mese ? 1000 : 150 }); });
+  var x = dato(k, function () { return api('venditeEbay', { mese: c.mese, q: c.q, gruppo: gruppoQui(c.q), n: c.mese ? 1000 : 150 }); });
   var h = testa('Vendite eBay', '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qVeb" type="search" autocomplete="off" placeholder="' + (suPC() ? 'Cerca (pezzo, annuncio, ordine, note)' : 'Pezzo, annuncio, ordine, note') + '" value="' +
     esc(c.q) + '" oninput="cercaB3(\'veb\', this.value)" aria-label="Cerca nelle vendite eBay"></label>' + suggeriti('qVeb', c.q), true);
   var mesi = x && x.mesi || [], m = c.mese, i = mesi.map(function (y) { return y.m; }).indexOf(m);
@@ -3629,7 +3631,7 @@ function vebCambiate() { Object.keys(S.quando).forEach(function (k) { if (/^veb:
 function vStorico() {
   S.stor = S.stor || { q: '' };
   var q = S.stor.q, k = q ? 'storico:' + q : 'storico', pc = suPC();
-  var l = dato(k, function () { return api('storico', q ? { q: q, n: 300 } : { n: pc ? 200 : 60 }); });
+  var l = dato(k, function () { return api('storico', q ? { q: q, n: 300, gruppo: gruppoQui(q) } : { n: pc ? 200 : 60 }); });
   var h = testa('Storico', '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qStor" type="search" autocomplete="off" placeholder="' + (suPC() ? 'Cerca (pezzo, tipo, Registro, data 14/12)' : 'Pezzo, tipo o data (14/12)') + '" value="' +
     esc(q) + '" oninput="cercaB3(\'stor\', this.value)" aria-label="Cerca nello Storico"></label>' + suggeriti('qStor', q), true);
   if (!l) return h + erroreBox(k, q ? 'Cerco in tutto lo Storico…' : 'Leggo i movimenti…');
@@ -3722,7 +3724,7 @@ function mandaPrato(d) {
   apiScrivi('inCollezione', d).then(function (r) {
     S[d.daRoma ? 'daRoma' : 'inColl'] = {}; if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
     dimenticaStorico(); dimentica('oggi'); listoneCambiato(); chiudiFoglio(); disegna(); toast(r.messaggio);
-  }).catch(errore);
+  }).catch(function (e) { if (e.inCoda) { S[d.daRoma ? 'daRoma' : 'inColl'] = {}; disegna(); } errore(e); });   // in coda: le spunte tolte, se no si rimandano
 }
 function vPortare() {
   var l = dato('portare', function () { return api('portare'); });
