@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2027-01-03.5';
+var VERSIONE_APP = '2027-01-03.6';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2027-01-03.3', dati: '2027-01-03.3' };   // 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -53,6 +53,9 @@ var ICO = {
   mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>',
   posta: '<svg class="i" viewBox="0 0 24 24"><path d="M3.5 6h17v12.5h-17zM4 6.5l8 6.5 8-6.5"/></svg>',
   pacco: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
+  Vendita: '<svg class="i" viewBox="0 0 24 24"><path d="M4 4h8l8.5 8.5-8 8L4 12zM8 8v.1"/></svg>',   // i tre tipi del Registro, per le righe senza foto
+  Acquisto: '<svg class="i" viewBox="0 0 24 24"><path d="M5 8h14l1 12H4zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5"/></svg>',
+  Rimborso: '<svg class="i" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a5.5 5.5 0 0 1 0 11H9"/></svg>',
   foto: '<svg class="i" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/></svg>',
   stella: '<svg class="i" viewBox="0 0 24 24"><path d="m12 4 2.4 5.1 5.6.7-4.1 3.8 1.1 5.5-5-2.8-5 2.8 1.1-5.5L4 9.8l5.6-.7z"/></svg>',
   banco: '<svg class="i" viewBox="0 0 24 24"><path d="M4 10l1.5-5h13L20 10M4 10a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M6 13.5V20h12v-6.5"/></svg>',
@@ -134,7 +137,7 @@ var TEMPI_MAX = 200, tempiApertura = Date.now(), tempiNascosta = 0;
 document.addEventListener('visibilitychange', function () { if (document.hidden) tempiNascosta = Date.now(); else tempiApertura = Date.now(); });
 function tempiLeggi() { try { return JSON.parse(localStorage.getItem('gloryTempi') || '[]'); } catch (e) { return []; } }
 function tempoSegna(quale, azione, t0) {
-  if (document.hidden || tempiNascosta >= t0 || /^foto(Indice|Pacco)$/.test(azione)) return;
+  if (document.hidden || tempiNascosta >= t0 || /^(foto(Indice|Pacco)|registroFoto(Salva)?)$/.test(azione)) return;
   try { localStorage.setItem('gloryTempi', JSON.stringify(tempiLeggi().concat([[(quale === 'dati' ? 'Contabilità ' : quale === 'ann' ? 'Annunci ' : 'Listone ') + azione, t0, Date.now() - t0,
     t0 - tempiApertura < 3000 ? tempiApertura : 0]]).slice(-TEMPI_MAX))); } catch (e) {}
 }
@@ -2879,12 +2882,13 @@ function vConti() {
     '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qConti" type="search" autocomplete="off" placeholder="Cerca nel Registro (es. rimborso, vinted 2, altare)" value="' + esc(c.q) + '" oninput="cercaConti(this.value)"></label>', true);
   var m = c.mese, nomeMese = function (ym) { var d = new Date(ym + '-15T12:00:00'); return d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); };
   var giu = !tel ? '' : dock('qConti', 'Cerca nel Registro', c.q, 'cercaConti(this.value)', [['Ultime', !m, 'S.conti.mese=\'\';disegna();scrollTo(0,0)'], ['Mese', m, 'S.conti.mese=S.conti.mese||\'' + meseOra + '\';disegna();scrollTo(0,0)']]);
+  if (!tel) h = h.replace('Nuova riga</button>', 'Nuova riga</button> <button class="btn2" id="frPrepara" onclick="frStorico()"' + (FR.st ? ' disabled' : '') + '>Prepara le foto</button>') + '<div id="frStorico">' + frStoricoHtml() + '</div>';
   if (tel) h += m ? '<div class="mese-conti"><button class="icona" onclick="spostaMeseConti(-1)" aria-label="Mese prima">' + ICO.sx + '</button><b>' + esc(nomeMese(m).charAt(0).toUpperCase() + nomeMese(m).slice(1)) + '</b><button class="icona" onclick="spostaMeseConti(1)" aria-label="Mese dopo">' + ICO.dx + '</button></div>' : '';
   else h += '<div class="chips filtri-mag"><button class="chip' + (!m ? ' on' : '') + '" onclick="S.conti.mese=\'\';disegna()">Ultime</button>' +
     '<button class="chip' + (m ? ' on' : '') + '" onclick="S.conti.mese=S.conti.mese||\'' + meseOra + '\';disegna()">Mese</button>' +
     (m ? '<span class="periodo-mini"><button onclick="spostaMeseConti(-1)" aria-label="Mese prima">' + ICO.sx + '</button><b>' + esc(nomeMese(m)) + '</b><button onclick="spostaMeseConti(1)" aria-label="Mese dopo">' + ICO.dx + '</button></span>' : '') + '</div>';
   if (!x) return h + erroreBox(k, 'Leggo il Registro…') + giu;
-  S.righeConti = x.righe;
+  S.righeConti = x.righe; FR.righe = {}; x.righe.forEach(function (r) { if (r.k) FR.righe[r.k] = r; }); frGuarda(0);
   if (!x.righe.length) return h + '<div class="vuoto"><b>Nessuna riga</b>' + (c.q ? 'Prova con altre parole.' : 'Il Registro di questo periodo è vuoto.') + '</div>' + giu;
   var tot = { inc: 0, rim: 0, cos: 0, sp: 0 }; x.righe.forEach(function (r) { tot[r.tipo === 'Rimborso' ? 'rim' : 'inc'] += r.incassi || 0; tot.cos += r.costi || 0; tot.sp += r.spese || 0; });
   if (tel && m) h += '<div class="somme">' + [['+', tot.inc, 'vendite', 'verde'], ['+', tot.rim, 'rimborsi', 'blu'], ['−', tot.cos, 'acquisti', 'rosso'], ['−', tot.sp, 'spese', '']].map(function (z) { return '<div><b class="' + z[3] + '">' + (z[1] > 0 ? z[0] : '') + euroTondo(z[1]) + '</b><span>' + z[2] + '</span></div>'; }).join('') + '</div>';
@@ -2913,11 +2917,197 @@ function segnoConti(r) {
   var acq = r.tipo === 'Acquisto', v = acq ? -(r.costi || r.spese || 0) : r.incassi || (r.tipo === 'Vendita' || r.tipo === 'Rimborso' ? 0 : -(r.costi || r.spese || 0)), n = euro(Math.abs(v));
   return { t: (v > 0 ? '+' : v < 0 ? '−' : '') + n, dice: (v > 0 ? 'più ' : v < 0 ? 'meno ' : '') + n.replace('€', 'euro'), col: { Vendita: 'verde', Acquisto: 'rosso', Rimborso: 'blu' }[r.tipo] || '' };
 }
-/** solo i Gormiti hanno la foto certa (archivio sul telefono); per il resto la scatola, mai una foto di un altro pezzo */
-function miniConti(r, cls) {
-  var h = /^gormiti$/i.test(r.categoria) ? miniRegistro(r.descrizione) : '';
-  if (h.indexOf('<img') < 0) return '<span class="mini scatola ' + cls + '">' + ICO.pacco + '</span>';
-  return h.replace(/class="mini(?= |")/g, 'class="mini ' + cls);
+/** foto di una riga: cella del Registro, ordine in Posta, eBay, archivio dei Gormiti, se no l'icona del tipo. Mai una foto di un'altra riga */
+function miniConti(r, cls) { return r.k ? '<span class="fr" data-fr="' + esc(r.k) + '" data-cls="' + cls + '">' + frDentro(r, cls) + '</span>' : frDentro(r, cls); }
+function frIcona(r) { return ICO[ICO[r.tipo] && TIPI_RIGA.indexOf(r.tipo) >= 0 ? r.tipo : 'pacco']; }
+function frDentro(r, cls) {
+  var v = frVale(r), l = frFoto(r, v), ic = 'mini scatola tipo-' + esc(r.tipo.toLowerCase()) + ' ' + cls;
+  if (l.length) return pila(l.map(function (u) { return '<span class="' + ic + '"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' + frIcona(r) + '</span>'; }));
+  var h = !(v && v.s === 'gemelle') && /^gormiti$/i.test(r.categoria) ? miniRegistro(r.descrizione) : '';
+  return h.indexOf('<img') < 0 ? '<span class="' + ic + '">' + frIcona(r) + '</span>' : h.replace(/class="mini(?= |")/g, 'class="mini ' + cls);
+}
+function pila(l) { return l.length > 1 ? '<span class="mini-pila">' + l.join('') + '</span>' : l[0]; }
+
+// ---------- Foto delle righe del Registro (dalla 2027-01-03.6) ----------
+/* La riga ha k (chiave del contenuto), ha (c'è un'immagine nella cella) e g (quante righe uguali): li dà la porta. Le miniature stanno in "_Foto registro" della Contabilità
+ * e in una memoria a parte del dispositivo ("fotoRegistro"): c-<k>.webp e indice.json. Si chiedono solo per le righe sullo schermo, una cosa alla volta.
+ * FR.v[k] = { s, h, ha, g, t, p: posta, o: ordine eBay, e: righe d'ordine }; s come in PORTA_DATI (registroMiniature) */
+var FR = frNuovo(), FR_GIORNI = 14, FR_NUOVE = 5;   // foto intere da preparare da soli: solo righe recenti e poche per apertura (pesano 1,4 MB l'una); le altre con «Prepara le foto»
+function frNuovo() { return { v: null, url: {}, righe: {}, catena: Promise.resolve(), dopo: 0, ko: 0, nuove: 0, provate: {}, st: null }; }
+function frPulisci() { if (FR.st) FR.st.va = false; Object.keys(FR.url).forEach(function (k) { if (FR.url[k]) URL.revokeObjectURL(FR.url[k]); }); FR = frNuovo(); }
+/** quello che si sa della riga, solo se la cella è ancora nello stesso stato */
+function frVale(r) { var v = FR.v && r.k && FR.v[r.k]; return v && v.ha === !!r.ha && v.g === (r.g || 1) ? v : null; }
+function frFoto(r, v) {
+  if (!v || v.s === 'gemelle') return [];
+  if (v.s === 'ok') return FR.url[r.k] ? [FR.url[r.k]] : [];
+  if (v.p) { var d = fotoDove(v.p), mia = d && fotoMia(d); return mia ? [mia] : v.p.foti.length > 1 ? v.p.foti : v.p.foto ? [v.p.foto] : []; }
+  return (v.e || []).map(function (e) { return fotoEbay(e[0]); }).filter(function (u, i, l) { return u && l.indexOf(u) === i; }).slice(0, 3);
+}
+function frCache() { return window.caches && CFG.conta ? caches.open('fotoRegistro') : Promise.resolve(null); }
+/** un lavoro alla volta; un errore non ferma i successivi. Se nel frattempo si esce, non si salva niente */
+function frFila(fa) { var io = FR, x = FR.catena.then(function () { if (io !== FR || !CFG.conta) throw new Error('scollegato'); return fa(); }); FR.catena = x.catch(function () {}); return x; }
+function frApri() {
+  if (FR.v) return Promise.resolve();
+  var io = FR; return frCache().then(function (c) { return c && c.match('foto-registro/indice.json'); }).then(function (r) { return r ? r.json() : {}; }).catch(function () { return {}; }).then(function (v) { io.v = io.v || v; });
+}
+var tFrSalva = null, tFr = null;
+function frSalva() {
+  var io = FR; clearTimeout(tFrSalva);
+  tFrSalva = setTimeout(function () { frCache().then(function (c) {
+    if (!c || io !== FR) return; var k = Object.keys(FR.v).sort(function (a, b) { return FR.v[b].t - FR.v[a].t; });
+    k.slice(1500).forEach(function (x) { delete FR.v[x]; c.delete('foto-registro/c-' + x + '.webp'); });
+    return c.put('foto-registro/indice.json', new Response(JSON.stringify(FR.v)));
+  }).catch(function () {}); }, 800);
+}
+function daB64(t, tipo) { var b = atob(t), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new Blob([a], { type: tipo }); }
+function frMostra(k) { var r = FR.righe[k]; if (r) Array.prototype.forEach.call(document.querySelectorAll('[data-fr="' + k + '"]'), function (e) { aggiornaVista(e, frDentro(r, e.getAttribute('data-cls'))); }); }
+function frMetti(k, v, B) {
+  var io = FR; v.t = Date.now(); FR.v[k] = v; frSalva(); if (!B) { frMostra(k); return; }
+  if (FR.url[k]) { URL.revokeObjectURL(FR.url[k]); FR.url[k] = ''; }
+  if (FR.righe[k]) FR.url[k] = URL.createObjectURL(B); frMostra(k);
+  return frCache().then(function (c) { if (c && io === FR) return c.put('foto-registro/c-' + k + '.webp', new Response(B)); }).catch(function () {});
+}
+/** righe sullo schermo (o quasi) a cui manca qualcosa. Si chiama dopo ogni disegno e scorrendo */
+function frGuarda(ms) { clearTimeout(tFr); tFr = setTimeout(function () { frApri().then(frVisibili); }, ms); }
+document.addEventListener('scroll', function () { if (S.vista === 'numeri') frGuarda(200); }, { passive: true, capture: true });
+var FR_VALE = { ok: 7 * 864e5, dafare: 3e5 };   // le altre 12 ore: l'email o la foto possono arrivare dopo
+function frVisibili() {
+  var visti = {}, righe = [], alto = window.innerHeight;
+  Array.prototype.forEach.call(document.querySelectorAll('[data-fr]'), function (e) {
+    var k = e.getAttribute('data-fr'), q = (e.closest('tr, button.voce, .card') || e).getBoundingClientRect();
+    if (!visti[k] && FR.righe[k] && q.height && q.bottom > -100 && q.top < alto + 200) { visti[k] = 1; righe.push(FR.righe[k]); }
+  });
+  if (!righe.length) return;
+  if (righe.some(function (r) { var v = frVale(r); return v && v.p; })) fotoMieChiedi();
+  var chiedi = righe.filter(function (r) { var v = frVale(r); return !v || Date.now() - v.t > (FR_VALE[v.s] || 432e5); });
+  righe.forEach(function (r) { var v = frVale(r); if (v && v.s === 'ok' && FR.url[r.k] === undefined) frCarica(r); });
+  if (chiedi.length && Date.now() > FR.dopo && !FR.chiede) {
+    FR.chiede = true; frFila(function () { return frChiedi(chiedi.slice(0, 20)); }).then(function () { FR.chiede = false; FR.ko = 0; frGuarda(0); }, function () { FR.chiede = false; FR.dopo = Date.now() + (ATTESE[Math.min(FR.ko++, 3)]) * 1000; });
+  } else if (!chiedi.length) { frOrdini(righe); frRecenti(righe); }
+}
+/** dalla memoria del dispositivo; se non c'è più si richiede */
+function frCarica(r) {
+  FR.url[r.k] = ''; var io = FR;
+  frCache().then(function (c) { return c && c.match('foto-registro/c-' + r.k + '.webp'); }).then(function (x) { return x && x.blob(); }).catch(function () {}).then(function (B) {
+    if (io !== FR || FR.url[r.k]) return; if (!B) { delete FR.url[r.k]; delete FR.v[r.k]; frGuarda(200); return; }
+    FR.url[r.k] = URL.createObjectURL(B); frMostra(r.k);
+  });
+}
+function frChiedi(righe) {
+  return conta('registroMiniature', { righe: righe.map(function (r) { var v = frVale(r); return [r.scheda, r.riga, r.k, v && v.s === 'ok' && v.h || '']; }) }).then(function (d) {
+    var vecchia = false;
+    d.foto.forEach(function (x, i) {
+      var r = righe[i], prima = frVale(r); if (x.s === 'cambiata') vecchia = true;
+      frMetti(r.k, { s: x.s, h: x.h || '', ha: !!r.ha, g: r.g || 1, p: x.posta, o: x.ordine, e: prima && prima.e }, x.m ? daB64(x.m, 'image/webp') : null);
+    });
+    if (vecchia && Date.now() - (FR.riletto || 0) > 60000) { FR.riletto = Date.now(); contiCambiati(); if (!fogloAperto()) disegna(); }   // il Registro è cambiato: si rilegge l'elenco
+  });
+}
+/** righe eBay senza foto nella cella (più prodotti): le righe d'ordine le sa il Listone, le foto si chiedono come in Vendite eBay */
+function frOrdini(righe) {
+  var chiedi = function (v) { chiediFotoEbay(v.e); };
+  righe.forEach(function (r) {
+    var v = frVale(r); if (!v || !v.o || v.s === 'dafare') return;
+    if (v.e) { chiedi(v); return; } if (FR.provate[v.o]) return; FR.provate[v.o] = 1;
+    frFila(function () { return api('venditeEbay', { q: v.o, n: 20 }).then(function (x) {
+      var c = function (n) { return x.colonne.indexOf(n); };
+      v.e = x.righe.filter(function (y) { return y[c('ordine')] === v.o; }).map(function (y) { return [y[c('linea')], y[c('variante')], y[c('riga')], y[c('scheda')]]; }); frSalva(); frMostra(r.k); chiedi(v);
+    }); }).catch(function () { delete FR.provate[v.o]; });
+  });
+}
+/** foto nuove, una o due al giorno: le prepara il primo dispositivo che le vede */
+function frRecenti(righe) {
+  righe.forEach(function (r) {
+    var v = frVale(r); if (!v || v.s !== 'dafare' || FR.provate[r.k] || FR.nuove >= FR_NUOVE || FR.st || !(Date.now() - new Date(r.data + 'T12:00:00').getTime() < FR_GIORNI * 864e5)) return;
+    FR.provate[r.k] = 1; FR.nuove++; frFila(function () { return frPrepara(r); }).catch(function () {});
+  });
+}
+function frEntro(p, ms) { return new Promise(function (ok, no) { var t = setTimeout(function () { no(new Error('Google non risponde: riprova tra poco')); }, ms); p.then(function (x) { clearTimeout(t); ok(x); }, function (e) { clearTimeout(t); no(e); }); }); }
+/** immagine → miniatura: lato corto 112 px, pochi KB. Un file che non è un'immagine leggibile è un errore */
+function frRiduci(B) {
+  return new Promise(function (ok, no) {
+    var u = URL.createObjectURL(B), i = new Image(), fine = function (f, x) { URL.revokeObjectURL(u); i.src = ''; f(x); };
+    i.onerror = function () { fine(no, new Error('immagine illeggibile')); };
+    i.onload = function () {
+      var w = i.naturalWidth, a = i.naturalHeight, k = Math.min(1, 112 / Math.min(w, a), 336 / Math.max(w, a)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(a * k));
+      var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height);
+      var t = c.toDataURL('image/webp', 0.75); if (!/^data:image\/webp/.test(t) || t.length > 40000) t = c.toDataURL('image/jpeg', 0.6);
+      c.width = c.height = 0; fine(ok, t.split(',')[1]);
+    };
+    i.src = u;
+  });
+}
+/** legge la foto intera di una riga, la rimpicciolisce e la conserva. x: { scheda, riga, k } → { s } */
+function frPrepara(x) {
+  var io = FR;
+  return frEntro(conta('registroFoto', { scheda: x.scheda, riga: x.riga, k: x.k }), 120000).then(function (d) {
+    if (d.s === 'vuota') return d;
+    return (d.s === 'ok' ? frRiduci(daB64(d.foto, d.tipo)).catch(function () { d.s = 'illeggibile'; return ''; }) : Promise.resolve('')).then(function (m) {
+      delete d.foto; if (io !== FR) throw new Error('scollegato');
+      return diretta('dati', 'registroFotoSalva', { scheda: x.scheda, riga: d.riga, k: x.k, n: d.n, s: d.s, h: d.h, foto: m }).then(function () {
+        if (io !== FR) throw new Error('scollegato'); var r = FR.righe[x.k], v = FR.v[x.k] || {}; if (r) { r.ha = 1; r.g = d.n; }
+        return Promise.resolve(frMetti(x.k, { s: d.s, h: d.h, ha: true, g: d.n, p: v.p, o: v.o, e: v.e }, m ? daB64(m, 'image/webp') : null)).then(function () { return d; });
+      });
+    });
+  });
+}
+var FR_DICE = { barra: 'Nel foglio c\'è la barra rossa: nessuna foto', pesante: 'La foto pesa troppo: resta l\'icona', illeggibile: 'Questa foto non si riesce a leggere', gemelle: 'Ci sono righe uguali con foto diverse: guardala nel foglio', vuota: 'Nel foglio questa riga non ha una foto' };
+/** scheda della riga: la foto è cambiata nel foglio */
+function frAggiorna() {
+  var r = S.rigaConti; FR.righe[r.k] = r;
+  finche('frAggiorna', 'Leggo…', function () { return frApri().then(function () { return frFila(function () { return frPrepara(r); }); }); }).then(function (d) {
+    if (d.s === 'vuota') { r.ha = 0; delete FR.v[r.k]; frMostra(r.k); frGuarda(0); }
+    var g = document.getElementById('frGrande'); if (g && S.rigaConti === r) g.innerHTML = '';
+    toast(FR_DICE[d.s] || 'Foto aggiornata');
+  }).catch(errore);
+}
+/** scheda della riga: foto grande, un altro tocco la chiude. Quella della cella si rilegge intera, senza conservarla */
+function frGrande() {
+  var r = S.rigaConti, g = document.getElementById('frGrande'), v = frVale(r); if (!g) return; if (g.firstChild) { g.innerHTML = ''; return; }
+  var metti = function (l) { g.innerHTML = l.map(function (u) { return '<img src="' + esc(u) + '" alt="" referrerpolicy="no-referrer" onerror="fotoGrandeKo(this)">'; }).join(''); };
+  var altre = [].map.call(document.querySelectorAll('#frZoom img'), function (i) { return i.getAttribute('src').replace('pictureSize=W320', 'pictureSize=W640').replace(/\/s-l\d+\./, '/s-l500.'); });
+  if (!r.ha || v && v.s === 'barra') { if (altre.length) metti(altre); else toast(FR_DICE.vuota); return; }
+  if (v && FR_DICE[v.s]) { toast(FR_DICE[v.s]); return; }
+  g.innerHTML = '<div class="det">Carico la foto…</div>';
+  frEntro(conta('registroFoto', { scheda: r.scheda, riga: r.riga, k: r.k }), 120000).then(function (d) {
+    if (!g.isConnected || !g.firstChild || S.rigaConti !== r) return; if (d.s !== 'ok') { g.innerHTML = ''; toast(FR_DICE[d.s]); return; }
+    var u = URL.createObjectURL(daB64(d.foto, d.tipo)); metti([u]); g.firstChild.onload = function () { URL.revokeObjectURL(u); };
+  }).catch(function (e) { if (g.isConnected) g.innerHTML = ''; errore(e); });
+}
+/** «Prepara le foto», solo su PC: tutto lo storico, una foto alla volta. Quelle già fatte sono nella Contabilità: se si ferma, riparte da quelle che mancano */
+function frStorico() {
+  if (FR.st) return; var st = FR.st = { va: true, conto: true, i: 0, fatte: 0, senza: 0, saltate: 0, male: 0, giro: 0, fare: [], ripetute: null, err: '' }; frStMostra();
+  frApri().then(function () { return conta('registroMiniature', { storico: true }); }).then(function (d) { if (FR.st !== st) return; st.conto = false; st.fare = d.fare; st.pronte = d.pronte; if (!d.fare.length) { st.va = false; st.ripetute = d.ripetute; } frStMostra(); frGiro(); })
+    .catch(function (e) { if (FR.st === st) { FR.st = null; frStMostra(); errore(e); } });
+}
+function frGiro() {
+  var st = FR.st; if (!st || !st.va || st.corre) return;
+  var x = st.fare[st.i]; if (!x) { frFine(st); return; }
+  st.corre = true;
+  frFila(function () { return frPrepara({ scheda: x[0], riga: x[1], k: x[2] }); }).then(function (d) { st.i++; st.giro = st.male = 0; st[d.s === 'ok' ? 'fatte' : 'senza']++; }, function (e) {
+    var ferma = e.rete || e.chiave || ++st.male >= 6;   // un intoppo: si riprova una volta, poi si passa alla prossima. Tanti di fila: pausa
+    if (ferma) { st.va = false; st.male = 0; st.err = e.message; } else if (/è cambiata/.test(e.message) || ++st.giro >= 2) { st.i++; st.saltate++; st.giro = 0; }
+  }).then(function () { st.corre = false; if (FR.st !== st) return; frStMostra(); setTimeout(frGiro, st.giro ? 5000 : 200); });
+}
+function frFine(st) {
+  st.conto = true; st.va = false; frStMostra();
+  conta('registroMiniature', { storico: true }).then(function (d) { if (FR.st !== st) return; st.conto = false; st.ripetute = d.ripetute; st.restano = d.fare; frStMostra(); }).catch(function (e) { if (FR.st !== st) return; st.conto = false; st.err = e.message; frStMostra(); });
+}
+function frPausa() { var st = FR.st; if (!st) return; st.va = !st.va; st.err = ''; frStMostra(); frGiro(); }
+function frChiudi() { if (FR.st) FR.st.va = false; FR.st = null; disegna(); }
+function frStMostra() { var e = document.getElementById('frStorico'), b = document.getElementById('frPrepara'); if (e) aggiornaVista(e, frStoricoHtml()); if (b) b.disabled = !!FR.st; }
+function frStoricoHtml() {
+  var st = FR.st, n = st && st.fare.length; if (!st) return '';
+  var h = '<div class="card"><div class="tit">Foto del Registro</div>', bt = function (t, f) { return '<button class="btn2" onclick="' + f + '">' + t + '</button>'; }, chiudi = bt('Chiudi', 'frChiudi()');
+  if (st.conto) return h + '<div class="det">Conto le foto…</div></div>';
+  if (st.ripetute) {
+    h += '<div class="det">' + (n ? plur(st.fatte, 'foto preparata', 'foto preparate') + (st.senza ? ', ' + st.senza + ' senza foto da mostrare (barra, troppo pesanti, illeggibili o righe gemelle)' : '') : 'Le foto erano già tutte pronte') + '.' + (st.restano && st.restano.length ? (st.restano.length === 1 ? ' Ne resta 1' : ' Ne restano ' + st.restano.length) + ': tocca di nuovo «Prepara le foto».' : '') + '</div>';
+    if (st.ripetute.length) h += '<div class="det" style="margin-top:12px"><b>Immagini ripetute su più righe.</b> Se una è una barra o un segno e non una foto, di\' a Claude il suo codice.</div><div class="fr-ripetute">' + st.ripetute.map(function (x) {
+      return '<div><span class="mini g"><img src="data:image/webp;base64,' + esc(x.m) + '" alt=""></span><span><b>' + x.n + ' righe, codice ' + esc(x.h.slice(0, 8)) + '</b><small>' + x.righe.map(esc).join('<br>') + '</small></span></div>'; }).join('') + '</div>';
+    return h + '<div class="azioni">' + chiudi + '</div></div>';
+  }
+  return h + '<div class="det">' + st.i + ' di ' + n + (st.saltate ? ', ' + st.saltate + ' da riprovare' : '') + (st.va ? '. Lascia aperta questa scheda.' : st.corre ? '. Finisco questa e mi fermo.' : '. In pausa: puoi riprendere anche un altro giorno.') + '</div><div class="barra-prog" role="progressbar" aria-valuemin="0" aria-valuemax="' + n + '" aria-valuenow="' + st.i + '" aria-label="Foto preparate"><div style="width:' + Math.round(st.i / n * 100) + '%"></div></div>' +
+    (st.err ? '<div class="msg-err">' + esc(st.err) + '</div>' : '') + '<div class="azioni">' + bt(st.va ? 'Pausa' : 'Riprendi', 'frPausa()') + (st.va ? '' : chiudi) + '</div></div>';
 }
 function titoloGiorno(d) { var x = new Date(d + 'T12:00:00'), p = parti(x), t = GIORNI[p.dow] + ' ' + p.g + ' ' + MESI[p.m - 1] + (p.a !== parti(new Date()).a ? ' ' + p.a : ''); return t.charAt(0).toUpperCase() + t.slice(1); }
 var tConti = null;
@@ -2935,7 +3125,7 @@ function apriRigaConti(i) {
   var r = S.righeConti[i]; if (!r) return;
   S.rigaConti = r; S.armato = null;
   var e = function (v) { return v == null ? '–' : euro(v); };
-  var g = segnoConti(r), h = '<div class="card"><div class="riga riga-conti">' + conSito(miniConti(r, 'm'), r.marketplace) + '<span class="corpo"></span><span class="imp ' + g.col + '"><b>' + g.t + '</b><span>' + esc(r.tipo) + '</span></span></div><div class="tit" style="margin-top:12px">' + esc(r.descrizione) + '</div><div class="det">' + [r.data.split('-').reverse().join('/'), r.tipo, r.marketplace, r.categoria].filter(Boolean).map(esc).join(', ') + (r.ebay ? ', <b>riga di eBay</b>' : '') + '</div>' +
+  var g = segnoConti(r), h = '<div class="card"><div class="riga riga-conti">' + conSito('<button type="button" class="zoom" id="frZoom" onclick="frGrande()" aria-label="Ingrandisci la foto">' + miniConti(r, 'm') + '</button>', r.marketplace) + '<span class="corpo"></span><span class="imp ' + g.col + '"><b>' + g.t + '</b><span>' + esc(r.tipo) + '</span></span></div><div id="frGrande" class="foto-grandi"></div><div class="tit" style="margin-top:12px">' + esc(r.descrizione) + '</div><div class="det">' + [r.data.split('-').reverse().join('/'), r.tipo, r.marketplace, r.categoria].filter(Boolean).map(esc).join(', ') + (r.ebay ? ', <b>riga di eBay</b>' : '') + '</div>' +
     '<div class="stat stat-conti">' + [['Incassi', r.incassi], ['Costi', r.costi], ['Spese' + (r.speseFormula ? ' ' + r.speseFormula : ''), r.spese], ['Netto', r.netto]].map(function (x) { return '<div><div class="n">' + e(x[1]) + '</div><div class="l">' + esc(x[0]) + '</div></div>'; }).join('') + '</div>' +
     (r.note ? '<div class="det" style="margin-top:8px">Note: ' + esc(r.note) + '</div>' : '') + '</div>';
   h += '<label class="lab" for="rcNota">Nota da aggiungere</label><input class="campo" id="rcNota" placeholder="es. rimborsati 5,25 € dell\'altare">';
@@ -2943,9 +3133,10 @@ function apriRigaConti(i) {
   h += '<div class="azioni"><button class="btn2 pieno" id="rcSalva" onclick="salvaNotaConti()">Salva nota' + (r.tipo === 'Vendita' && !r.ebay ? ' / rimborso' : '') + '</button>' +
     (r.tipo === 'Acquisto' ? '<button class="btn2" onclick="rimborsoRicevuto()">Rimborso ricevuto…</button>' : '') +
     '<button class="btn2" onclick="apriCorreggiRiga()">Correggi</button>' +
+    (r.k ? '<button class="btn2" id="frAggiorna" onclick="frAggiorna()">Aggiorna foto</button>' : '') +
     (r.ebay ? '' : '<button class="btn2 pericolo" id="rcElimina" data-tieni="riga" onclick="eliminaRigaConti()">Cancella la riga</button>') + '</div>' +
     (r.ebay ? '<p class="aiuto">Riga scritta da eBay (ContabilitaSync): dall\'app si cambiano solo le note.</p>' : '');
-  apriFoglio(h, r.scheda + ', riga ' + r.riga);
+  apriFoglio(h, r.scheda + ', riga ' + r.riga); frGuarda(0);
 }
 function numIt(s) { return Math.round(Number(String(s || '').replace('€', '').replace(/\s/g, '').replace(',', '.')) * 100) / 100; }
 function anteprimaRimborso() {
@@ -3970,8 +4161,8 @@ function pulisciDispositivo(tieniCoda) {
   CFG = { tema: CFG.tema, segui: CFG.segui }; S.cercaImp = ''; glory('pulisci');
   Object.keys(VIVE).forEach(function (id) { codaRispondi(id, { fermata: true, message: 'App scollegata' }); }); if (!tieniCoda) codaRam = null; DISFA = {};
   Object.keys(localStorage).forEach(function (k) { if (/^(gd:|glory)/.test(k) && !(tieniCoda && k === 'gloryCoda')) localStorage.removeItem(k); });
-  salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.prev = S.prevTesto = S.prevCliente = S.prevMk = S.reg = S.regB = S.nr = S.nrB = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null;
-  if (window.caches) ['foto', 'condiviso'].forEach(function (c) { caches.delete(c); });
+  salvaCfg(); S.dati = {}; S.quando = {}; S.listone = null; S.gr = null; S.prev = S.prevTesto = S.prevCliente = S.prevMk = S.reg = S.regB = S.nr = S.nrB = null; S.notif.lista = []; S.notif.quando = 0; FOTO_EBAY = null; FOTO_HO = {}; fotoViste = {}; window.FOTO_INDICE = null; frPulisci();
+  if (window.caches) ['foto', 'condiviso', 'fotoRegistro'].forEach(function (c) { caches.delete(c); });
   history.replaceState({}, '', '#oggi'); instrada();
 }
 function esci() {

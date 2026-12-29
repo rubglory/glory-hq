@@ -123,7 +123,7 @@ h2.sez .dx { margin-left: auto; font-size: 14px; font-weight: 400; font-stretch:
 
 /* miniatura: foto o riquadro col colore del popolo, con l'angolo tagliato */
 .mini.arch { background: color-mix(in srgb, var(--c, #57534e) 24%, #fff); color: transparent; }   /* foto dell'archivio: scontornata, su un velo del colore del popolo */
-td > .mini.pic { display: inline-grid; vertical-align: middle; margin-right: 8px; }
+td > .mini.pic, td > .fr > .mini.pic { display: inline-grid; vertical-align: middle; margin-right: 8px; }
 .mini.m { width: 48px; height: 48px; font-size: 20px; }
 .mini.arch img { object-fit: contain; }
 .mini.arch.pers > svg { visibility: hidden; }
@@ -132,6 +132,9 @@ td > .mini.pic { display: inline-grid; vertical-align: middle; margin-right: 8px
 .mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }   /* ritaglio 1:1 al centro, anche con foto verticali (Vinted) */
 .mini.l { --t: 12px; width: 72px; height: 72px; font-size: 28px; }
 .mini.scatola { background: var(--scatola); color: #8f8577; } .mini.scatola svg { width: 45%; height: 45%; }
+.fr { display: contents; } .mini.tipo-vendita { background: var(--piu); color: var(--verde); } .mini.tipo-acquisto { background: var(--meno); color: var(--urgente); } .mini.tipo-rimborso { background: color-mix(in srgb, var(--blu) 24%, var(--scatola)); color: var(--blu); }   /* righe del Registro senza foto: il tipo */
+#frGrande:not(:empty) { margin-top: 12px; }
+.fr-ripetute { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; } .fr-ripetute > div { display: flex; gap: 12px; align-items: flex-start; } .fr-ripetute small { display: block; color: var(--tenue); font-size: 14px; line-height: 18px; }
 .mini.g { width: 56px; height: 56px; font-size: 22px; }
 .mini.xl { width: 88px; height: 88px; font-size: 34px; }
 .mini.foto-da-fare { background: var(--ambra); color: var(--su-ambra); font-size: 12px; line-height: 1.05; text-align: center; }
@@ -418,7 +421,7 @@ html[data-tema="chiaro"] .sito-b { box-shadow: inset 0 0 0 1px var(--bordo); }
 .riga-conti .imp { flex: none; display: block; min-height: 0; padding: 0; border: 0; text-align: right; font-variant-numeric: tabular-nums; } .riga-conti .corpo { flex: 1; min-width: 0; }
 .riga-conti .imp b { display: block; font-size: 17px; line-height: 21px; font-weight: 700; } .riga-conti .imp span { font-size: 14px; line-height: 18px; font-weight: 600; }
 .imp.verde, .somme .verde, .reg-tab .verde { color: var(--verde); } .imp.rosso, .somme .rosso, .reg-tab .rosso { color: var(--urgente); } .imp.blu, .somme .blu, .reg-tab .blu { color: var(--blu); }
-.reg-tab td.tipo { white-space: nowrap; } .reg-tab td.tipo .mini { display: inline-grid; vertical-align: middle; } .reg-tab td.tipo .mini-pila { display: inline-flex; vertical-align: middle; } .reg-tab td.tipo > span:last-of-type { margin-left: 8px; }
+.reg-tab td.tipo { white-space: nowrap; } .reg-tab td.tipo .mini { display: inline-grid; vertical-align: middle; } .reg-tab td.tipo .mini-pila { display: inline-flex; vertical-align: middle; margin-right: 8px; } .reg-tab td.tipo > span:last-of-type { margin-left: 8px; }
 .giorno { margin: 0; padding: 16px 16px 4px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--tenue); }
 .mese-conti { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; font-size: 16px; } .mese-conti b { font-weight: 600; }
 .somme { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; padding: 8px 16px 14px; border-bottom: 1px solid var(--riga); }

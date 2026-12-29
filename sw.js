@@ -1,9 +1,9 @@
 /* Glory HQ: l'app si apre subito anche senza rete (i dati arrivano dalle porte di Apps Script, mai dalla cache del service worker) */
-var CACHE = 'glory-2027-01-03.5';
+var CACHE = 'glory-2027-01-03.6';
 var FILE = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icona-notifica.png', 'glory.js', 'scene.js', 'archivo.woff2', 'loghi/ebay-lungo.png', 'loghi/subito.png', 'loghi/subito-lungo.png', 'loghi/vinted.png', 'loghi/vinted-lungo.png', 'loghi/wallapop.png', 'loghi/wallapop-lungo.png', 'icona-192.png', 'icona-512.png', 'icona-maschera-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILE); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
-  e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE && x !== 'condiviso' && x !== 'foto'; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
+  e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE && x !== 'condiviso' && x !== 'foto' && x !== 'fotoRegistro'; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
