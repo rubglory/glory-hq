@@ -2051,7 +2051,8 @@ function prevSconto(el) { var n = prevNumero(el.value), ok = !el.value.trim() ||
 function prevTogli(i) { document.querySelectorAll('[data-err]').forEach(function (x) { x.removeAttribute('data-err'); }); S.prev.righe.splice(i, 1); prevAggiorna(); disegna(); }
 function prevTrovati() {
   var q = (S.prevCerca || '').trim(), L = listoneLocale(); if (!q) return '';
-  return (L ? cercaLocale(q, L).slice(0, 6) : []).map(function (x) {
+  var l = L ? cercaLocale(q, L) : [], gn = L ? nomeGruppo(q, L) : '', tanti = gn ? 60 : 6;
+  return suggeriti('pm-cerca', q) + (gn ? '<p class="nota conta-mag"><b>' + esc(gn) + '</b>, ' + plur(l.length, 'pezzo', 'pezzi') + (l.length > tanti ? ', i primi ' + tanti : '') + '</p>' : '') + l.slice(0, tanti).map(function (x) {
     return '<div class="pm-piu">' + dueNomi(x, x.nome, x.serie) + ['pers', 'carta'].map(function (c) {
       if (x.vendibili[c] == null) return '';
       return '<button class="btn2" onclick="prevAggiungi(\'' + escJs(x.scheda) + '\',' + x.row + ',\'' + c + '\')">' + (c === 'carta' ? 'Carta' : 'Pers.') + (x.prezzo[c] ? ' ' + euro(x.prezzo[c]) : '') + '</button>'; }).join('') + '</div>';
@@ -2069,7 +2070,7 @@ function prevPezzi(p) {
   p.righe.forEach(function (r) {
     var certo = r.scheda && r.base === r.base0 && r.serie === r.serie0, nudo = r.base.replace(/\([^)]*\)/g, ' ').trim();
     var cosa = certo ? r.cosa : /\(carta \+ personaggio\)/i.test(r.base) ? 'both' : /\bcarta\b/i.test(r.base) ? 'carta' : 'pers';
-    var opz = certo || !L ? [] : cercaLocale(nudo.replace(/\bcarta\b/gi, ' '), L).sort(function (a, b) { return (b.serie === r.serie) - (a.serie === r.serie); }).slice(0, 5);
+    var opz = certo || !L ? [] : cercaLocale(nudo.replace(/\bcarta\b/gi, ' '), L, true).sort(function (a, b) { return (b.serie === r.serie) - (a.serie === r.serie); }).slice(0, 5);
     (cosa === 'both' ? ['pers', 'carta'] : [cosa]).forEach(function (c) {
       var x = { k: 'r' + righe.length, cosa: c, qta: r.qta, includi: true, scritto: certo && !fotoBw(r.base) ? '' : r.base };
       if (certo) { x.stato = 'ok'; x.scheda = r.scheda; x.row = r.row; x.nome = r.base.replace(/ \(B\/W, errore di stampa\)$/, '').replace(/ \((carta \+ personaggio|carta)\)$/, ''); x.serie = r.serie; }   // il nome esatto del Listone: tolte solo le aggiunte del preventivo, non «(versione oro)»
@@ -2249,23 +2250,23 @@ var LISTONE_MIN = 10, LISTONE_MAX_RIGHE = 200;
 var FILTRI_MAG = [['tutti', 'Tutti'], ['disp', 'Disponibili'], ['roma', 'Roma sotto 5'], ['noebay', 'Non su eBay'], ['carte', 'Con carte']];
 function preparaListone(v) {
   var c = {}; v.colonne.forEach(function (n, i) { c[n] = i; });
-  var stop = {}; (v.stop || []).forEach(function (w) { stop[w] = 1; });
   var volte = {};
-  return { quando: v.quando, stop: stop, serie: v.serie || [], pezzi: v.righe.map(function (r) {
+  var L = { quando: v.quando, stop: v.stop || [], serie: v.serie || [], gruppi: v.gruppi || [], altri: v.altri || [], pezzi: v.righe.map(function (r) {
     var vk = r[c.scheda] + '|' + r[c.popolo] + '|' + r[c.nome]; volte[vk] = (volte[vk] || 0) + 1;
     return { occ: volte[vk], scheda: r[c.scheda], row: r[c.row], nome: r[c.nome], serie: r[c.serie], popolo: r[c.popolo], signore: !!r[c.signore],
       tot: r[c.tot], roma: r[c.roma], prato: r[c.prato], carta: r[c.carta], note: r[c.note] || '',
       prezzo: { pers: r[c.prezzoPers], carta: r[c.prezzoCarta] }, vendibili: { pers: r[c.vendPers], carta: r[c.vendCarta] },
       soglia: { pers: r[c.sogliaPers] || '', carta: r[c.sogliaCarta] || '' }, ebay: { pers: r[c.ebayPers], carta: r[c.ebayCarta], annunci: r[c.annunci] || 0 },
-      daPrato: r[c.daPrato] || '', foto: '', w: String(r[c.w] || '').split(' ').filter(Boolean), ordine: r[c.ordine] };
+      daPrato: r[c.daPrato] || '', foto: '', w: String(r[c.w] || '').split(' ').filter(Boolean), ordine: r[c.ordine], g: String(r[c.gruppi] || '').split(' ').filter(Boolean) };
   }) };
+  rcPrepara(L, L.pezzi); return L;   // indice della ricerca, una volta sola
 }
 /** il Listone in memoria (o null finché non arriva); lo rilegge in sottofondo se è vecchio */
 function listoneLocale(forza) {
   if (!S.listone) {
     try { var c = JSON.parse(localStorage.getItem('gd:listone') || 'null'); if (c && c.v && c.v.righe) { S.listone = preparaListone(c.v); S.listone.t = c.t; } } catch (e) {}
   }
-  var primo = !S.listone, vecchio = primo || Date.now() - S.listone.t > LISTONE_MIN * 60000;
+  var primo = !S.listone, vecchio = primo || !S.listone.gruppi.length || Date.now() - S.listone.t > LISTONE_MIN * 60000;
   if ((forza || vecchio) && !S.listoneCarica && !(S.listoneErr && !forza && Date.now() - S.listoneErr.t < 60000)) {
     S.listoneCarica = api('listoneTutto').then(function (v) {
       S.listone = preparaListone(v); S.listone.t = Date.now(); S.listoneErr = null;
@@ -2279,11 +2280,6 @@ function listoneLocale(forza) {
 function listoneCambiato() { if (S.listone) S.listone.t = 0; dimentica('portare'); dimentica('portarePrato'); }
 function normParole(s, stop) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(function (w) { return w && !stop[w]; });
-}
-function serieDaSigla(p, L) {
-  if (!/^(\d+s|[ivx]+s)$/.test(p) && p.length < 4) return null;   // come tel_serieDaSigla_: le sigle corte sono anche pezzi di nomi
-  for (var i = 0; i < L.serie.length; i++) if (L.serie[i].alias.indexOf(p) >= 0) return L.serie[i];
-  return null;
 }
 /** distanza tra parole con le lettere scambiate contate come un errore (come prev_lev_ dei Preventivi) */
 function distanza(a, b, max) {
@@ -2317,8 +2313,8 @@ function pezzoCerto(scheda, nome, serie) {
 function pezziScritti(t) {
   var L = listoneQui(), visti = {}; if (!L) return [];
   return String(t || '').split(/[,;\n]+/).map(function (x) {
-    var q = x.replace(/\((carta|b\/w[^)]*|errore di stampa)\)|\bcarta\b|(^|\s)(x\s?\d{1,2}|\d{1,2}\s?x)(?=\s|$)/gi, ' '), w = capisci(q, L).w.join(' ');
-    var l = w ? cercaLocale(q, L).filter(function (p) { return p.w.join(' ') === w; }) : [], p = l[0], k = p && p.scheda + '|' + p.serie + '|' + p.nome;
+    var q = x.replace(/\((carta|b\/w[^)]*|errore di stampa)\)|\bcarta\b|(^|\s)(x\s?\d{1,2}|\d{1,2}\s?x)(?=\s|$)/gi, ' '), w = capisci(q, L, 0, true).w.join(' ');
+    var l = w ? cercaLocale(q, L, true).filter(function (p) { return p.w.join(' ') === w; }) : [], p = l[0], k = p && p.scheda + '|' + p.serie + '|' + p.nome;
     if (!p || visti[k] || !l.every(function (y) { return y.scheda === p.scheda && y.serie === p.serie; })) return null;
     visti[k] = 1; return p;
   }).filter(Boolean);
@@ -2335,35 +2331,93 @@ function dueNomi(p, nome, serie, dopo) {
 }
 /** la stessa coppia per un pezzo certo; '' se non lo è */
 function nomePz(p, dopo) { return p ? dueNomi(p, p.nome, serieIntera(p.scheda, p.serie), typeof dopo === 'string' ? esc(dopo) : '') : ''; }
-/** una ricerca: { w: parole del nome, sigla, solo }. solo: la serie scritta per intero in fondo («gheos i serie», «oro argento cartoon»), l'unico modo per oro, Mini ed esclusivi */
-function capisci(q, L) {
-  q = String(q || '').replace(/(^|[^a-zà-ú0-9])bambin[oiae](?![a-zà-ú0-9])/gi, '$1umani');   // come tel_cerca_: i bambini del Listone sono scritti «umano», «versione umana»
-  if (!L.intere) { L.intere = {}; L.pezzi.forEach(function (p) { L.intere[norm(serieIntera(p.scheda, p.serie))] = p; }); }
-  var t = ' ' + norm(q), k = Object.keys(L.intere).filter(function (s) { return t.slice(-s.length - 1) === ' ' + s; }).sort(function (a, b) { return b.length - a.length; })[0], sigla = null;
-  if (k) return { w: normParole(t.slice(0, -k.length), L.stop), solo: L.intere[k] };
-  var w = normParole(q, L.stop).filter(function (x) { var s = serieDaSigla(x, L); if (s && !sigla) { sigla = s; return false; } return true; });
-  return { w: w, sigla: sigla };
+// ---------- la ricerca di un pezzo: nome, serie, sezioni e gruppi (dalla 2027-01-03.9). Gli elenchi arrivano dal Listone (TEL_GRUPPI in TelefonoAPI.gs) ----------
+function rcN(s) { return String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function rcParole(q) { return rcN(q).split(' ').filter(Boolean); }
+/* Da qui a rcTrova lo stesso codice di tel_prepara_, tel_capisci_, tel_sigla_ e tel_trova_ (TelefonoAPI.gs): se cambia uno, cambia l'altro. Lo controlla run_ricerca. */
+function rcPrepara(K, pezzi) {
+  K.a = {}; K.b = {}; K.s = {}; K.nomi = {}; K.intere = {}; K.eq = {}; K.st = {};
+  K.stop.forEach(function (x) { K.st[x] = 1; });
+  K.gruppi.forEach(function (g, i) { g.alias.forEach(function (a) { if (K.a[a] === undefined) K.a[a] = i; }); g.brevi.forEach(function (a) { if (K.b[a] === undefined) K.b[a] = i; }); });
+  K.serie.forEach(function (s, i) { s.alias.forEach(function (a) { a = rcN(a).replace(/ /g, ''); if (K.s[a] === undefined) K.s[a] = i; }); });
+  K.altri.forEach(function (l) { l.forEach(function (a) { K.eq[a] = l; }); });
+  pezzi.forEach(function (p) { p.gs = {}; p.g.forEach(function (x) { p.gs[x] = 1; }); K.nomi[p.w.join(' ')] = 1; K.intere[rcN((p.scheda === 'ORO/ARGENTO' ? 'Oro/Argento ' : '') + p.serie)] = p; });
 }
-/** ricerca sul Listone in memoria, stesse regole e stesso ordine di tel_cerca_ (che non conosce le serie scritte per intero); una sigla da sola ("1s", "mythos") dà tutta la serie */
-function cercaLocale(q, L) {
-  var x_ = capisci(q, L), w = x_.w, sigla = x_.sigla, solo = x_.solo;
-  if (!w.length && !sigla && !solo) return [];
-  var schede = solo ? [solo.scheda] : sigla ? (sigla.multi || [sigla.sh]) : null, trovati = [];
-  L.pezzi.forEach(function (p) {
-    if (schede && schede.indexOf(p.scheda) < 0 || solo && p.serie !== solo.serie) return;
-    var punti = 0;
-    for (var i = 0; i < w.length; i++) {
-      var x = w[i], ok = false, j;
-      for (j = 0; j < p.w.length && !ok; j++) { if (p.w[j] === x) { ok = true; punti += 3; } else if (p.w[j].indexOf(x) === 0) { ok = true; punti += 2; } }
-      if (!ok && x.length >= 4) for (j = 0; j < p.w.length && !ok; j++) if (p.w[j].length >= 4 && distanza(x, p.w[j], 1) <= 1) { ok = true; punti += 1; }
-      if (!ok) return;
+/** { g: gruppi, s: serie, solo: serie scritta per intero, w: parole del nome }. corte: anche le sigle corte («es») e i popoli senza «popolo» («vulcano») */
+function capisci(q, K, corte, semplice) {
+  var t = rcParole(q), tutto = t.join(''), out = { g: [], s: null, solo: null, w: [] };
+  if (!semplice && K.a[tutto] !== undefined) { out.g.push(K.a[tutto]); return out; }
+  var parole = function (l) { return l.filter(function (x) { return !K.st[x]; }); };
+  if (!semplice && K.nomi[parole(t).join(' ')]) { out.w = parole(t); return out; }   // «Cartina Mythos» è un pezzo, non la serie
+  for (var i = 0; i < t.length && !out.solo; i++) if (K.intere[t.slice(i).join(' ')]) { out.solo = K.intere[t.slice(i).join(' ')]; t = t.slice(0, i); }
+  if (!semplice && K.nomi[parole(t).join(' ')]) { out.w = parole(t); return out; }   // un nome esatto resta un nome, anche se dentro c'è «oro» o una serie
+  if (semplice) {
+    parole(t).forEach(function (x) { var s = !out.solo && out.s === null ? rcSigla(x, K, false) : null; if (s !== null) out.s = s; else out.w.push(x); }); return out;
+  }
+  for (var a = 0; a < t.length;) {
+    var preso = 0;
+    for (var n = Math.min(6, t.length - a); n > 0 && !preso; n--) {
+      var x = t.slice(a, a + n).join(''), k = K.a[x], s = null;
+      if (k !== undefined) { if (out.g.indexOf(k) < 0) out.g.push(k); preso = n; }
+      else if (!out.solo && out.s === null && (s = n > 1 ? (x.length > 3 && K.s[x] !== undefined ? K.s[x] : null) : rcSigla(x, K, corte)) !== null) { out.s = s; preso = n; }
+      else if (corte > 1 && n === 1 && K.b[x] !== undefined) { out.g.push(K.b[x]); preso = 1; }
     }
-    if (w.length && p.w.length === w.length) punti += 1;
-    trovati.push({ p: p, punti: punti });
-  });
-  trovati.sort(function (a, b) { return b.punti - a.punti || a.p.ordine - b.p.ordine || a.p.row - b.p.row; });
-  return trovati.map(function (t) { return t.p; });
+    if (!preso) { if (!K.st[t[a]]) out.w.push(t[a]); preso = 1; }
+    a += preso;
+  }
+  return out.g.length && !corte ? capisci(q, K, 1) : out;   // con un gruppo la sigla corta è una serie: «magic egg fe»
 }
+function rcSigla(x, K, corte) { return K.s[x] !== undefined && (corte || /^(\d+s|[ivx]+s)$/.test(x) || x.length > 3) ? K.s[x] : null; }   // «1s» o un nome di serie intero: le sigle corte sono anche pezzi di nomi
+/** { l: pezzi trovati in ordine, g: gruppi riconosciuti }. Gruppi e serie solo con parole esatte; una lettera sbagliata vale solo per i nomi */
+function rcTrova(q, K, pezzi, semplice) {
+  var fatto = null, prova = function (corte, largo) {
+    var c = capisci(q, K, corte, semplice), out = []; if (!fatto) fatto = c;
+    if (!c.w.length && !c.g.length && c.s === null && !c.solo) return out;
+    var S = c.s === null ? null : K.serie[c.s], schede = S && (S.multi || [S.sh]);
+    if (c.solo && c.g.length) for (var j = 0; j < K.serie.length && !S; j++) if (K.serie[j].sh === c.solo.scheda) { S = K.serie[j]; schede = [S.sh]; }   // «mini energheia»: la serie, non la scheda
+    largo = largo || c.g.some(function (k) { return K.gruppi[k].largo; });
+    pezzi.forEach(function (p) {
+      if (S ? schede.indexOf(p.scheda) < 0 && !(largo && p.gs['s' + K.serie.indexOf(S)]) : c.solo && (p.scheda !== c.solo.scheda || p.serie !== c.solo.serie)) return;
+      if (!c.g.every(function (k) { return p.gs[k]; })) return;
+      var punti = 0;
+      for (var i = 0; i < c.w.length; i++) {
+        var eq = K.eq[c.w[i]] || [c.w[i]], x = c.w[i], ok = false, j;
+        for (j = 0; j < p.w.length && !ok; j++) { if (eq.indexOf(p.w[j]) >= 0) { ok = true; punti += 3; } else if (p.w[j].indexOf(x) === 0) { ok = true; punti += 2; } }
+        if (!ok && x.length >= 4) for (j = 0; j < p.w.length && !ok; j++) if (p.w[j].length >= 4 && distanza(x, p.w[j], 1) <= 1) { ok = true; punti += 1; }
+        if (!ok) return;
+      }
+      if (p.w.length === c.w.length) punti += 1;
+      out.push({ p: p, punti: punti });
+    });
+    if (out.length) fatto = c;
+    return out;
+  };
+  var l = prova(0); if (!l.length && !semplice) l = prova(2); if (!l.length && !semplice) l = prova(2, true);
+  l.sort(function (a, b) { return b.punti - a.punti || a.p.ordine - b.p.ordine || a.p.row - b.p.row; });
+  return { l: l.map(function (x) { return x.p; }), g: fatto.g };
+}
+/** ricerca sul Listone in memoria, a ogni lettera e senza Google. semplice: solo nomi e serie, per i pezzi scritti a mano (Registro, preventivi) */
+function cercaLocale(q, L, semplice) { return rcTrova(q, L, L.pezzi, semplice).l; }
+/** «Snap-X + Signori» se la ricerca è un gruppo, se no '' */
+function nomeGruppo(q, L) { return rcTrova(q, L, L.pezzi).g.map(function (k) { return L.gruppi[k].nome; }).join(' + '); }
+/** al massimo 4 gruppi che cominciano come le ultime parole scritte: [[testo da cercare, quanti]] */
+function suggerimenti(q, L) {
+  var t = rcParole(q), out = [], visti = {};
+  for (var i = 0; i < t.length && !out.length; i++) {
+    var fine = t.slice(i).join(''), prima = t.slice(0, i).join(' '); if (fine.length < 2) break;
+    L.gruppi.forEach(function (g, k) {
+      if (out.length > 3 || !g.n || visti[k] || g.alias.indexOf(fine) >= 0 || !g.alias.concat(g.brevi).some(function (a) { return a.indexOf(fine) === 0; })) return;
+      var testo = (prima ? prima + ' ' : '') + g.nome, n = cercaLocale(testo, L).length; visti[k] = 1; if (n) out.push([testo, n]);
+    });
+  }
+  return out;
+}
+/** i suggerimenti sotto una casella (id): toccandone uno si scrive lì e la ricerca parte come se l'avessi scritto tu */
+function suggeriti(id, q) {
+  var L = listoneQui(), l = L && String(q || '').trim() ? suggerimenti(q, L) : [];
+  return l.length ? '<div class="chips suggeriti" role="group" aria-label="Gruppi">' + l.map(function (x) { return '<button type="button" class="chip" onclick="usaSuggerito(\'' + id + '\',\'' + escJs(x[0]) + '\')">' + esc(x[0]) + ', ' + x[1] + '</button>'; }).join('') + '</div>' : '';
+}
+function usaSuggerito(id, t) { var e = document.getElementById(id); if (!e) return; e.value = t; e.dispatchEvent(new Event('input', { bubbles: true })); }
 function filtraMag(p, f) {
   if (f === 'disp') return (p.tot || 0) > 0 || (p.carta || 0) > 0;
   if (f === 'roma') return p.roma != null && p.roma < 5 && (p.tot || 0) > 0;
@@ -2379,14 +2433,15 @@ function risultatiLocali() {
   var chips = tel ? '' : '<div class="chips filtri-mag">' + FILTRI_MAG.map(function (x) {
     return '<button class="chip' + (f === x[0] ? ' on' : '') + '" onclick="S.filtroMag=\'' + x[0] + '\';aggiornaVista(document.getElementById(\'risMag\'),risultatiLocali())">' + x[1] + '</button>';
   }).join('') + '</div>';
-  if (q.length < 2 && !serieDaSigla(normParole(q, L.stop)[0] || '', L)) return info + chips + '<p class="nota">' + (tel ? L.pezzi.length.toLocaleString('it-IT') + ' pezzi. ' : '') + 'Scrivi un nome (es. "noctis"), una serie ("1s", "mythos") o tutti e due ("gheos 1s").</p>';
-  var tutti = cercaLocale(q, L), ris = tutti.filter(function (p) { return filtraMag(p, f); });
+  if (q.length < 2) return info + chips + '<p class="nota">' + (tel ? L.pezzi.length.toLocaleString('it-IT') + ' pezzi. ' : '') + 'Scrivi un nome (es. "noctis"), una serie ("1s", "mythos") o tutti e due ("gheos 1s").</p>';
+  info += suggeriti('q', q);
+  var tutti = cercaLocale(q, L), gruppo = nomeGruppo(q, L), ris = tutti.filter(function (p) { return filtraMag(p, f); });
   if (!ris.length) return info + chips + '<div class="vuoto"><b>' + (tutti.length ? 'Nessun pezzo con questo filtro' : 'Niente nel Listone') + '</b>' +
     (tutti.length ? plur(tutti.length, 'risultato', 'risultati') + ' senza filtro.' : 'Prova con meno lettere o con la serie (es. "noctis 1s").') + '</div>';
   if (S.magQ !== q + f) { S.magQ = q + f; S.magMax = LISTONE_MAX_RIGHE; }
   S.risMag = ris.slice(0, S.magMax);
   var perSerie = {}, titoli = !tel; ris.forEach(function (p) { if ((perSerie[p.serie] = (perSerie[p.serie] || 0) + 1) > 1) titoli = true; });   // telefono: il titolo della serie solo se raggruppa, tanto è scritta in ogni riga
-  var h = info + chips + '<p class="nota conta-mag">' + plur(ris.length, 'risultato', 'risultati') + (f !== 'tutti' ? ' (su ' + tutti.length + ')' : '') + (tel && q ? ' per ' + esc(q) : '') + '</p>' + arrScelta(), serie = null;
+  var h = info + chips + '<p class="nota conta-mag">' + (gruppo ? '<b>' + esc(gruppo) + '</b>, ' + plur(ris.length, 'pezzo', 'pezzi') : plur(ris.length, 'risultato', 'risultati')) + (f !== 'tutti' ? ' (su ' + tutti.length + ')' : '') + (tel && !gruppo ? ' per ' + esc(q) : '') + '</p>' + arrScelta(), serie = null;
   S.risMag.forEach(function (p, i) {
     if (titoli && p.serie !== serie) {
       serie = p.serie;
@@ -2581,8 +2636,9 @@ function vGriglia() {
 function grTabella() {
   var g = gr(), L = S.listone, arr = g.modo === 'arrivi', q = g.q.trim(), sez = null;
   var l = q.length >= 2 ? cercaLocale(q, L) : L.pezzi.filter(function (p) { return !g.serie || p.scheda === g.serie; });
-  if (!l.length) return '<div class="vuoto"><b>Niente nel Listone</b>Prova con meno lettere.</div>';
-  var h = '<table class="gr-tab"><thead><tr><th>Nome</th>' + (arr ? '<th>TOT</th><th>Roma</th><th>Prato</th><th>Carte</th><th>Arrivati</th><th>Carte arrivate</th>'
+  var su = q.length >= 2 ? suggeriti('qGr', q) : '', gn = q.length >= 2 ? nomeGruppo(q, L) : ''; if (gn) su += '<p class="nota conta-mag"><b>' + esc(gn) + '</b>, ' + plur(l.length, 'pezzo', 'pezzi') + '</p>';
+  if (!l.length) return su + '<div class="vuoto"><b>Niente nel Listone</b>Prova con meno lettere.</div>';
+  var h = su + '<table class="gr-tab"><thead><tr><th>Nome</th>' + (arr ? '<th>TOT</th><th>Roma</th><th>Prato</th><th>Carte</th><th>Arrivati</th><th>Carte arrivate</th>'
     : '<th>TOT</th><th>Roma</th><th>Prato</th><th>Carte</th><th>Venduto</th><th>€ pers.</th><th>€ carta</th><th>Note</th>') +
     '</tr></thead><tbody onkeydown="grTasto(event)" oninput="grScrive(event)" onclick="grClic(event)" onfocusin="if(event.target.select)event.target.select()">';
   l.forEach(function (p) {
@@ -3516,7 +3572,7 @@ function vVenditeEbay() {
   var c = S.veb, k = 'veb:' + c.mese + ':' + c.q;
   var x = dato(k, function () { return api('venditeEbay', { mese: c.mese, q: c.q, n: c.mese ? 1000 : 150 }); });
   var h = testa('Vendite eBay', '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qVeb" type="search" autocomplete="off" placeholder="' + (suPC() ? 'Cerca (pezzo, annuncio, ordine, note)' : 'Pezzo, annuncio, ordine, note') + '" value="' +
-    esc(c.q) + '" oninput="cercaB3(\'veb\', this.value)" aria-label="Cerca nelle vendite eBay"></label>', true);
+    esc(c.q) + '" oninput="cercaB3(\'veb\', this.value)" aria-label="Cerca nelle vendite eBay"></label>' + suggeriti('qVeb', c.q), true);
   var mesi = x && x.mesi || [], m = c.mese, i = mesi.map(function (y) { return y.m; }).indexOf(m);
   h += '<div class="chips filtri-mag"><button class="chip' + (!m ? ' on' : '') + '" onclick="S.veb.mese=\'\';disegna()">Ultime</button>' +
     '<button class="chip' + (m ? ' on' : '') + '" onclick="S.veb.mese=S.veb.mese||\'' + escJs(mesi.length ? mesi[0].m : '') + '\';S.veb.q=\'\';disegna()"' + (mesi.length ? '' : ' disabled') + '>Mese</button>' +
@@ -3575,7 +3631,7 @@ function vStorico() {
   var q = S.stor.q, k = q ? 'storico:' + q : 'storico', pc = suPC();
   var l = dato(k, function () { return api('storico', q ? { q: q, n: 300 } : { n: pc ? 200 : 60 }); });
   var h = testa('Storico', '<label class="cerca" style="margin-top:12px">' + ICO.cerca + '<input id="qStor" type="search" autocomplete="off" placeholder="' + (suPC() ? 'Cerca (pezzo, tipo, Registro, data 14/12)' : 'Pezzo, tipo o data (14/12)') + '" value="' +
-    esc(q) + '" oninput="cercaB3(\'stor\', this.value)" aria-label="Cerca nello Storico"></label>', true);
+    esc(q) + '" oninput="cercaB3(\'stor\', this.value)" aria-label="Cerca nello Storico"></label>' + suggeriti('qStor', q), true);
   if (!l) return h + erroreBox(k, q ? 'Cerco in tutto lo Storico…' : 'Leggo i movimenti…');
   if (!l.length) return h + (q ? '<div class="vuoto"><b>Niente nello Storico</b>Prova con altre parole.</div>' : '<div class="vuoto"><b>Ancora nessun movimento</b>Vendite, arrivi e righe segnate come niente da scalare finiscono qui.</div>');
   var azione = function (x) {
@@ -3807,12 +3863,13 @@ function cercaCollega(q) {
   var l = c.o.possibili || [], titolo = 'Possibili';
   if (c.q.length >= 2) {
     if (!S.listone) { el.innerHTML = '<div class="caricamento">Scarico il Listone…</div>'; clearTimeout(c.t); c.t = setTimeout(function () { if (S.cg === c && fogloAperto()) cercaCollega(c.q); }, 700); return; }
-    l = cercaLocale(c.q, S.listone).slice(0, 15).map(function (p) { return { scheda: p.scheda, row: p.row, nome: p.nome, serie: p.serie }; }); titolo = 'Risultati';
+    var gn = nomeGruppo(c.q, S.listone); l = cercaLocale(c.q, S.listone); titolo = gn ? gn + ', ' + l.length : 'Risultati';
+    l = l.slice(0, gn ? 60 : 15).map(function (p) { return { scheda: p.scheda, row: p.row, nome: p.nome, serie: p.serie }; });
   }
   c.lista = l;
-  el.innerHTML = l.length ? '<h2 class="sez">' + titolo + '</h2>' + l.map(function (p, i) {
+  el.innerHTML = suggeriti('cgQ', c.q) + (l.length ? '<h2 class="sez">' + esc(titolo) + '</h2>' + l.map(function (p, i) {
     return '<button class="voce" onclick="scegliCollega(S.cg.lista[' + i + '])">' + miniPezzo(p.scheda, p.nome) + '<span class="corpo"><span class="t1">' + esc(p.nome) + '</span><span class="t2">' + esc(p.serie) + '</span></span></button>';
-  }).join('') : c.q.length >= 2 ? '<p class="nota">Niente nel Listone con queste parole.</p>' : '';
+  }).join('') : c.q.length >= 2 ? '<p class="nota">Niente nel Listone con queste parole.</p>' : '');
 }
 function tipoCollega(b) {
   S.cg.tipo = b.getAttribute('data-t');
