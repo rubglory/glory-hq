@@ -76,7 +76,7 @@ h2.sez .dx { margin-left: auto; font-size: 14px; font-weight: 400; font-stretch:
 .voce .t2 { display: block; font-size: 14px; line-height: 18px; color: var(--tenue); margin-top: 2px; }
 .voce .t2.rosso { color: var(--urgente); }
 .voce .chev { color: var(--tenue); }
-.evento { display: flex; align-items: center; gap: 12px; padding: 0 16px 10px; }
+.evento { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 8px 16px; border: 0; background: none; color: inherit; text-align: left; }
 .evento .t { flex: 1; font-size: 15px; line-height: 20px; }
 .evento .ora { font-size: 14px; color: var(--tenue); }
 .tutto-ok { padding: 14px 16px 18px; border-bottom: 1px solid var(--riga); color: var(--tenue); font-size: 15px; line-height: 21px; }
@@ -112,7 +112,9 @@ h2.sez .dx { margin-left: auto; font-size: 14px; font-weight: 400; font-stretch:
 /* Oggi: sotto-sezioni */
 .blocco-t { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 16px; min-height: 44px; font-size: 17px; line-height: 22px; }
 .blocco-t .conta { color: var(--spia); }
-/* Ultimi movimenti: segno in un quadrato (entrati o usciti), foto del personaggio se c'è */
+/* Ultimi movimenti: sopra la foto un segno piccolo, entrati o usciti */
+.con-segno { position: relative; display: inline-flex; flex: none; } .con-segno > .segno { position: absolute; left: -6px; top: -6px; width: 20px; height: 20px; box-shadow: 0 0 0 2px var(--fondo); z-index: 2; } .con-segno > .segno svg { width: 14px; height: 14px; stroke-width: 3.6; }
+.con-segno .bollo-tipo { top: auto; bottom: -5px; }
 .mini.pers { color: var(--medio); }
 .mini.pers > * { grid-area: 1 / 1; }
 .mini.pers svg { width: 22px; height: 22px; }
@@ -150,9 +152,13 @@ td > .mini.pic, td > .fr > .mini.pic { display: inline-grid; vertical-align: mid
 .azioni { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 .card .art { display: flex; gap: 10px; align-items: center; padding: 8px 0 0; font-size: 14px; }
 .card .art + .art { border-top: 1px solid var(--riga); margin-top: 8px; }
-.mini-pila { display: flex; flex: none; }
-.mini-pila .mini + .mini { margin-left: -14px; }
-@media (max-width: 899px) { .riga-conti .mini-pila .mini + .mini { margin-left: -36px; } }   /* il nome resta leggibile */
+/* più articoli: fotine() in app.js. «+N» in basso a destra, il quadratino del sito e il bollo della carta gli lasciano il posto */
+.fotine { position: relative; display: inline-flex; flex: none; cursor: zoom-in; }
+.fotine > * + :not(.altre) { margin-left: -18px; }
+.fotine.due > .mini.g, .fotine.due > * > .mini.g { width: 56px; height: 56px; } .fotine.tre > .mini.g, .fotine.tre > * > .mini.g { width: 48px; height: 48px; }
+.fotine > .altre { position: absolute; right: -6px; bottom: -6px; z-index: 2; min-width: 26px; padding: 0 5px; border-radius: 8px; background: var(--chiaro); color: var(--su-chiaro); font-size: 14px; line-height: 20px; font-weight: 750; font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 0 0 2px var(--fondo); }
+.fotine .bollo-carta { right: auto; left: -4px; }
+.con-sito:has(.altre) > .sito-q { right: auto; left: -8px; } .con-sito:has(.altre) .fotine .bollo-carta { left: auto; right: -4px; bottom: auto; top: -4px; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border: 0; background: var(--ambra); color: var(--su-ambra); font-size: 16px; font-weight: 650; text-decoration: none; }
 .btn:disabled { opacity: .45; }
@@ -421,7 +427,7 @@ html[data-tema="chiaro"] .sito-b { box-shadow: inset 0 0 0 1px var(--bordo); }
 .riga-conti .imp { flex: none; display: block; min-height: 0; padding: 0; border: 0; text-align: right; font-variant-numeric: tabular-nums; } .riga-conti .corpo { flex: 1; min-width: 0; }
 .riga-conti .imp b { display: block; font-size: 17px; line-height: 21px; font-weight: 700; } .riga-conti .imp span { font-size: 14px; line-height: 18px; font-weight: 600; }
 .imp.verde, .somme .verde, .reg-tab .verde { color: var(--verde); } .imp.rosso, .somme .rosso, .reg-tab .rosso { color: var(--urgente); } .imp.blu, .somme .blu, .reg-tab .blu { color: var(--blu); }
-.reg-tab td.tipo { white-space: nowrap; } .reg-tab td.tipo .mini { display: inline-grid; vertical-align: middle; } .reg-tab td.tipo .mini-pila { display: inline-flex; vertical-align: middle; margin-right: 8px; } .reg-tab td.tipo > span:last-of-type { margin-left: 8px; }
+.reg-tab td.tipo { white-space: nowrap; } .reg-tab td.tipo .mini { display: inline-grid; vertical-align: middle; } .reg-tab td.tipo .fotine { vertical-align: middle; margin-right: 8px; } .reg-tab td.tipo > span:last-of-type { margin-left: 8px; }
 .giorno { margin: 0; padding: 16px 16px 4px; font-size: 14px; line-height: 18px; font-weight: 600; color: var(--tenue); }
 .mese-conti { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; font-size: 16px; } .mese-conti b { font-weight: 600; }
 .somme { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; padding: 8px 16px 14px; border-bottom: 1px solid var(--riga); }
@@ -478,6 +484,7 @@ body:has(.dock) .toast { bottom: calc(210px + var(--safe-b)); } body:has(.dock) 
 .pm-piu small { display: block; color: var(--tenue); }
 
 /* vendita aperta da una notifica (dalla 2026-12-25.11) */
+.stor-tab tr.trovata td, .veb-tab tr.trovata td { background: var(--velo-spia); } .voce.trovata { background: var(--velo-spia); box-shadow: inset 3px 0 0 var(--spia); }
 .card.trovata { outline: 2px solid var(--spia); outline-offset: 2px; }
 
 /* Da ricomprare (dalla 2026-12-25.10) */
@@ -488,6 +495,7 @@ body:has(.dock) .toast { bottom: calc(210px + var(--safe-b)); } body:has(.dock) 
 .voce.portare { gap: 12px; }
 .voce.portare.on { background: var(--velo-spia); }
 .voce.portare .corpo { cursor: pointer; }
+.prato-prima { border-bottom: 1px solid var(--riga); } .prato-prima .azioni { padding: 0 16px 16px; }
 .da-portare { display: flex; flex-direction: column; align-items: center; flex: none; font-size: 14px; color: var(--tenue); line-height: 1.1; }
 .da-portare b { font-size: 23px; line-height: 27px; color: var(--spia); }
 .passo-mini { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -527,10 +535,15 @@ main:has(.barra-roma) { padding-bottom: calc(160px + var(--safe-b)); }
 .carta-gira img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; backface-visibility: hidden; filter: drop-shadow(0 3px 8px rgba(0,0,0,.35)); }
 .carta-gira .dietro { transform: rotateY(180deg); }
 .carta-gira .bollo-tipo { left: 50%; top: auto; bottom: -6px; transform: translateX(-50%); padding: 2px 8px; font-size: 14px; line-height: 18px; }
-.mini-pila .con-carta + .mini, .mini-pila .mini + .con-carta, .mini-pila .con-carta + .con-carta { margin-left: -14px; }
 .bollo-carta { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: #7c3aed; color: #fff;
   font-size: 11px; line-height: 12px; font-weight: 700; font-style: normal; text-align: center; border: 2px solid var(--fondo); }
-.cella-pz { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.cella-pz { display: flex; align-items: center; gap: 10px; min-height: 32px; } .stor-tab .cella-pz { white-space: nowrap; }
+.dove-pz { flex: none; margin-left: auto; text-align: right; font-weight: 600; } .dove-pz > span { display: block; } .stor-tab .dove-pz { margin-left: 0; } .stor-tab .dove-pz > span { display: inline; margin-right: 8px; } .dove-pz .verde { color: var(--verde); } .dove-pz .rosso { color: var(--urgente); }
+/* nome e serie di un pezzo certo: portano al Magazzino. Affiancati, e vanno a capo solo se non ci stanno */
+.nome-pz { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 12px; min-width: 0; font-size: 16px; line-height: 20px; font-weight: 600; }
+.vai-pz { position: relative; display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; text-decoration: underline dotted 1px; text-underline-offset: 4px; text-decoration-color: var(--tenue); overflow-wrap: anywhere; }
+.nome-pz .vai-pz { min-height: 28px; } .nome-pz > :last-child:not(:first-child):not(.dopo) { font-size: 14px; font-weight: 400; color: var(--tenue); } .nome-pz .dopo { margin-left: -6px; } .prev-riga .c .nome-pz { display: inline-flex; font-size: 16px; color: var(--testo); }
+.righe-pz .nome-pz { font-size: 15px; }
 .cella-pz + .cella-pz { margin-top: 4px; }
 .reg-tab .cella-pz .eb { margin-left: 4px; }
 .righe-pz { font-size: 14px; margin-top: 8px; }
@@ -621,12 +634,9 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .mini.sito { font-weight: 600; font-size: 10.5px; }   /* senza foto: il nome del sito, e il quadratino col logo non serve */
 .mini.sito.m { font-size: 9.5px; } .pk .card .mini.sito { font-size: 15px; }
 .con-sito:has(.mini.sito):not(:has(.mini img)) > .sito-q { display: none; }
-.pk .card .mini-pila:not(.una) .mini.g { width: 56px; height: 56px; }   /* lotto con più foto: il titolo resta leggibile */
-.mini-pila .altre { align-self: flex-end; margin-left: -20px; z-index: 1; padding: 2px 6px; border-radius: 9px; background: var(--pannello); color: var(--testo); font-size: 12px; }
-.mini-pila.tre .mini.g, .pk .card .mini-pila.tre:not(.una) .mini.g { width: 48px; height: 48px; } .mini-pila.tre .mini + .mini { margin-left: -18px; } .mini-pila.tre .altre { align-self: flex-start; }
-.con-num { position: relative; display: inline-flex; } .con-num .num { position: absolute; left: -6px; top: -6px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 9px; background: var(--ambra); color: var(--su-ambra); font-size: 18px; line-height: 28px; font-weight: 800; text-align: center; }
+.pk .card .fotine.due .mini.g { width: 56px; height: 56px; } .pk .card .fotine.tre .mini.g { width: 48px; height: 48px; }   /* lotto con più foto: il titolo resta leggibile */
 .nomi { margin: 4px 0; padding: 0; list-style: none; } .nomi li { padding: 3px 0; font-size: 14px; line-height: 18px; overflow-wrap: anywhere; } .nomi li + li { border-top: 1px solid var(--riga); }
-.foto-grandi { display: grid; gap: 12px; }
+.foto-grandi { display: grid; gap: 12px; } .foto-grandi figure { margin: 0; } .foto-grandi figcaption { padding: 6px 0 2px; font-size: 14px; line-height: 19px; color: var(--medio); }
 .mini.mia img { object-position: 50% 25%; }   /* schermata di un annuncio: la foto dell'articolo sta in alto */
 #fotoAnte { margin-top: 12px; } #fotoAnte img { max-height: 38vh; object-fit: contain; }
 .btn2.foto-si { color: var(--ambra); }
@@ -700,8 +710,9 @@ button.voce:active, a.voce:active, .reg-tab tr[onclick]:active { background: var
 :where(.btn, .btn2.pieno, .fab):focus-visible { outline: 0; box-shadow: inset 0 0 0 3px var(--su-ambra), inset 0 0 0 5px #fff; }   /* l'angolo tagliato taglierebbe un anello esterno */
 /* Area di tocco di almeno 48 px: si allarga senza cambiare quello che si vede. Le righe di bottoni bassi si staccano quanto basta perché due aree non si sovrappongano */
 @media not ((hover: hover) and (pointer: fine)) {
-  .icona, .btn2, .btn-testo, .chip, .schede button, .seg button, .opz, .pill-b, .frase, .spunta, .arr button, .passo-mini button, .periodo button, .periodo-mini button, .stato-sis, .avv, summary, .riga-spunta, .zoom { position: relative; }
-  .icona::after, .btn2::after, .btn-testo::after, .chip::after, .schede button::after, .seg button::after, .opz::after, .pill-b::after, .frase::after, .spunta::after, .arr button::after, .passo-mini button::after, .periodo button::after, .periodo-mini button::after, .stato-sis::after, .avv::after, summary::after, .riga-spunta::after, .interr::before, .zoom::after {
+  .icona, .btn2, .btn-testo, .chip, .schede button, .seg button, .opz, .pill-b, .frase, .spunta, .arr button, .passo-mini button, .periodo button, .periodo-mini button, .stato-sis, .avv, summary, .riga-spunta, .zoom, .vai-pz { position: relative; }
+  .nome-pz { row-gap: 20px; } .cella-pz { min-height: 48px; } td:has(.vai-pz) { height: 48px; }
+  .icona::after, .btn2::after, .btn-testo::after, .chip::after, .schede button::after, .seg button::after, .opz::after, .pill-b::after, .frase::after, .spunta::after, .arr button::after, .passo-mini button::after, .periodo button::after, .periodo-mini button::after, .stato-sis::after, .avv::after, summary::after, .riga-spunta::after, .interr::before, .zoom::after, .vai-pz::after {
     content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 48px); height: max(100%, 48px); transform: translate(-50%, -50%); }
   .schede button, .seg button { height: 48px; } .testa .schede { margin-top: 2px; }
   .chips { row-gap: 10px; } .filtri-mag { row-gap: 14px; }

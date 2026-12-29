@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2027-01-03.8';
+var VERSIONE_APP = '2027-01-03.9';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2027-01-03.3', dati: '2027-01-03.8' };   // 27-01-03.8: viaggio con tempo e mini, viaggioTitolo, viaggioCerca · 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2027-01-03.9', dati: '2027-01-03.8' };   // api 27-01-03.9: portarePrato, inCollezione, pezzi in oggi, dove nello storico · 27-01-03.8: viaggio con tempo e mini, viaggioTitolo, viaggioCerca · 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -277,6 +277,25 @@ function mini(nome, foto, popolo, cls, riserva) {
   return '<span class="mini' + (cls ? ' ' + cls : '') + (foto && foto === arch ? ' arch' : '') + '" style="--c:' + coloreDi(popolo) + '">' +
     (foto ? '<img src="' + esc(foto) + '"' + (arch && arch !== foto ? ' data-arch="' + esc(arch) + '"' : '') + ' alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' : '') + esc(iniziali(nome)) + '</span>';
 }
+/** Una o più miniature, uguali in tutta l'app (dalla 2027-01-03.9). È l'unica che può metterne insieme più di una (.claude/rules/app.md, run_app lo controlla).
+ * l: miniature già pronte. o: { n: quanti articoli sono, anche se le foto sono meno; aperta: scheda aperta, fino a 3 foto e poi «+N», se no la prima con «+N»;
+ * nomi: degli articoli; tutte: [[foto, nome]] per la galleria, se si sa quale foto è di chi; titolo: della galleria } */
+function fotine(l, o) {
+  o = o || {}; var nomi = o.nomi || [], n = Math.max(o.n || 1, l.length), v = l.slice(0, o.aperta ? 3 : 1), via = n - v.length;
+  if (n < 2) return l[0] || '';
+  var src = function (h) { var m = h.match(/<img src="([^"]*)"/); return m ? m[1] : ''; }, uno = l.length >= nomi.length;   // meno foto che nomi: prima le foto, poi i nomi
+  var g = o.tutte && o.tutte.some(function (x) { return x[0]; }) ? o.tutte.map(function (x) { return [esc(x[0]), esc(x[1])]; }) :
+    l.map(function (h, i) { return [src(h), uno ? esc(nomi[i]) : '']; }).concat(uno ? [] : nomi.map(function (t) { return ['', esc(t)]; }));
+  return '<span class="fotine' + (v.length > 2 ? ' tre' : v.length > 1 ? ' due' : '') + '" data-nome="' + esc(o.titolo || n + ' articoli') + '" data-foti="' + esc(JSON.stringify(g)) + '">' + v.join('') +
+    (via ? '<b class="altre" role="img" aria-label="e ' + (via === 1 ? 'un altro articolo' : 'altri ' + via + ' articoli') + '">+' + via + '</b>' : '') + '</span>';
+}
+// toccando la foto di più articoli si vedono tutte, anche se la riga apre altro; con una foto sola il tocco resta della riga
+document.addEventListener('click', function (e) {
+  var f = e.target.closest && e.target.closest('.fotine'); if (!f || f.closest('.zoom')) return;
+  e.preventDefault(); e.stopPropagation(); ingrandisci(f);
+}, true);
+/** «Set di 8 articoli», «Lotto da 5 pezzi»: il numero, solo se è scritto */
+function numeroScritto(t) { var m = String(t || '').match(/\b(?:lotto|set) (?:di|da) (\d{1,2}) (?:articoli|pezzi|gormiti)\b/i); return m ? Number(m[1]) : 0; }
 // ---------- Foto dei pezzi (dalla 2026-12-23.8) ----------
 // Archivio (G1/H7, dalla 2026-12-24.24): le foto stanno sul Drive di Ruben, le dà il Listone con la chiave (fotoIndice, fotoPacco) e
 // restano nella memoria "foto" del dispositivo (fotoPrepara). Vale come riserva: prima eBay o l'email.
@@ -402,14 +421,20 @@ function cartaPezzo(p) {
   if (!f && !w) return '';
   return '<div class="carte-pz">' + (f ? una(f, /metallic/i.test(p.nome) ? '*metal' : '') : '') + (w ? una(w, 'B/W, errore di stampa') : '') + '</div>';
 }
+/** pezzo del Listone di una riga del preventivo, solo se è uno: quello scelto (se non è stato cambiato) o l'unico con quel nome e quella serie */
+function pezzoPreventivo(r) {
+  var L = listoneLocale(), n = norm(r.nome.replace(/\s*\((carta|carta \+ personaggio|b\/w, errore di stampa|errore di stampa)\)|\s*×\s*\d+\s*$/gi, ''));
+  var l = L ? L.pezzi.filter(function (p) { return p.serie === r.serie && norm(p.nome) === n; }) : [], s = l.filter(function (p) { return p.scheda === r.scheda && p.row === r.row; });
+  return l.length === 1 ? l[0] : s[0] || null;
+}
 /** riga di un preventivo: personaggio, carta o tutti e due. Il nome è come lo scrive Preventivi.gs: «Noctis (carta) ×2» */
-function miniPreventivo(r) {
-  var carta = /\(carta\b/i.test(r.nome), tutti = /\(carta \+ personaggio\)/i.test(r.nome), n = norm(r.nome.replace(/\s*\((carta|carta \+ personaggio|b\/w, errore di stampa|errore di stampa)\)|\s*×\s*\d+\s*$/gi, ''));
-  var L = listoneLocale(), l = L ? L.pezzi.filter(function (p) { return p.serie === r.serie && norm(p.nome) === n; }) : [], p = l.length === 1 ? l[0] : null;
+function miniPreventivo(r) { return fotine(fotoPreventivo(r), { nomi: ['Personaggio', 'Carta'], titolo: r.nome }); }
+function fotoPreventivo(r) {
+  var carta = /\(carta\b/i.test(r.nome), tutti = /\(carta \+ personaggio\)/i.test(r.nome), p = pezzoPreventivo(r);
   var pers = function () { return p ? miniPezzo(p.scheda, p.nome, { popolo: p.popolo }) : miniPezzo('', r.nome, { titolo: 'gormiti ' + r.nome + ' ' + r.serie }); };
-  if (!carta) return pers();
+  if (!carta) return [pers()];
   var c = p && fotoArchivio(p.scheda, p.nome, true, p.popolo, fotoBw(r.nome)) ? miniPezzo(p.scheda, p.nome, { popolo: p.popolo, carta: true, bw: fotoBw(r.nome) }) : '<span class="mini" style="font-size:10px;background:#44403c">CARTA</span>';
-  return tutti && p ? '<span class="mini-pila">' + pers() + c + '</span>' : c;
+  return tutti && p ? [pers(), c] : [c];
 }
 /** foto eBay delle righe d'ordine (Vendite eBay, Da spedire): ricordate sul dispositivo, chieste alla porta 20 per volta e in sottofondo */
 var FOTO_EBAY = null;
@@ -727,14 +752,39 @@ function instrada() {
   if (S.vista !== h.vista || S.sotto !== h.sotto) S.armato = S.fotoDopo = null;   // fotoDopo: la riga «Registrato: …» vale solo finché si resta lì
   var qui = h.vista + '/' + h.sotto, cambia = S.schermata && S.schermata !== qui && !(S.vista === h.vista && CON_SCHEDE.test(h.vista));
   if (cambia) S.punti[S.schermata] = window.scrollY;
+  if (cambia && !S.torna) { S.riga = S.vaiRiga = S.rigaNuova || null; S.rigaNuova = null; }   // riga evidenziata: apriMovimento()
   S.vista = h.vista; S.sotto = h.sotto; scordaErrori();
   disegna();
   if (cambia) window.scrollTo(0, S.torna && S.punti[qui] || 0);   // tornando si ritrova il punto in cui si era
 }
+/* Da un pezzo al Magazzino, o una finestra sopra un'altra (dalla 2027-01-03.9): dov'eri (punto, ricerca, finestra aperta così com'è) resta in DIETRO, col numero scritto
+ * nella voce della cronologia che si lascia; «Indietro» ci torna e lo rimette. Dopo una ricarica della pagina non c'è più: si torna solo alla schermata */
+var DIETRO = {}, nDietro = 0, DI_FINESTRA = ['foglio', 'prop', 'postaPezzi', 'regAnt', 'registra', 'reg', 'rigaConti', 'vebAperta', 'cg'], DI_MAG = ['cerca', 'filtroMag', 'cercaRis', 'apertoPezzo', 'magQ', 'magMax', 'riga'];
+function prendiS(l) { var x = {}; l.forEach(function (c) { x[c] = S[c]; }); return x; }
+function metteDaParte() {
+  var f = document.getElementById('foglio'), c = f.querySelector('.f-corpo'), x = { y: window.scrollY, mag: prendiS(DI_MAG) };
+  if (fogloAperto()) { x.finestra = prendiS(DI_FINESTRA); x.su = [f.scrollTop, c ? c.scrollTop : 0]; x.fuoco = document.activeElement; x.nodi = Array.prototype.slice.call(f.childNodes); f.replaceChildren(); chiudiFoglio(true); }
+  DIETRO[++nDietro] = x; history.replaceState(Object.assign({}, history.state, { dietro: nDietro }), '');
+}
+function riprendi(x) {
+  Object.assign(S, x.mag); S.torna = true; instrada(); S.torna = false; window.scrollTo(0, x.y);
+  if (!x.nodi) return;
+  var f = document.getElementById('foglio'), c; f.replaceChildren.apply(f, x.nodi); Object.assign(S, x.finestra);
+  document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden'; riblocca();
+  f.scrollTop = x.su[0]; if ((c = f.querySelector('.f-corpo'))) c.scrollTop = x.su[1]; if (x.fuoco && x.fuoco.isConnected) x.fuoco.focus({ preventScroll: true });
+}
+/** il Magazzino con la ricerca su un pezzo (nome e serie) o su tutta la serie: la stessa S.cerca di quando si scrive */
+function alMagazzino(scheda, serie, nome) {
+  if (tTorna) return;
+  metteDaParte();
+  S.cerca = (nome ? nome + ' ' : '') + serieIntera(scheda, serie); S.filtroMag = 'tutti'; S.cercaRis = null; S.apertoPezzo = 0;
+  history.pushState({ v: (history.state.v || 0) + 1 }, '', '#magazzino'); instrada(); window.scrollTo(0, 0);
+}
 window.addEventListener('popstate', function () {
   var p = poi; clearTimeout(tTorna); tTorna = poi = null;
-  var era = fogloAperto(), h = leggiHash(); if (era) chiudiFoglio(true);
+  var era = fogloAperto(), h = leggiHash(), nd = (history.state || {}).dietro, d = DIETRO[nd]; if (era) chiudiFoglio(true);
   if (p && p !== location.hash) { p = p.slice(1).split('/'); vai(p[0], p.slice(1).join('/')); return; }
+  if (d) { delete DIETRO[nd]; riprendi(d); return; }
   if (era && h.vista === S.vista && h.sotto === S.sotto) return;   // indirizzo diverso: è il tocco su una notifica
   S.torna = true; instrada(); S.torna = false;
 });
@@ -922,9 +972,7 @@ function vOggi() {
   h += blocco('Da fare adesso', nFare ? '<span class="conta"' + (S.contati ? ' data-cifre="fare"' : '') + '>' + nFare + '</span>' : '', '',
     righe || '<div class="tutto-ok">Niente che aspetti te. ' + (sp && !nPac ? 'Nessun pacco da spedire.' : '') + '</div>');
   if (o.eventi && o.eventi.length) {
-    h += blocco('Successo da poco', '', 'calmo', o.eventi.map(function (e) {
-      return '<div class="evento">' + iconaEvento(e) + '<span class="t">' + esc(e.testo) + '</span><span class="ora">' + oraDi(e.t) + '</span></div>';
-    }).join(''));
+    h += blocco('Successo da poco', '', 'calmo', o.eventi.map(movimentoOggi).join(''));
   }
   return h;
 }
@@ -963,22 +1011,32 @@ function soldiOggi(co) {
   var v = function (n, t) { return '<div><b>' + n + '</b><span>' + t + '</span></div>'; };
   return '<section class="soldi-oggi">' + v(euroTondo((co.incassi || 0) + (co.rimborsi || 0)), 'incassati a ' + esc(String(co.meseNome).toLowerCase()) + (co.finoAl ? ', fino al ' + Number(co.finoAl.split('/')[0]) : '')) + v(euroTondo(co.netto != null ? co.netto : co.nettoVendite), 'netto') + v(co.vendite, co.vendite === 1 ? 'vendita' : 'vendite') + '</section>';
 }
-/** + entrato, − uscito (vendite eBay comprese, che hanno anche la foto) */
+/** Ultimi movimenti, telefono e PC: le miniature dei pezzi con sopra + (entrato) o − (uscito). La riga apre lo Storico su quel movimento; le vendite eBay, che lì non ci sono, Vendite eBay */
 function movimentoOggi(e) {
-  var piu = e.tipo === 'arrivo';
-  return '<div class="evento"><span class="segno ' + (piu ? 'piu' : 'meno') + '" role="img" aria-label="' + (piu ? 'Entrati' : 'Usciti') + '">' + (piu ? ICO.piu : ICO.meno) + '</span><span class="t">' + esc(e.testo) + '</span>' + (/^(arrivo|vendita)$/.test(e.tipo) ? '' : iconaEvento(e)) + '<span class="ora">' + oraDi(e.t) + '</span></div>';
+  var s = e.tipo === 'ebay' ? -1 : e.segno === undefined ? (e.tipo === 'arrivo' ? 1 : -1) : e.segno, pz = e.pz || [], vai = e.id || e.ordine;   // 0: portati a Roma, correzioni
+  var foto = pz.length ? fotine(pz.map(function (y) { return miniPezzo(y[0], y[1], { carta: y[2] === 'carta', cls: 'm' }); }), { n: e.n, nomi: pz.map(function (y) { return y[1] + (y[2] ? ' (carta)' : ''); }), titolo: e.testo }) : miniEvento(e);
+  var h = '<span class="con-segno">' + foto + (s ? '<span class="segno ' + (s > 0 ? 'piu' : 'meno') + '" role="img" aria-label="' + (s > 0 ? 'Entrati' : 'Usciti') + '">' + (s > 0 ? ICO.piu : ICO.meno) + '</span>' : '') + '</span><span class="t">' + esc(e.testo) + '</span><span class="ora">' + oraDi(e.t) + '</span>';
+  return vai ? '<button type="button" class="evento" onclick="apriMovimento(\'' + escJs(vai) + '\',' + !e.id + ')">' + h + '</button>' : '<div class="evento">' + h + '</div>';
 }
+/** apre Storico (o Vendite eBay) su quella riga, evidenziata: ci porta segnaRiga() appena è nella lista */
+function apriMovimento(id, ebay) {
+  S.rigaNuova = id;
+  if (ebay) { S.veb = { q: '', mese: '', solo: false }; vebCambiate(); } else { S.stor = { q: '' }; dimentica('storico'); }
+  vai('magazzino', ebay ? 'ebay' : 'storico');
+}
+function segnaRiga() {
+  if (S.vaiRiga) setTimeout(function () { var e = S.vaiRiga && document.querySelector('#vista .trovata[data-riga]'); if (e) { S.vaiRiga = null; e.scrollIntoView({ block: 'center' }); } }, 0);
+}
+/** la riga da evidenziare: attributi e classe */
+function diRiga(id, cls) { var si = S.riga && S.riga === id; return ' data-riga="' + esc(id) + '"' + (cls || si ? ' class="' + [cls, si ? 'trovata' : ''].filter(Boolean).join(' ') + '"' : '') + (si ? ' aria-current="true"' : ''); }
 /** sotto-sezione di Oggi: titolo ben visibile + riquadro */
 function blocco(titolo, extra, cls, corpo) {
   return '<section class="blocco' + (cls ? ' ' + cls : '') + '"><h2 class="blocco-t">' + esc(titolo) + (extra || '') + '</h2><div class="blocco-c">' + corpo + '</div></section>';
 }
-/** Successo da poco: vendita eBay = foto del personaggio (quella che la Contabilità ha preso da eBay), mai una lettera;
- *  arrivo = "+" verde, vendita scalata = "−" rossa, in un cerchio: forma e segno diversi dalla foto, impossibili da confondere */
-function iconaEvento(e) {
-  if (e.tipo === 'arrivo') return '<span class="segno piu" role="img" aria-label="Arrivo">' + ICO.piu + '</span>';
-  if (e.tipo === 'vendita') return '<span class="segno meno" role="img" aria-label="Vendita">' + ICO.meno + '</span>';
+/** vendita eBay: foto del personaggio (quella che la Contabilità ha preso da eBay), mai una lettera */
+function miniEvento(e) {
   var arch = e.scheda ? fotoArchivio(e.scheda, e.nome) : fotoArchivio('', e.titolo), foto = e.foto || arch;
-  return '<span class="mini pers' + (foto && foto === arch ? ' arch' : '') + '" role="img" aria-label="' + esc(e.nome || 'Personaggio') + '">' + ICO.pers +
+  return '<span class="mini m pers' + (foto && foto === arch ? ' arch' : '') + '" role="img" aria-label="' + esc(e.nome || 'Personaggio') + '">' + ICO.pers +
     (foto ? '<img src="' + esc(foto) + '"' + (arch && arch !== foto ? ' data-arch="' + esc(arch) + '"' : '') + ' alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' : '') + '</span>';
 }
 function riga(href, n, col, t1, t2, rosso, nome) {   // nome: per i numeri a scatto, se la pagina è la stessa di un'altra riga
@@ -1013,7 +1071,7 @@ function leggiPacchi() { return CFG.conta ? dato('pacchi', function () { return 
 function tuttiPacchi(sp, pk, oggi) {
   var tutte = sp ? cartePacchiEbay(sp, oggi) : [];
   (pk ? pk.lista : []).forEach(function (p) {
-    var x = pacchettoTempi(p), c = { id: p.id, entro: p.entro, html: cartaPacco(p), foto: miniSito(p.conto, lotto(p).n ? '' : p.titolo, fotoDove(p) && fotoMia(fotoDove(p)) || p.foto, 'm'), nome: lotto(p).titolo, sito: p.conto, prezzo: p.prezzo, breve: x.inRitardo ? 'in ritardo' : x.entroTesto, col: x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '' }, i = 0;
+    var x = pacchettoTempi(p), c = { id: p.id, entro: p.entro, html: cartaPacco(p), foto: fotoPacco(p, 'm'), nome: lotto(p).titolo, sito: p.conto, prezzo: p.prezzo, breve: x.inRitardo ? 'in ritardo' : x.entroTesto, col: x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '' }, i = 0;
     while (i < tutte.length && !prima(c, tutte[i])) i++; tutte.splice(i, 0, c);
   });
   return tutte;
@@ -1031,16 +1089,15 @@ function vSpedire() {
   var tutte = tuttiPacchi(sp, pk);
   h += tutte.length ? tutte.map(function (c) { return c.html; }).join('') : sp && (pk || !CFG.conta) ? '<div class="vuoto"><b>Nessun pacco da spedire</b>Quando arriva un ordine pagato lo trovi qui.</div>' : '';
   if (pk && pk.spediti.length) h += '<h2 class="sez">Segnati spediti</h2>' + pk.spediti.map(function (p) {
-    return '<div class="card" id="sp-' + esc(p.id) + '" data-pacco="' + esc(p.id) + '">' + lotto(p).html + '<div class="det">' + esc(p.conto) + ', spedito ' + (giornoDiff(new Date(p.spedito)) === 0 ? 'oggi alle ' + parti(new Date(p.spedito)).ora : quandoGiorno(p.spedito)) + '</div>' +
+    return '<div class="card" id="sp-' + esc(p.id) + '" data-pacco="' + esc(p.id) + '">' + conFotoPacco(p, lotto(p).html + '<div class="det">' + esc(p.conto) + ', spedito ' + (giornoDiff(new Date(p.spedito)) === 0 ? 'oggi alle ' + parti(new Date(p.spedito)).ora : quandoGiorno(p.spedito)) + '</div>') +
       '<div class="azioni"><button class="btn2" onclick="paccoSpedito(\'' + escJs(p.id) + '\',this,true)">Rimetti da spedire</button></div></div>';
   }).join('');
   return h;
 }
 /** testa di una scheda con la miniatura a sinistra, come per gli ordini eBay */
 /** riga del Registro: il pezzo se è uno, fino a tre foto se è un lotto con i nomi scritti, se no l'iniziale */
-function miniRegistro(d) {
-  var l = fotoLotto(d); if (l.length < 2) return miniPezzo('', d, { titolo: 'gormiti ' + d });
-  return '<span class="mini-pila">' + l.slice(0, 3).map(function (f) { return mini(d, f, ''); }).join('') + '</span>';
+function miniRegistro(d, cls, aperta) {
+  var l = fotoLotto(d); return fotine(l.length < 2 ? [miniPezzo('', d, { titolo: 'gormiti ' + d, cls: cls })] : l.map(function (f) { return mini(d, f, '', cls); }), { n: numeroScritto(d), aperta: aperta, titolo: d });
 }
 /** ordine con più articoli (dalla 2027-01-03.5): titolo, elenco dei nomi e numero, uguali in tutte le schede. x: { nArticoli, articoli }; t: il titolo se l'articolo è uno solo */
 function lotto(x, t) {
@@ -1048,8 +1105,8 @@ function lotto(x, t) {
   return { n: n, titolo: titolo, nomi: nomi, html: '<div class="tit">' + esc(titolo) + '</div>' + (!n ? '' : nomi.length ? '<ul class="nomi">' + nomi.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>' : '<div class="det">L\'email non dice quali sono</div>') };
 }
 /** vendita dalle email: un articolo solo come sempre, un lotto con le foto dei pacchi */
-function conFotoVendita(x, html) { return lotto(x).n ? conFotoPacco(Object.assign({}, x, { fid: ['P-' + x.id, x.id] }), html) : conFoto(x.titolo, x.foto, html, x.conto); }
-function conFoto(nome, foto, html, dove) { return '<div class="riga">' + conSito(miniPezzo('', nome, { foto: foto, cls: 'g' }), dove) + '<div style="flex:1;min-width:0">' + html + '</div></div>'; }
+function conFotoVendita(x, html) { return conFoto(lotto(x).n ? fotoPacco(Object.assign({}, x, { fid: ['P-' + x.id, x.id] }), 'g', true) : miniPezzo('', x.titolo, { foto: x.foto, cls: 'g' }), html, x.conto, lotto(x).titolo); }
+function conFoto(foto, html, dove, nome) { return '<div class="riga">' + conSito(conZoom(nome, foto), dove) + '<div style="flex:1;min-width:0">' + html + '</div></div>'; }
 // ---------- Foto dei pacchi (dalla 2027-01-03.1): foto dell'email, se manca quella dell'archivio, se no il riquadro della piattaforma. Un tocco la ingrandisce ----------
 /** riquadro con il nome del sito; sopra, la foto se c'è. Se la foto non si apre fotoKo la toglie e resta il nome */
 function miniSito(conto, nome, foto, cls) {
@@ -1057,9 +1114,9 @@ function miniSito(conto, nome, foto, cls) {
   return '<span class="mini sito' + (/^blob:/.test(f) ? ' mia' : '') + (cls ? ' ' + cls : '') + (f && f === arch ? ' arch' : '') + '">' +
     (f ? '<img src="' + esc(f) + '"' + (arch && arch !== f ? ' data-arch="' + esc(arch) + '"' : '') + ' alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' : '') + (s ? s[0].replace(/ 2$/, '') : 'Pacco') + '</span>';
 }
-/** bottone che ingrandisce le miniature che contiene; foti: tutte le foto, se sono più di quelle disegnate */
-function conZoom(nome, h, foti) {
-  return h.indexOf('<img') < 0 ? h : '<button type="button" class="zoom" data-nome="' + esc(nome) + '"' + (foti ? ' data-foti="' + esc(JSON.stringify(foti)) + '"' : '') + ' onclick="ingrandisci(this)" aria-label="Ingrandisci la foto">' + h + '</button>';
+/** bottone che ingrandisce la miniatura che contiene, o apre tutte quelle di fotine() */
+function conZoom(nome, h) {
+  return h.indexOf('<img') < 0 ? h : '<button type="button" class="zoom" data-nome="' + esc(nome) + '" onclick="ingrandisci(this)" aria-label="Ingrandisci la foto">' + h + '</button>';
 }
 // ---------- Foto aggiunte da Ruben agli acquisti (dalla 2027-01-03.2): le tiene il Listone su Drive, qui restano nella memoria "foto" del dispositivo come m-<impronta> ----------
 var FOTO_MIE = {}, fotoMieCoda = [], fotoMieGiro = false, fotoMieProva = 0;   // FOTO_MIE: impronta → indirizzo blob, '' se non si riesce a leggere
@@ -1176,24 +1233,31 @@ function bottoneFotoPacco(x) {
   var ho = fotoDove(x); if (x.foto && !ho) return '';
   return btFoto(ho || fotoIds(x)[0], x.titolo, !ho && !x.mini && !fotoArchivio('', x.titolo), ho, x.verso && !(x.nArticoli > 1) ? x.id : '');   // verso: solo i pacchi in viaggio
 }
-/** x: { titolo, conto, foto, foti, ordine o fid, nArticoli }. Fino a tre foto, poi «+N»; un lotto con una foto sola ha sopra il numero degli articoli */
-function conFotoPacco(x, html) {
-  var ho = fotoDove(x), mia = ho && fotoMia(ho); if (mia) x = { titolo: x.titolo, conto: x.conto, foto: mia, nArticoli: x.nArticoli };
-  var l = x.foti && x.foti.length > 1 ? x.foti : null, L = lotto(x);
-  var h = l ? '<span class="mini-pila' + (l.length > 2 ? ' tre' : '') + '">' + l.slice(0, 3).map(function (f) { return miniSito(x.conto, '', f, 'g'); }).join('') + (l.length > 3 ? '<b class="altre">+' + (l.length - 3) + '</b>' : '') + '</span>' : miniSito(x.conto, L.n ? '' : x.titolo, x.foto, 'g');
-  if (x.mini && !x.foto) h = frPacco(x, 'g');
-  if (L.n && !l) h = '<span class="con-num">' + h + '<b class="num" aria-label="' + L.n + ' articoli">' + L.n + '</b></span>';
-  return '<div class="riga">' + conSito(conZoom(L.titolo, h, l), x.conto) + '<div style="flex:1;min-width:0">' + html + '</div></div>';
+/** foto di un pacco, uguale in riga e in scheda. x: { titolo, conto, foto, foti, mini, ordine o fid, nArticoli, articoli } */
+function fotoPacco(x, cls, aperta) {
+  var ho = fotoDove(x), mia = ho && fotoMia(ho), L = lotto(x), l = !mia && x.foti && x.foti.length > 1 ? x.foti : null;
+  return fotine(l ? l.map(function (f) { return miniSito(x.conto, '', f, cls); }) : [!mia && x.mini && !x.foto ? frPacco(x, cls) : miniSito(x.conto, L.n ? '' : x.titolo, mia || x.foto, cls)],
+    { n: L.n, aperta: aperta, nomi: L.nomi, titolo: L.titolo, tutte: mia || !L.n ? null : (x.articoli || []).map(function (a) { return [a.foto || '', a.nome || '']; }) });
 }
+function conFotoPacco(x, html) { return conFoto(fotoPacco(x, 'g', true), html, x.conto, lotto(x).titolo); }
 /** foto del Registro su un pacco (dalla 2027-01-03.8): la porta dice la riga solo se è certa, la miniatura è quella di «Registro e conti» */
 function frPacco(x, cls) {
   var m = x.mini; FR.righe[m.k] = { scheda: m.scheda, riga: m.riga, k: m.k, data: m.data, ha: true, g: 1, pacco: { conto: x.conto, titolo: lotto(x).n ? '' : x.titolo } }; frGuarda(0);
   return '<span class="fr" data-fr="' + esc(m.k) + '" data-cls="' + cls + '">' + frDentro(FR.righe[m.k], cls) + '</span>';
 }
+/** tutte le foto di una miniatura o di fotine(): [[foto, nome]], già pronte per l'HTML */
+function fotoTutte(b) {
+  var f = b.matches('.fotine') ? b : b.querySelector('.fotine'), l = f ? JSON.parse(f.getAttribute('data-foti')) : [], qui = [].map.call(b.querySelectorAll('img'), function (i) { return esc(i.getAttribute('src')); });
+  if (!l.some(function (x) { return x[0]; })) qui.forEach(function (u, i) { if (l[i] && !l[i][1]) l[i][0] = u; else l.unshift([u, '']); });   // foto arrivata dopo il disegno
+  return l.filter(function (x) { return x[0] || x[1]; });
+}
+function fotoGrandi(l) {
+  return l.map(function (x) { return '<figure>' + (x[0] ? '<img src="' + x[0].replace('pictureSize=W320', 'pictureSize=W640').replace(/\/s-l\d+\./, '/s-l500.') + '" alt="' + x[1] + '" referrerpolicy="no-referrer" onerror="fotoGrandeKo(this)">' : '') + (x[1] ? '<figcaption>' + x[1] + (x[0] ? '' : ' (senza foto)') + '</figcaption>' : '') + '</figure>'; }).join('');
+}
 function ingrandisci(b) {
-  var l = [].map.call(b.querySelectorAll('img'), function (i) { return i.getAttribute('src'); }), t = b.getAttribute('data-foti'); if (!l.length) return;   // nessuna si è aperta: c'è solo il riquadro
-  if (t) l = JSON.parse(t);
-  apriFoglio('<div class="foto-grandi">' + l.map(function (f) { return '<img src="' + esc(f.replace('pictureSize=W320', 'pictureSize=W640')) + '" alt="" referrerpolicy="no-referrer" onerror="fotoGrandeKo(this)">'; }).join('') + '</div>', esc(b.getAttribute('data-nome') || 'Foto'));
+  var l = fotoTutte(b), nome = (b.matches('.fotine') ? b : b.querySelector('.fotine') || b).getAttribute('data-nome'); if (!l.length) return;   // nessuna si è aperta: c'è solo il riquadro
+  if (fogloAperto()) metteDaParte();
+  apriFoglio('<div class="foto-grandi">' + fotoGrandi(l) + '</div>', esc(nome || 'Foto'));
 }
 function fotoGrandeKo(i) { var d = document.createElement('div'); d.className = 'nota'; d.textContent = 'Questa foto non si apre più.'; i.replaceWith(d); }
 /** vendita annullata quando il pacco era da spedire: in cima, finché non si tocca «Visto» (dalla 2026-12-24.16) */
@@ -1271,18 +1335,18 @@ function cartePacchiEbay(sp, oggi) {
     var cls = x.inRitardo || x.urgente ? 'rosso' : x.entroTesto === 'domani' ? 'ambra' : '';
     var quando = x.inRitardo ? 'In ritardo: andava spedito ' + x.entroTesto : x.entroTesto ? 'Da spedire entro ' + x.entroTesto : 'Da spedire';
     var art = x.articoli, titolo = art.length === 1 ? art[0].titolo : plur(art.length, 'articolo', 'articoli');
-    var mini1 = function (a, cls) { var h = miniPezzo(a.scheda, a.riga || a.variante || a.titolo, { foto: fotoEbay(a.linea), carta: a.tipo === 'carta', bw: a.tipo === 'carta' && fotoBw(a.variante), cls: cls }); return h.indexOf('<img') < 0 ? miniSito('eBay', '', '', cls) : h; };
-    var pila = conSito(conZoom(titolo, '<span class="mini-pila' + (art.length === 1 ? ' una' : '') + '">' + art.slice(0, 3).map(function (a) { return mini1(a, art.length === 1 ? 'g' : ''); }).join('') + '</span>'), 'eBay');
+    var nomi = art.map(function (a) { return a.riga || a.variante || a.titolo; }), mini1 = function (a, cls) { var h = miniPezzo(a.scheda, a.riga || a.variante || a.titolo, { foto: fotoEbay(a.linea), carta: a.tipo === 'carta', bw: a.tipo === 'carta' && fotoBw(a.variante), cls: cls }); return h.indexOf('<img') < 0 ? miniSito('eBay', '', '', cls) : h; };
+    var foto = function (cls, aperta) { return art.length ? fotine(art.map(function (a) { return mini1(a, cls); }), { aperta: aperta, nomi: nomi, titolo: titolo }) : miniPezzo('', titolo, { cls: cls }); };
     var dett = esc(x.acquirente) + (x.paeseNome ? ' da ' + esc(x.paeseNome) : '') + (x.servizio ? ', ' + esc(x.servizio) : '') + '. Pagato ' + euro(x.pagato);
     casa1 = ''; var righeArt = art.map(function (a) {
       var fatto = a.casa || S.spediti[a.linea];
       var btn = a.riga && a.tipo !== 'carta' ? (fatto ? '<span class="btn2 fatto">' + ICO.ok + 'Da casa</span>' :
         '<button class="btn2" onclick="spedito(\'' + escJs(a.linea) + '\', this)">Spedito da casa</button>') : '';
       if (oggi && art.length === 1) { casa1 = btn; dett = (a.variante ? esc(a.variante) + (a.qta > 1 ? ' ×' + a.qta : '') + '. ' : a.qta > 1 ? a.qta + ' copie. ' : '') + dett; return ''; }
-      return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + '</span>' + btn + '</div>' : '';
+      return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + nomePz(pezzoCerto(a.scheda, a.riga)) + '</span>' + btn + '</div>' : '';
     }).join('');
-    return { id: 'e-' + x.ordine, entro: x.entro, foto: art.length ? mini1(art[0], 'm') : miniPezzo('', titolo, { cls: 'm' }), nome: art.length === 1 ? art[0].riga || art[0].titolo : titolo, sito: 'eBay', prezzo: x.pagato, breve: x.inRitardo ? 'in ritardo' : x.entroTesto || '', col: cls, html: '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + (S.trovata === x.ordine ? ' trovata' : '') + '" data-ordine="' + esc(x.ordine) + '"><div class="riga">' + pila + '<div style="flex:1;min-width:0"><div class="quando ' + cls + '">' + esc(quando) + '</div>' +
-      '<div class="tit">' + esc(titolo) + '</div><div class="det">' + dett + '</div></div></div>' + righeArt +
+    return { id: 'e-' + x.ordine, entro: x.entro, foto: foto('m'), nome: art.length === 1 ? art[0].riga || art[0].titolo : titolo, sito: 'eBay', prezzo: x.pagato, breve: x.inRitardo ? 'in ritardo' : x.entroTesto || '', col: cls, html: '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + (S.trovata === x.ordine ? ' trovata' : '') + '" data-ordine="' + esc(x.ordine) + '">' + conFoto(foto('g', true), '<div class="quando ' + cls + '">' + esc(quando) + '</div>' +
+      '<div class="tit">' + esc(titolo) + '</div>' + (art.length === 1 ? nomePz(pezzoCerto(art[0].scheda, art[0].riga)) : '') + '<div class="det">' + dett + '</div>', 'eBay', titolo) + righeArt +
       '<div class="azioni"><a class="btn2 pieno" href="https://www.ebay.it/sh/ord/details?orderid=' + encodeURIComponent(x.ordine) + '" target="_blank" rel="noopener">Compra etichetta</a>' + casa1 + '</div></div>' };
   });
 }
@@ -1386,7 +1450,7 @@ function domandaPacco(x) {
   var va = function (v) { return ' onclick="viaggioDi(\'' + escJs(x.id) + '\',\'' + escJs(v) + '\',this)"'; };
   return '<div class="domanda"><b>Quale pacco è?</b>' + x.cand.map(function (c) {   // foto, titolo, prezzo e data di ogni ordine possibile
     var L = lotto(c);
-    return '<button class="scelta"' + va(c.id) + '>' + conSito(c.mini ? frPacco(c, 'm') : miniSito(c.conto, L.n ? '' : c.titolo, fotoMia(c.id) || c.foto, 'm'), c.conto) + '<span><b>' + esc(L.titolo) + '</b>' + (L.n ? '<small>' + esc(L.nomi.join(', ') || 'L\'email non dice quali sono') + '</small>' : '') + '<small>' + [esc(c.conto), c.importo == null ? 'prezzo non indicato' : euro(c.importo), giornoPosta(c.data)].filter(String).join(' · ') + '</small></span></button>';
+    return '<button class="scelta"' + va(c.id) + '>' + conSito(fotoPacco(c, 'm'), c.conto) + '<span><b>' + esc(L.titolo) + '</b>' + (L.n ? '<small>' + esc(L.nomi.join(', ') || 'L\'email non dice quali sono') + '</small>' : '') + '<small>' + [esc(c.conto), c.importo == null ? 'prezzo non indicato' : euro(c.importo), giornoPosta(c.data)].filter(String).join(' · ') + '</small></span></button>';
   }).join('') + '<div class="azioni"><button class="btn2"' + va('') + '>Nessuno di questi</button></div></div>';
 }
 function vPacchi() {
@@ -1448,7 +1512,7 @@ function vConferma() {
     }).join('');
 }
 function voceRegistro(o, js) {
-  return '<button class="voce" onclick="' + js + '">' + miniRegistro(o.descrizione) + '<span class="corpo"><span class="t1">' + esc(o.descrizione) + '</span>' +
+  return '<button class="voce" onclick="' + js + '">' + miniRegistro(o.descrizione, 'm') + '<span class="corpo"><span class="t1">' + esc(o.descrizione) + '</span>' +
     '<span class="t2">' + (o.tipo === 'arrivo' ? 'Acquisto · ' : '') + esc(o.data) + (o.marketplace ? ' · ' + esc(o.marketplace) : '') + (o.giaConfermata ? ' · modificata dopo la conferma' : '') + '</span></span>' +
     '<span class="chev">' + ICO.chev + '</span></button>';
 }
@@ -1759,6 +1823,7 @@ function mostraProp(p) {
 function pezzo(x, i, arr) {
   var pers = x.cosa === 'pers', tel = !suPC(), sp = '<button data-k="includi" class="spunta' + (x.includi ? ' on' : '') + '" aria-label="Includi" onclick="setRiga(' + i + ',\'includi\',' + !x.includi + ')">' + ICO.ok + '</button>', certo = x.stato !== 'scegli' && x.stato !== 'errore';
   var foto = function (cls) { return miniPezzo(x.scheda || x.sh || '', x.nome, { carta: !pers, cls: cls, bw: !pers && fotoBw(x.scritto) }); };   // telefono: foto grande a sinistra, spunta sotto la quantità
+  var c = x.stato === 'ok' || x.ok ? pezzoCerto(x.scheda, x.nome, x.serie) : null;
   var h = '<div class="pz' + (tel ? ' tel' : '') + (x.includi ? '' : ' escluso') + '">' + (tel ? certo ? foto('g') : '' : sp) + '<div class="p-corpo">';
   if (x.stato === 'scegli') {
     h += '<div class="nome">' + esc(x.scritto) + '</div><div class="serie">' + esc(x.msg || 'Quale?') + '</div><div class="opzioni">' +
@@ -1768,8 +1833,8 @@ function pezzo(x, i, arr) {
   } else if (x.stato === 'errore') {
     h += '<div class="nome">' + esc(x.scritto) + '</div>';
   } else {
-    h += '<div class="pz-testa">' + (tel ? '' : foto('pic')) + '<div class="nome">' + esc(x.nome) + (!pers && fotoBw(x.scritto) ? ' <span class="eb">B/W, errore di stampa</span>' : '') + (x.signore && pers ? ' <span class="signore">Signore</span>' : '') + '</div></div>' +
-      '<div class="serie">' + esc(x.serie) + ', ' + (pers ? 'personaggio' : 'solo la carta') + (x.rotto ? ', rotto' : x.sigillato ? ', sigillato' : '') + '</div>' +
+    h += '<div class="pz-testa">' + (tel ? '' : foto('pic')) + '<div class="nome">' + dueNomi(c, x.nome, x.serie, (!pers && fotoBw(x.scritto) ? '<span class="eb">B/W, errore di stampa</span>' : '') + (x.signore && pers ? '<span class="signore">Signore</span>' : '')) + '</div></div>' +
+      '<div class="serie">' + (pers ? 'Personaggio' : 'Solo la carta') + (x.rotto ? ', rotto' : x.sigillato ? ', sigillato' : '') + '</div>' +
       (x.scritto && norm(x.scritto) !== norm(x.nome) ? '<div class="scritto">hai scritto "' + esc(x.scritto) + '"</div>' : '');
   }
   if (tel && x.prima && x.dopo) {
@@ -1787,6 +1852,10 @@ function pezzo(x, i, arr) {
   if (tasti) {
     chips += '<button class="pill-b' + (!x.daPrato ? ' on' : '') + '" onclick="setRiga(' + i + ',\'daPrato\',false)">Da Roma</button>' +
       '<button class="pill-b' + (x.daPrato ? ' on' : '') + '" onclick="setRiga(' + i + ',\'daPrato\',true)">Da Prato</button>';
+  }
+  if (arr && x.puoRoma) {   // la prima copia va in collezione (dalla 2027-01-03.9): qui si cambia
+    chips += '<button class="pill-b' + (!x.aRoma ? ' on' : '') + '" aria-pressed="' + !x.aRoma + '" onclick="setRiga(' + i + ',\'aRoma\',false)">In collezione</button>' +
+      '<button class="pill-b' + (x.aRoma ? ' on' : '') + '" aria-pressed="' + !!x.aRoma + '" onclick="setRiga(' + i + ',\'aRoma\',true)">Metti a Roma</button>';
   }
   if (chips && x.includi) h += '<div class="dove">' + chips + '</div>';
   var tog = '';
@@ -1907,7 +1976,7 @@ function vPreventivo() {
   else h += '<div class="prev-testa"><span>Il cliente vede nome, serie e prezzo</span><span>Copie tue</span></div>';
   if (!S.prevMod) h += p.righe.map(function (r) {
     return '<div class="prev-riga">' + miniPreventivo(r) +
-      '<span class="c"><b>' + esc(r.nome) + '</b><span>' + esc(r.serie) + '</span>' + (r.livello !== 'ok' && r.disp ? '<span class="disp ' + r.livello + '">' + esc(r.disp) + '</span>' : '') + '</span>' +
+      '<span class="c">' + dueNomi(pezzoPreventivo(r), r.nome, r.serie) + (r.livello !== 'ok' && r.disp ? '<span class="disp ' + r.livello + '">' + esc(r.disp) + '</span>' : '') + '</span>' +
       '<span class="euro">' + (r.prezzo == null ? 'senza prezzo' : euro(r.prezzo)) + '</span>' +
       '<span class="copie ' + (r.livello === 'rosso' || r.qta > Number(copieDi(r.disp)) ? 'rosso' : r.livello === 'ambra' ? 'ambra' : '') + '">' + esc(copieDi(r.disp)) + '</span></div>';
   }).join('');
@@ -1983,7 +2052,7 @@ function prevTogli(i) { document.querySelectorAll('[data-err]').forEach(function
 function prevTrovati() {
   var q = (S.prevCerca || '').trim(), L = listoneLocale(); if (!q) return '';
   return (L ? cercaLocale(q, L).slice(0, 6) : []).map(function (x) {
-    return '<div class="pm-piu"><span>' + esc(x.nome) + '<small>' + esc(x.serie) + '</small></span>' + ['pers', 'carta'].map(function (c) {
+    return '<div class="pm-piu">' + dueNomi(x, x.nome, x.serie) + ['pers', 'carta'].map(function (c) {
       if (x.vendibili[c] == null) return '';
       return '<button class="btn2" onclick="prevAggiungi(\'' + escJs(x.scheda) + '\',' + x.row + ',\'' + c + '\')">' + (c === 'carta' ? 'Carta' : 'Pers.') + (x.prezzo[c] ? ' ' + euro(x.prezzo[c]) : '') + '</button>'; }).join('') + '</div>';
   }).join('') + '<button class="btn-testo" onclick="prevAggiungi()">Aggiungi «' + esc(q) + '» come riga scritta a mano</button>';
@@ -2037,7 +2106,7 @@ function fotoRighe(righe) {
   if (!window.caches) return Promise.resolve(righe.map(function () { return []; }));
   return caches.open('foto').then(function (k) {
     return Promise.all(righe.map(function (r) {
-      return Promise.all((miniPreventivo(r).match(/foto\/[0-9a-f]+\.webp/g) || []).filter(function (u, i, l) { return l.indexOf(u) === i; }).slice(0, 2).map(function (u) {
+      return Promise.all((fotoPreventivo(r).join('').match(/foto\/[0-9a-f]+\.webp/g) || []).filter(function (u, i, l) { return l.indexOf(u) === i; }).slice(0, 2).map(function (u) {
         return k.match(u).then(function (x) { return x ? x.blob() : null; }).then(function (b) { return b ? createImageBitmap(b) : null; }).catch(function () { return null; });
       })).then(function (l) { return l.filter(Boolean); });
     }));
@@ -2118,6 +2187,7 @@ function vMagazzino() {
   if (S.sotto === 'storico') return vStorico();
   if (S.sotto === 'ebay') return vVenditeEbay();   // B3 (dalla 2026-12-23.7)
   if (S.sotto === 'roma') return vPortare();
+  if (S.sotto === 'prato') return vPrato();   // dalla 2027-01-03.9
   if (S.sotto === 'ricomprare') return vRicomprare();
   if (S.sotto === 'griglia') return vGriglia();   // F2 (dalla 2026-12-24.2)
   var tel = !suPC(), h = tel ? '<header class="testa"><div class="riga-su"><h1>Magazzino</h1><button class="btn-testo agg" onclick="listoneLocale(true);disegna()" aria-label="Aggiorna il Listone">' + (S.listoneCarica || !S.listone ? 'Aggiorno…' : 'Aggiornato alle ' + parti(new Date(S.listone.t || Date.now())).ora) + '</button></div></header>' :
@@ -2148,6 +2218,8 @@ function vMagazzino() {
     h += '<a class="voce" href="#magazzino/griglia"><span class="corpo"><span class="t1">Griglia</span><span class="t2">' + (nGr ? plur(nGr, 'pezzo ancora da salvare', 'pezzi ancora da salvare') : 'Quantità, prezzi e arrivi di tanti pezzi insieme, come nel foglio') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   }
   h += '<a class="voce" href="#magazzino/roma"><span class="corpo"><span class="t1">Da portare a Roma</span><span class="t2">Personaggi con poche copie a Roma e altre a Prato</span></span><span class="chev">' + ICO.chev + '</span></a>';
+  var nPr = L ? L.pezzi.filter(function (p) { return p.daPrato; }).length : 0;
+  h += '<a class="voce" href="#magazzino/prato"><span class="corpo"><span class="t1">Da portare a Prato</span><span class="t2">' + (nPr ? plur(nPr, 'pezzo', 'pezzi') + ' per la collezione' : 'La prima copia dei pezzi che non avevi in collezione') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/ricomprare"><span class="corpo"><span class="t1">Da ricomprare</span><span class="t2">Personaggi con 0, 1 o 2 copie a Roma, per serie</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/ebay"><span class="corpo"><span class="t1">Vendite eBay</span><span class="t2">Il registro delle vendite scalate dal Listone' + (suPC() ? ', in tabella' : '') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
   h += '<a class="voce" href="#magazzino/storico"><span class="corpo"><span class="t1">Storico dei movimenti</span><span class="t2">L\'ultimo si annulla ' + (colDito() ? 'tenendo premuto' : 'con due tocchi') + '</span></span><span class="chev">' + ICO.chev + '</span></a>';
@@ -2185,7 +2257,7 @@ function preparaListone(v) {
       tot: r[c.tot], roma: r[c.roma], prato: r[c.prato], carta: r[c.carta], note: r[c.note] || '',
       prezzo: { pers: r[c.prezzoPers], carta: r[c.prezzoCarta] }, vendibili: { pers: r[c.vendPers], carta: r[c.vendCarta] },
       soglia: { pers: r[c.sogliaPers] || '', carta: r[c.sogliaCarta] || '' }, ebay: { pers: r[c.ebayPers], carta: r[c.ebayCarta], annunci: r[c.annunci] || 0 },
-      foto: '', w: String(r[c.w] || '').split(' ').filter(Boolean), ordine: r[c.ordine] };
+      daPrato: r[c.daPrato] || '', foto: '', w: String(r[c.w] || '').split(' ').filter(Boolean), ordine: r[c.ordine] };
   }) };
 }
 /** il Listone in memoria (o null finché non arriva); lo rilegge in sottofondo se è vecchio */
@@ -2193,18 +2265,18 @@ function listoneLocale(forza) {
   if (!S.listone) {
     try { var c = JSON.parse(localStorage.getItem('gd:listone') || 'null'); if (c && c.v && c.v.righe) { S.listone = preparaListone(c.v); S.listone.t = c.t; } } catch (e) {}
   }
-  var vecchio = !S.listone || Date.now() - S.listone.t > LISTONE_MIN * 60000;
+  var primo = !S.listone, vecchio = primo || Date.now() - S.listone.t > LISTONE_MIN * 60000;
   if ((forza || vecchio) && !S.listoneCarica && !(S.listoneErr && !forza && Date.now() - S.listoneErr.t < 60000)) {
     S.listoneCarica = api('listoneTutto').then(function (v) {
       S.listone = preparaListone(v); S.listone.t = Date.now(); S.listoneErr = null;
       try { localStorage.setItem('gd:listone', JSON.stringify({ v: v, t: S.listone.t })); } catch (e) {}
     }, function (e) { S.listoneErr = { e: e, t: Date.now() }; })
-      .then(function () { S.listoneCarica = null; if (/^(magazzino|preventivo)$/.test(S.vista) && !fogloAperto()) disegna(); });
+      .then(function () { S.listoneCarica = null; if ((primo && S.listone || /^(magazzino|preventivo)$/.test(S.vista)) && !fogloAperto()) disegna(); });
   }
   return S.listone;
 }
 /** dopo una scrittura dell'app (movimento, annulla, cesto): alla prossima apertura il Listone si rilegge */
-function listoneCambiato() { if (S.listone) S.listone.t = 0; }
+function listoneCambiato() { if (S.listone) S.listone.t = 0; dimentica('portare'); dimentica('portarePrato'); }
 function normParole(s, stop) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(function (w) { return w && !stop[w]; });
 }
@@ -2230,14 +2302,55 @@ function distanza(a, b, max) {
   }
   return prev[b.length];
 }
-/** ricerca sul Listone in memoria, stesse regole e stesso ordine di tel_cerca_; una sigla da sola ("1s", "mythos") dà tutta la serie */
+// ---------- pezzi certi: nome e serie toccabili (dalla 2027-01-03.9) ----------
+/** la serie scritta per intero, come la capisce la ricerca */
+function serieIntera(scheda, serie) { return (scheda === 'ORO/ARGENTO' ? 'Oro/Argento ' : '') + String(serie || '').trim(); }
+function listoneQui() { return S.listone || listoneLocale(); }   // senza rileggerlo: basta quello che c'è
+/** il pezzo del Listone solo se è certo: stessa scheda, stesso nome, una serie sola (o quella detta). Se no null, e il nome resta testo */
+function pezzoCerto(scheda, nome, serie) {
+  var L = listoneQui(); if (!L || !scheda || !nome) return null;
+  if (!L.certi) { L.certi = {}; L.pezzi.forEach(function (p) { var k = p.scheda + '|' + norm(p.nome); (L.certi[k] = L.certi[k] || []).push(p); }); }
+  var l = (L.certi[scheda + '|' + norm(nome)] || []).filter(function (p) { return !serie || norm(p.serie) === norm(serie); });
+  return l.length && l.every(function (p) { return p.serie === l[0].serie; }) ? l[0] : null;
+}
+/** pezzi certi scritti in una riga del Registro («Gheos I serie x2, Noctis (carta) 2s»): nome intero e una serie sola. Gli altri niente */
+function pezziScritti(t) {
+  var L = listoneQui(), visti = {}; if (!L) return [];
+  return String(t || '').split(/[,;\n]+/).map(function (x) {
+    var q = x.replace(/\((carta|b\/w[^)]*|errore di stampa)\)|\bcarta\b|(^|\s)(x\s?\d{1,2}|\d{1,2}\s?x)(?=\s|$)/gi, ' '), w = capisci(q, L).w.join(' ');
+    var l = w ? cercaLocale(q, L).filter(function (p) { return p.w.join(' ') === w; }) : [], p = l[0], k = p && p.scheda + '|' + p.serie + '|' + p.nome;
+    if (!p || visti[k] || !l.every(function (y) { return y.scheda === p.scheda && y.serie === p.serie; })) return null;
+    visti[k] = 1; return p;
+  }).filter(Boolean);
+}
+/** nome (o serie) di un pezzo: bottone verso il Magazzino se p c'è, se no solo il testo */
+function vaiPz(p, nome, testo) {
+  testo = testo === undefined ? nome ? p.nome : p.serie : testo; if (!p || !testo) return esc(testo);
+  return '<button type="button" class="vai-pz" onclick="event.stopPropagation();alMagazzino(\'' + escJs(p.scheda) + '\',\'' + escJs(p.serie) + '\'' + (nome ? ',\'' + escJs(p.nome) + '\'' : '') + ')" aria-label="' + esc(testo) + (nome ? ', cerca nel Magazzino' : ', tutta la serie nel Magazzino') + '">' + esc(testo) + '</button>';
+}
+/** «Gheos  I serie» affiancati, toccabili se p c'è. dopo: testo in mezzo */
+function dueNomi(p, nome, serie, dopo) {
+  var b = function (n, t) { return p ? vaiPz(p, n, t) : '<span' + (n ? '' : ' class="s"') + '>' + esc(t) + '</span>'; };
+  return '<span class="nome-pz">' + b(true, nome) + (dopo ? '<span class="dopo">' + dopo + '</span>' : '') + (serie ? b(false, serie) : '') + '</span>';
+}
+/** la stessa coppia per un pezzo certo; '' se non lo è */
+function nomePz(p, dopo) { return p ? dueNomi(p, p.nome, serieIntera(p.scheda, p.serie), typeof dopo === 'string' ? esc(dopo) : '') : ''; }
+/** una ricerca: { w: parole del nome, sigla, solo }. solo: la serie scritta per intero in fondo («gheos i serie», «oro argento cartoon»), l'unico modo per oro, Mini ed esclusivi */
+function capisci(q, L) {
+  q = String(q || '').replace(/(^|[^a-zà-ú0-9])bambin[oiae](?![a-zà-ú0-9])/gi, '$1umani');   // come tel_cerca_: i bambini del Listone sono scritti «umano», «versione umana»
+  if (!L.intere) { L.intere = {}; L.pezzi.forEach(function (p) { L.intere[norm(serieIntera(p.scheda, p.serie))] = p; }); }
+  var t = ' ' + norm(q), k = Object.keys(L.intere).filter(function (s) { return t.slice(-s.length - 1) === ' ' + s; }).sort(function (a, b) { return b.length - a.length; })[0], sigla = null;
+  if (k) return { w: normParole(t.slice(0, -k.length), L.stop), solo: L.intere[k] };
+  var w = normParole(q, L.stop).filter(function (x) { var s = serieDaSigla(x, L); if (s && !sigla) { sigla = s; return false; } return true; });
+  return { w: w, sigla: sigla };
+}
+/** ricerca sul Listone in memoria, stesse regole e stesso ordine di tel_cerca_ (che non conosce le serie scritte per intero); una sigla da sola ("1s", "mythos") dà tutta la serie */
 function cercaLocale(q, L) {
-  var w = normParole(q, L.stop), sigla = null;
-  w = w.filter(function (x) { var s = serieDaSigla(x, L); if (s && !sigla) { sigla = s; return false; } return true; });
-  if (!w.length && !sigla) return [];
-  var schede = sigla ? (sigla.multi || [sigla.sh]) : null, trovati = [];
+  var x_ = capisci(q, L), w = x_.w, sigla = x_.sigla, solo = x_.solo;
+  if (!w.length && !sigla && !solo) return [];
+  var schede = solo ? [solo.scheda] : sigla ? (sigla.multi || [sigla.sh]) : null, trovati = [];
   L.pezzi.forEach(function (p) {
-    if (schede && schede.indexOf(p.scheda) < 0) return;
+    if (schede && schede.indexOf(p.scheda) < 0 || solo && p.serie !== solo.serie) return;
     var punti = 0;
     for (var i = 0; i < w.length; i++) {
       var x = w[i], ok = false, j;
@@ -2322,18 +2435,22 @@ function schedaTel(p) {
   var righe = [['pers', 'Personaggio'], ['carta', 'Carta']].filter(function (x) { return p.vendibili[x[0]] != null || p.prezzo[x[0]]; }).map(function (x) {
     var k = x[0], v = p.vendibili[k] == null ? '' : p.ebay[k] ? '<span class="si">' + p.ebay[k] + ' in vendita</span>' : '<span>non in vendita</span>';
     return '<div class="sch-eb"><b>' + x[1] + '</b>' + v + (p.prezzo[k] ? '<span class="st">stima ' + euro(p.prezzo[k], 0) + '</span>' : '') + (p.vendibili[k] != null && !p.ebay[k] && p.soglia[k] ? '<div class="det">' + esc(p.soglia[k].charAt(0).toUpperCase() + p.soglia[k].slice(1)) + '</div>' : '') + '</div>'; }).join('');
-  return '<div class="card sch-pz"><div class="cima">' + miniPezzo(p.scheda, p.nome, { foto: p.foto, popolo: p.popolo, cls: 'xl' }) + '<div style="min-width:0"><h2' + (p.nome.length > 24 ? ' class="lungo"' : '') + '>' + esc(p.nome) + '</h2><div class="det">' + esc(p.serie) + (p.popolo ? '<br>' + esc(p.popolo) : '') + '</div>' + (p.signore ? '<span class="signore">Signore</span>' : '') + '</div></div>' +
+  return '<div class="card sch-pz"><div class="cima">' + miniPezzo(p.scheda, p.nome, { foto: p.foto, popolo: p.popolo, cls: 'xl' }) + '<div style="min-width:0"><h2' + (p.nome.length > 24 ? ' class="lungo"' : '') + '>' + vaiPz(p, true) + '</h2><div class="det">' + vaiPz(p, false) + (p.popolo ? '<br>' + esc(p.popolo) : '') + '</div>' + (p.signore ? '<span class="signore">Signore</span>' : '') + '</div></div>' + daPratoTag(p) +
     (p.note ? '<p class="nota">Nota: ' + esc(p.note) + '</p>' : '') +
     '<div class="stat">' + [['tot', 'In tutto'], ['roma', 'Roma'], ['prato', 'Prato'], ['carta', 'Carte']].map(function (x) {
       return '<div><div class="n"' + (p.row ? ' data-cifre="' + esc(p.scheda + '|' + p.row + '|' + x[0]) + '"' : '') + '>' + n(p[x[0]]) + '</div><div class="l">' + x[1] + '</div></div>'; }).join('') + '</div>' + carte +
     '<h3>Su eBay</h3>' + righe + (p.ebay.annunci ? '' : '<div class="sch-eb"><span>Nessun annuncio eBay collegato</span></div>') +
     '<div class="sch-piede"><button class="btn2" onclick="apriCorreggi(\'' + escJs(registraPezzo(p)) + '\')">Correggi</button><button class="btn2" onclick="apriRegistra(\'arrivo\',\'' + escJs(p.nome + ' ' + p.serie) + '\')">Arrivato</button><button class="btn" onclick="apriRegistra(\'vendita\',\'' + escJs(p.nome + ' ' + p.serie) + '\')">Venduto</button></div></div>';
 }
+/** finché la prima copia (o la prima carta) è da portare a Prato, la scheda lo dice */
+function daPratoTag(p) {
+  return !p.daPrato ? '' : '<span class="a-prato">' + (/pers/.test(p.daPrato) ? '1 in collezione, da portare a Prato' : '') + (/carta/.test(p.daPrato) ? (/pers/.test(p.daPrato) ? ' · carta' : 'Prima carta') + ' da portare a Prato' : '') + '</span>';
+}
 function schedaPezzo(p) {
   if (!suPC()) return schedaTel(p);
   var n = function (x) { return x == null ? '–' : x; };
-  var h = '<div class="card"><div class="riga">' + miniPezzo(p.scheda, p.nome, { foto: p.foto, popolo: p.popolo, cls: 'xl' }) + '<div style="flex:1;min-width:0"><div class="tit" style="font-size:20px">' + esc(p.nome) + '</div>' +
-    '<div class="det">' + esc(p.serie) + (p.popolo ? ', ' + esc(p.popolo) : '') + '</div>' + (p.signore ? '<span class="signore">Signore</span>' : '') +
+  var h = '<div class="card"><div class="riga">' + miniPezzo(p.scheda, p.nome, { foto: p.foto, popolo: p.popolo, cls: 'xl' }) + '<div style="flex:1;min-width:0"><div class="tit" style="font-size:20px">' + vaiPz(p, true) + '</div>' +
+    '<div class="det">' + vaiPz(p, false) + (p.popolo ? ', ' + esc(p.popolo) : '') + '</div>' + (p.signore ? '<span class="signore">Signore</span>' : '') + daPratoTag(p) +
     (p.note ? '<div class="det" style="color:var(--medio)">Nota: ' + esc(p.note) + '</div>' : '') + '</div></div>' +
     '<div class="stat">' + [['tot', 'TOT'], ['roma', 'Roma'], ['prato', 'Prato'], ['carta', 'Carte']].map(function (x) {
       return '<div><div class="n"' + (p.row ? ' data-cifre="' + esc(p.scheda + '|' + p.row + '|' + x[0]) + '"' : '') + '>' + n(p[x[0]]) + '</div><div class="l">' + x[1] + '</div></div>'; }).join('') + '</div>' + cartaPezzo(p);
@@ -2481,7 +2598,7 @@ function grRiga(p, arr) {
     if (!grC(p, c)) return '<td class="n">–</td>';
     return '<td class="' + cls + '"><input id="' + id + c + '" data-c="' + c + '" class="' + (st.c[c] || '') + '" autocomplete="off"' + (c === 'note' ? '' : ' inputmode="decimal"') + ' value="' + esc(grTesto(p, c)) + '" aria-label="' + esc(GR_NOMI[c] + ' di ' + p.nome) + '"></td>';
   };
-  var h = '<tr data-k="' + esc(k) + '" class="' + st.cls + '"><td class="gr-nome">' + fotoRiga(p.scheda, p.nome, false, p.popolo) + esc(p.nome) + (p.signore ? ' <span class="signore">S</span>' : '') + '<span class="gr-err">' + st.err + '</span></td>';
+  var h = '<tr data-k="' + esc(k) + '" class="' + st.cls + '"><td class="gr-nome">' + fotoRiga(p.scheda, p.nome, false, p.popolo) + vaiPz(p, true).replace('<button', '<button tabindex="-1"') + (p.signore ? ' <span class="signore">S</span>' : '') + '<span class="gr-err">' + st.err + '</span></td>';
   if (arr) {
     var a = gr().arr[k] || {}, ar = function (c, lab) {
       return '<td class="n gr-arr"><input id="' + id + c + '" data-c="' + c + '" inputmode="numeric" autocomplete="off" class="' + (a[c] ? 'mod' : '') + '" value="' + esc(a[c] || '') + '" aria-label="' + esc(lab + ' di ' + p.nome) + '"><button tabindex="-1" class="gr-b" data-az="piu-' + c + '" aria-label="Una in più">+1</button></td>';
@@ -2746,7 +2863,7 @@ function apriArrivi(dove) {
     return '<div class="arr-riga"><div class="tit">' + esc(x.a.nome || 'Pezzo') + '</div><div class="det">' + esc(x.a.serie || '') + '</div><div class="msg-err">Nel Listone questa riga è cambiata e non so più quale pezzo sia. Toglilo e sceglilo di nuovo (' + arrFrase({ pers: x.a.pers, carta: x.a.carta }) + ')</div>' +
       '<div class="azioni"><button class="btn2" onclick="arrTogli(\'' + escJs(x.k) + '\',\'' + dove + '\')">Togli</button></div></div>';
   }).join('') + c.arrivi.map(function (x) {
-    return '<div class="arr-riga" data-k="' + esc(x.k) + '"><div class="riga">' + miniPezzo(x.p.scheda, x.p.nome, { popolo: x.p.popolo, cls: 'm' }) + '<div style="flex:1;min-width:0"><div class="tit">' + esc(x.p.nome) + '</div><div class="det">' + esc(x.p.serie) + '</div></div></div>' +
+    return '<div class="arr-riga" data-k="' + esc(x.k) + '"><div class="riga">' + miniPezzo(x.p.scheda, x.p.nome, { popolo: x.p.popolo, cls: 'm' }) + '<div style="flex:1;min-width:0"><div class="tit">' + dueNomi(x.p, x.p.nome, x.p.serie) + '</div></div></div>' +
       [['pers', 'Personaggio'], ['carta', 'Carta']].filter(function (y) { return x.a[y[0]]; }).map(function (y) { return '<div class="arr-cosa"><span>' + y[1] + '</span>' + arrPasso(x.p, y[0], dove) + '</div>'; }).join('') + '</div>';
   }).join('');
   apriFoglio('<p class="aiuto" style="margin-top:0" id="arrTot" data-dove="' + dove + '">' + arrFrase(arrConta(dove)) + '</p>' + (h || '<div class="vuoto"><b>Nessun pezzo scelto</b>Cerca un pezzo in Magazzino e tocca ' + (ven ? '−' : '+') + '.</div>') +
@@ -2756,8 +2873,8 @@ function arrTogli(k, dove) { delete gr()[dove][k]; grRicorda(); apriArrivi(dove)
 function arrSvuota(b, dove) { if (!armaPosta(b, 'arrSvuota', 'Tocca di nuovo')) return; gr()[dove] = {}; grRicorda(); chiudiFoglio(); disegna(); }
 /** dove vanno in tutto, prima di confermare */
 function arrDove(p) {
-  var t = { roma: 0, prato: 0, cesto: 0, carta: 0 }; p.righe.forEach(function (x) { if (x.includi && x.dopo) Object.keys(t).forEach(function (k) { t[k] += (x.dest || {})[k] || 0; }); });
-  return [['Roma', t.roma], ['Prato', t.prato], ['Cesto', t.cesto], ['Carte', t.carta]].filter(function (x) { return x[1]; }).map(function (x) { return x[0] + ' ' + x[1]; }).join(' · ');
+  var t = { roma: 0, prato: 0, cesto: 0, carta: 0, coll: 0 }; p.righe.forEach(function (x) { if (x.includi && x.dopo) Object.keys(t).forEach(function (k) { t[k] += (x.dest || {})[k] || 0; }); });
+  return [['In collezione', t.coll], ['Roma', t.roma], ['Prato', t.prato], ['Cesto', t.cesto], ['Carte', t.carta]].filter(function (x) { return x[1]; }).map(function (x) { return x[0] + ' ' + x[1]; }).join(' · ');
 }
 
 /** descrizione per il Registro, che ne accetta 300 caratteri. Con chi: il nome scelto, anche se la porta ha spostato la riga */
@@ -2841,7 +2958,7 @@ function testoVoce(a, d) {
     viaggioSegna: function () { return (d.togli ? 'Togli ' : '') + { stella: 'Preferito', nascosto: 'Nascosto', arrivato: 'Arrivato' }[d.cosa] + n; }, viaggioDi: function () { return 'Collega il pacco' + n; }, viaggioTitolo: function () { return 'Titolo del pacco: ' + (d.titolo || 'tolto'); },
     postaSegna: function () { return (d.cosa === 'scarta' ? 'Scarta' : 'Visto') + n; }, postaScrivi: function () { return 'Registra: ' + d.descrizione; }, postaCollega: function () { return 'Collega alla riga: ' + d.descrizione; }, postaTogli: function () { return 'Cancella la vendita annullata' + n; },
     applica: function () { return (d.prop.tipo === 'arrivo' ? 'Arrivo: ' : 'Pezzi: ') + (d.prop.testo || ''); }, ignora: function () { return 'Niente da scalare: ' + (d.origine.descrizione || ''); }, annulla: function () { return 'Annulla un movimento'; }, ripristina: function () { return 'Rimetti da confermare'; },
-    correggi: function () { return 'Correggi ' + d.campo + ' di un pezzo'; }, correggiGruppo: function () { return 'Correggi ' + plur(d.pezzi.length, 'pezzo', 'pezzi'); }, portati: function () { return 'Portati a Roma'; }, cesto: function () { return 'Cesto: ' + d.n; },
+    correggi: function () { return 'Correggi ' + d.campo + ' di un pezzo'; }, inCollezione: function () { return d.daRoma ? 'Sposta in collezione ' + plur(d.pezzi.length, 'pezzo', 'pezzi') : 'Messi in collezione'; }, correggiGruppo: function () { return 'Correggi ' + plur(d.pezzi.length, 'pezzo', 'pezzi'); }, portati: function () { return 'Portati a Roma'; }, cesto: function () { return 'Cesto: ' + d.n; },
     soldiRicevuti: function () { return d.annulla ? 'Soldi rimessi in attesa' : 'Soldi ricevuti'; }, lascia: function () { return 'Feedback'; }, fotoAcquistoSalva: function () { return 'Foto' + n; }, fotoAcquistoTogli: function () { return 'Togli la foto' + n; }, registroFotoMia: function () { return 'Togli la foto dal Registro in attesa' + n; },
     collegaAnnuncio: function () { return 'Collega un annuncio'; }, collegaAnnulla: function () { return 'Scollega un annuncio'; }, nuovo: function () { return 'Annuncio: ' + d.appunti; }, salva: function () { return 'Testi di ' + d.sku; }, sposta: function () { return 'Sposta ' + d.sku; } }[a];
   try { return t().slice(0, 200); } catch (e) { return 'Scrittura (' + a + ')'; }
@@ -3037,11 +3154,11 @@ function frIcona(r) { return ICO[ICO[r.tipo] && TIPI_RIGA.indexOf(r.tipo) >= 0 ?
 function frDentro(r, cls) {
   if (r.pacco) return miniSito(r.pacco.conto, r.pacco.titolo, frFoto(r, frVale(r))[0] || '', cls);
   var v = frVale(r), l = frFoto(r, v), ic = 'mini scatola tipo-' + esc(r.tipo.toLowerCase()) + ' ' + cls;
-  if (l.length) return pila(l.map(function (u) { return '<span class="' + ic + '"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' + frIcona(r) + '</span>'; }));
-  var h = !(v && v.s === 'gemelle') && /^gormiti$/i.test(r.categoria) ? miniRegistro(r.descrizione) : '';
-  return h.indexOf('<img') < 0 ? '<span class="' + ic + '">' + frIcona(r) + '</span>' : h.replace(/class="mini(?= |")/g, 'class="mini ' + cls);
+  var aperta = /\baperta\b/.test(cls), o = { n: Math.max(numeroScritto(r.descrizione), v && v.p && v.p.nArticoli || 0, v && v.e ? v.e.length : 0), aperta: aperta, titolo: r.descrizione };
+  if (l.length) return fotine(l.map(function (u) { return '<span class="' + ic + '"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="fotoKo(this)">' + frIcona(r) + '</span>'; }), o);
+  var h = !(v && v.s === 'gemelle') && /^gormiti$/i.test(r.categoria) ? miniRegistro(r.descrizione, cls, aperta) : '';
+  return h.indexOf('<img') < 0 ? fotine(['<span class="' + ic + '">' + frIcona(r) + '</span>'], o) : h;
 }
-function pila(l) { return l.length > 1 ? '<span class="mini-pila">' + l.join('') + '</span>' : l[0]; }
 
 // ---------- Foto delle righe del Registro (dalla 2027-01-03.6) ----------
 /* La riga ha k (chiave del contenuto), ha (c'è un'immagine nella cella) e g (quante righe uguali): li dà la porta. Le miniature stanno in "_Foto registro" della Contabilità
@@ -3056,7 +3173,7 @@ function frFoto(r, v) {
   if (!v || v.s === 'gemelle') return [];
   if (v.s === 'ok') return FR.url[r.k] ? [FR.url[r.k]] : [];
   if (v.p) { var d = fotoDove(v.p), mia = d && fotoMia(d); return mia ? [mia] : v.p.foti.length > 1 ? v.p.foti : v.p.foto ? [v.p.foto] : []; }
-  return (v.e || []).map(function (e) { return fotoEbay(e[0]); }).filter(function (u, i, l) { return u && l.indexOf(u) === i; }).slice(0, 3);
+  return (v.e || []).map(function (e) { return fotoEbay(e[0]); }).filter(function (u, i, l) { return u && l.indexOf(u) === i; });
 }
 function frCache() { return window.caches && CFG.conta ? caches.open('fotoRegistro') : Promise.resolve(null); }
 /** un lavoro alla volta; un errore non ferma i successivi. Se nel frattempo si esce, non si salva niente */
@@ -3179,14 +3296,13 @@ function frAggiorna() {
 /** scheda della riga: foto grande, un altro tocco la chiude. Quella della cella si rilegge intera, senza conservarla */
 function frGrande() {
   var r = S.rigaConti, g = document.getElementById('frGrande'), v = frVale(r); if (!g) return; if (g.firstChild) { g.innerHTML = ''; return; }
-  var metti = function (l) { g.innerHTML = l.map(function (u) { return '<img src="' + esc(u) + '" alt="" referrerpolicy="no-referrer" onerror="fotoGrandeKo(this)">'; }).join(''); };
-  var altre = [].map.call(document.querySelectorAll('#frZoom img'), function (i) { return i.getAttribute('src').replace('pictureSize=W320', 'pictureSize=W640').replace(/\/s-l\d+\./, '/s-l500.'); });
+  var metti = function (l) { g.innerHTML = fotoGrandi(l); }, altre = fotoTutte(document.getElementById('frZoom'));
   if (!r.ha || v && v.s === 'barra') { if (altre.length) metti(altre); else toast(FR_DICE.vuota); return; }
   if (v && FR_DICE[v.s]) { toast(FR_DICE[v.s]); return; }
   g.innerHTML = '<div class="det">Carico la foto…</div>';
   frEntro(conta('registroFoto', { scheda: r.scheda, riga: r.riga, k: r.k }), 120000).then(function (d) {
     if (!g.isConnected || !g.firstChild || S.rigaConti !== r) return; if (d.s !== 'ok') { g.innerHTML = ''; toast(FR_DICE[d.s]); return; }
-    var u = URL.createObjectURL(daB64(d.foto, d.tipo)); metti([u]); g.firstChild.onload = function () { URL.revokeObjectURL(u); };
+    var u = URL.createObjectURL(daB64(d.foto, d.tipo)); metti([[u, '']]); g.querySelector('img').onload = function () { URL.revokeObjectURL(u); };
   }).catch(function (e) { if (g.isConnected) g.innerHTML = ''; errore(e); });
 }
 /** «Prepara le foto», solo su PC: tutto lo storico, una foto alla volta. Quelle già fatte sono nella Contabilità: se si ferma, riparte da quelle che mancano */
@@ -3240,7 +3356,7 @@ function apriRigaConti(i) {
   var r = S.righeConti[i]; if (!r) return;
   S.rigaConti = r; S.armato = null;
   var e = function (v) { return v == null ? '–' : euro(v); };
-  var g = segnoConti(r), h = '<div class="card"><div class="riga riga-conti">' + conSito('<button type="button" class="zoom" id="frZoom" onclick="frGrande()" aria-label="Ingrandisci la foto">' + miniConti(r, 'm') + '</button>', r.marketplace) + '<span class="corpo"></span><span class="imp ' + g.col + '"><b>' + g.t + '</b><span>' + esc(r.tipo) + '</span></span></div><div id="frGrande" class="foto-grandi"></div><div class="tit" style="margin-top:12px">' + esc(r.descrizione) + '</div><div class="det">' + [r.data.split('-').reverse().join('/'), r.tipo, r.marketplace, r.categoria].filter(Boolean).map(esc).join(', ') + (r.ebay ? ', <b>riga di eBay</b>' : '') + '</div>' +
+  var g = segnoConti(r), h = '<div class="card"><div class="riga riga-conti">' + conSito('<button type="button" class="zoom" id="frZoom" onclick="frGrande()" aria-label="Ingrandisci la foto">' + miniConti(r, 'm aperta') + '</button>', r.marketplace) + '<span class="corpo"></span><span class="imp ' + g.col + '"><b>' + g.t + '</b><span>' + esc(r.tipo) + '</span></span></div><div id="frGrande" class="foto-grandi"></div><div class="tit" style="margin-top:12px">' + esc(r.descrizione) + '</div>' + pezziScritti(r.descrizione).map(nomePz).join('') + '<div class="det">' + [r.data.split('-').reverse().join('/'), r.tipo, r.marketplace, r.categoria].filter(Boolean).map(esc).join(', ') + (r.ebay ? ', <b>riga di eBay</b>' : '') + '</div>' +
     '<div class="stat stat-conti">' + [['Incassi', r.incassi], ['Costi', r.costi], ['Spese' + (r.speseFormula ? ' ' + r.speseFormula : ''), r.spese], ['Netto', r.netto]].map(function (x) { return '<div><div class="n">' + e(x[1]) + '</div><div class="l">' + esc(x[0]) + '</div></div>'; }).join('') + '</div>' +
     (r.note ? '<div class="det" style="margin-top:8px">Note: ' + esc(r.note) + '</div>' : '') + '</div>';
   h += '<label class="lab" for="rcNota">Nota da aggiungere</label><input class="campo" id="rcNota" placeholder="es. rimborsati 5,25 € dell\'altare">';
@@ -3416,18 +3532,18 @@ function vVenditeEbay() {
     (c.solo ? ' · ' + plur(righe.length, 'da controllare', 'da controllare') : ' · ' + plur(pezzi, 'pezzo', 'pezzi') + (casa ? ' · ' + casa + ' spediti da casa' : '')) + '</p>';
   if (!righe.length) return h + vecchio(k) + '<div class="vuoto"><b>Nessuna vendita</b>' + (c.q ? 'Prova con altre parole.' : c.solo ? 'Niente da controllare in queste vendite.' : 'Il registro è vuoto in questo periodo.') + '</div>';
   var fotoV = function (o, cls) { return miniPezzo(o.scheda, o.riga || o.variante || o.titolo, { foto: fotoEbay(o.linea), carta: o.tipo === 'carta', bw: o.tipo === 'carta' && fotoBw(o.variante), cls: cls }); };
-  setTimeout(function () { chiediFotoEbay(righe.slice(0, 200).map(function (o) { return [o.linea, o.variante, o.riga, o.scheda]; })); }, 0);
+  segnaRiga(); setTimeout(function () { chiediFotoEbay(righe.slice(0, 200).map(function (o) { return [o.linea, o.variante, o.riga, o.scheda]; })); }, 0);
   var pezzo = function (o) { return esc(o.riga || o.variante || 'Pezzo') + (o.tipo === 'carta' ? ' <span class="eb">carta' + (fotoBw(o.variante) ? ' B/W, errore di stampa' : '') + '</span>' : o.tipo === 'lotto' ? ' <span class="eb">lotto</span>' : ''); };
   if (suPC()) {
     h += '<div class="tab-wrap"><table class="reg-tab veb-tab"><thead><tr><th>Data</th><th>Pezzo</th><th>Scheda</th><th>Annuncio</th><th>Ordine</th><th class="n">Q.tà</th><th>TOT</th><th>Roma</th><th>Spedito</th><th>Applicato</th><th>Note</th></tr></thead><tbody>' +
       righe.map(function (o, j) {
-        return '<tr class="' + (vebDaControllare(o) ? 't-controlla' : '') + '" onclick="apriVeb(' + j + ')" tabindex="0" onkeydown="if(event.key===\'Enter\')apriVeb(' + j + ')"><td class="nw">' + esc(giornoOra(o.data)) + '</td><td><span class="cella-pz">' + fotoV(o, 'pic') + '<span>' + pezzo(o) + '</span></span></td><td>' + esc(o.scheda) +
+        return '<tr' + diRiga(o.ordine, vebDaControllare(o) ? 't-controlla' : '') + ' onclick="apriVeb(' + j + ')" tabindex="0" onkeydown="if(event.key===\'Enter\')apriVeb(' + j + ')"><td class="nw">' + esc(giornoOra(o.data)) + '</td><td><span class="cella-pz">' + fotoV(o, 'pic') + '<span>' + pezzo(o) + '</span></span></td><td>' + esc(o.scheda) +
           '</td><td class="nt">' + esc(o.titolo) + (o.variante && o.variante !== o.riga ? '<br><span class="det">' + esc(o.variante) + '</span>' : '') + '</td><td class="nw">' + esc(o.ordine) +
           '</td><td class="n">' + esc(o.qta) + '</td><td class="nw">' + esc(o.tot) + '</td><td class="nw">' + esc(o.roma) + '</td><td>' + esc(o.spedito) + '</td><td>' + esc(o.applicato) + '</td><td class="nt">' + esc(o.note) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   } else {
     h += righe.map(function (o, j) {
-      return '<button class="voce' + (vebDaControllare(o) ? ' riga-controlla' : '') + '" onclick="apriVeb(' + j + ')">' + fotoV(o) + '<span class="corpo"><span class="t1">' + pezzo(o) + (o.qta > 1 ? ' ×' + esc(o.qta) : '') + '</span>' +
+      return '<button' + diRiga(o.ordine, 'voce' + (vebDaControllare(o) ? ' riga-controlla' : '')) + ' onclick="apriVeb(' + j + ')">' + fotoV(o) + '<span class="corpo"><span class="t1">' + pezzo(o) + (o.qta > 1 ? ' ×' + esc(o.qta) : '') + '</span>' +
         '<span class="t2">' + esc(giornoOra(o.data)) + ' · ' + esc(o.scheda || o.titolo) + (o.roma ? ' · Roma ' + esc(o.roma) : '') + (o.spedito ? ' · ' + esc(o.spedito) : '') + '</span>' +
         (o.note ? '<span class="t2' + (vebDaControllare(o) ? ' rosso' : '') + '">' + esc(o.note) + '</span>' : '') + '</span></button>';
     }).join('');
@@ -3443,16 +3559,14 @@ function apriVeb(i) {
   S.vebAperta = o;
   var det = [['Data', giornoOra(o.data)], ['Ordine', o.ordine], ['Annuncio', o.titolo], ['Variante', o.variante], ['Pezzo', [o.riga, o.scheda].filter(String).join(' · ')], ['Tipo', o.tipo],
     ['Quantità', o.qta], ['TOT', o.tot], ['Roma', o.roma], ['Spedito da', o.spedito], ['Applicato', o.applicato], ['Note', o.note]].filter(function (d) { return d[1] !== '' && d[1] != null; });
-  var h = '<div class="card"><div class="riga">' + miniPezzo(o.scheda, o.riga || o.variante || o.titolo, { foto: fotoEbay(o.linea), carta: o.tipo === 'carta', bw: o.tipo === 'carta' && fotoBw(o.variante), cls: 'xl' }) +
-    '<div class="tit" style="align-self:center">' + esc(o.riga || o.variante || o.titolo) + '</div></div>' +
+  var certo = pezzoCerto(o.scheda, o.riga), h = '<div class="card"><div class="riga">' + miniPezzo(o.scheda, o.riga || o.variante || o.titolo, { foto: fotoEbay(o.linea), carta: o.tipo === 'carta', bw: o.tipo === 'carta' && fotoBw(o.variante), cls: 'xl' }) +
+    '<div class="tit" style="align-self:center">' + (nomePz(certo) || esc(o.riga || o.variante || o.titolo)) + '</div></div>' +
     det.map(function (d) { return '<div class="det"><b>' + esc(d[0]) + '</b>: ' + esc(d[1]) + '</div>'; }).join('') + '</div><div class="azioni">';
   if (o.spedito === 'Roma' && o.linea && o.tipo !== 'carta' && o.tipo !== 'lotto') h += '<button class="btn2 pieno" onclick="spedito(S.vebAperta.linea, this)">Spedito da casa (+1 su Roma)</button>';
   if (o.ordine) h += '<a class="btn2" href="https://www.ebay.it/sh/ord/details?orderid=' + encodeURIComponent(o.ordine) + '" target="_blank" rel="noopener">Apri l\'ordine su eBay</a>';
-  if (o.riga) h += '<button class="btn2" onclick="cercaPezzoVeb()">Cerca nel Listone</button>';
   h += '</div>' + (o.spedito === 'Roma' && o.tipo !== 'carta' && o.tipo !== 'lotto' ? '<p class="aiuto">«Spedito da casa» rimette +1 su ROMA, come il bottone dell\'email.</p>' : '');
   apriFoglio(h, 'Vendita eBay · riga ' + o.r);
 }
-function cercaPezzoVeb() { var o = S.vebAperta; chiudiFoglio(); S.cerca = o.riga; S.cercaRis = null; S.punti['magazzino/'] = 0; vai('magazzino'); }
 function vebCambiate() { Object.keys(S.quando).forEach(function (k) { if (/^veb:/.test(k)) dimentica(k); }); }
 
 // ---------- Storico (con la ricerca; su PC in tabella) ----------
@@ -3472,24 +3586,30 @@ function vStorico() {
   };
   var quanti = function (x) { return x.ignorata ? 'niente scalato' : x.celle ? 'incolla nel foglio' : plur(x.righe.length, 'pezzo', 'pezzi'); };
   var pz = function (x) { return x.pz || []; };
-  var pila = function (x) { var p = pz(x); return p.length ? '<span class="mini-pila">' + p.slice(0, 3).map(function (y) { return miniPezzo(y[0], y[1], { carta: y[2] === 'carta' }); }).join('') + '</span>' : ''; };
-  var righePz = function (x, max) {   // ogni riga con la sua miniatura (stesso ordine di righe e pz)
-    return x.righe.slice(0, max).map(function (t, i) { var y = pz(x)[i]; return '<span class="cella-pz">' + (y ? miniPezzo(y[0], y[1], { carta: y[2] === 'carta', cls: 'pic' }) : '') + '<span>' + esc(t) + '</span></span>'; }).join('') +
-      (x.righe.length > max ? '<span class="det">e altri ' + (x.righe.length - max) + '</span>' : '');
+  var foto = function (x) { var p = pz(x); return p.length ? fotine(p.map(function (y) { return miniPezzo(y[0], y[1], { carta: y[2] === 'carta', cls: 'm' }); }), { aperta: true, nomi: p.map(function (y) { return y[1] + (y[2] ? ' (carta)' : ''); }), titolo: x.tipo + ' ' + x.quando }) : ''; };
+  // ogni riga con la sua miniatura, nome e serie toccabili se il pezzo è certo, e dov'è andato (stesso ordine di righe, pz e dove; dove: dalla 2027-01-03.9). quale: 'pezzi' o 'dove', le due colonne del PC
+  var righePz = function (x, max, quale) {
+    if (S.riga === x.id) max = 1e4;   // quello aperto da Ultimi movimenti: tutti i pezzi
+    return x.righe.slice(0, max).map(function (t, i) {
+      var y = pz(x)[i], p = y && pezzoCerto(y[0], y[1], y[3]), m = p && t.indexOf(y[1]) === 0 ? t.slice(y[1].length).replace(/ · [^·]*$/, '').trim() : '', d = String((x.dove || [])[i] || '');
+      var dove = d ? '<span class="dove-pz">' + d.split(', ').map(function (z) { return '<span class="' + (z.charAt(0) === '+' ? 'verde' : z.charAt(0) === '−' ? 'rosso' : '') + '">' + esc(z) + '</span>'; }).join(' ') + '</span>' : '';
+      return quale === 'dove' ? '<span class="cella-pz">' + dove + '</span>' : '<span class="cella-pz">' + (y ? miniPezzo(y[0], y[1], { carta: y[2] === 'carta', cls: 'pic' }) : '') + (nomePz(p, m) || '<span class="nome-pz">' + esc(t) + '</span>') + (quale ? '' : dove) + '</span>'; }).join('') +
+      (x.righe.length > max && quale !== 'dove' ? '<span class="det">e altri ' + (x.righe.length - max) + '</span>' : '');
   };
   var origine = function (x) { return String(x.origine).replace(/^Registro Registro /, 'Registro ').replace(/^Scritto: /, ''); };
+  segnaRiga();
   h += '<p class="nota conta-mag">' + plur(l.length, 'movimento', 'movimenti') + (q ? ' trovati in tutto lo Storico' : ', i più recenti') + '</p>';
   if (pc) {
-    return h + vecchio(k) + '<div class="tab-wrap"><table class="reg-tab stor-tab"><thead><tr><th>Quando</th><th>Tipo</th><th>Da dove</th><th>Pezzi</th><th>Stato</th><th></th></tr></thead><tbody>' +
+    return h + vecchio(k) + '<div class="tab-wrap"><table class="reg-tab stor-tab"><thead><tr><th>Quando</th><th>Tipo</th><th>Origine</th><th>Pezzi</th><th>Dove</th><th>Stato</th><th></th></tr></thead><tbody>' +
       l.map(function (x) {
-        return '<tr' + (x.annullato ? ' class="t-annullato"' : '') + '><td class="nw">' + esc(x.quando) + '</td><td class="nw">' + esc(x.tipo) + '</td><td class="nt">' + esc(origine(x)) + '</td><td>' +
-          (x.righe.length ? righePz(x, 8) : '<span class="det">' + quanti(x) + '</span>') +
+        return '<tr' + diRiga(x.id, x.annullato ? 't-annullato' : '') + '><td class="nw">' + esc(x.quando) + '</td><td class="nw">' + esc(x.tipo) + '</td><td class="nt">' + esc(origine(x)) + '</td><td>' +
+          (x.righe.length ? righePz(x, 8, 'pezzi') : '<span class="det">' + quanti(x) + '</span>') + '</td><td class="nw">' + righePz(x, 8, 'dove') +
           '</td><td class="nt">' + (x.annullato ? esc(x.annullato) : quanti(x)) + '</td><td class="nw">' + azione(x) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
   return h + vecchio(k) + l.map(function (x) {
     var az = azione(x);
-    return '<div class="card"' + (x.annullato ? ' style="opacity:.5"' : '') + '><div class="riga">' + pila(x) + '<div style="flex:1;min-width:0"><div class="quando">' + esc(x.tipo) + ' · ' + quanti(x) + ' · ' + esc(x.quando) + '</div>' +
+    return '<div' + diRiga(x.id, 'card') + (x.annullato ? ' style="opacity:.5"' : '') + '><div class="riga">' + foto(x) + '<div style="flex:1;min-width:0"><div class="quando">' + esc(x.tipo) + ' · ' + quanti(x) + ' · ' + esc(x.quando) + '</div>' +
       '<div class="det">' + esc(origine(x)) + '</div></div></div>' +
       (x.righe.length ? '<div class="righe-pz">' + righePz(x, 6) + '</div>' : '') +
       (x.annullato ? '<div class="det">' + esc(x.annullato) + '</div>' : '') + (az ? '<div class="azioni">' + az + '</div>' : '') + '</div>';
@@ -3503,6 +3623,51 @@ function annulla(id) {
     .catch(function (e) { S.annullo = null; dimenticaStorico(); disegna(); errore(e); });
 }
 function ripristina(id) { apiScrivi('ripristina', { id: id }).then(function (r) { dimenticaStorico(); S.dati.stato = r.stato; disegna(); toast(r.messaggio); }).catch(errore); }
+/** una riga delle liste da portare, uguale per Roma e Prato: la spunta (o un tocco sulla riga), la foto, nome e serie verso il Magazzino */
+function rigaPorta(x, on, js, cosa, det, destra) {
+  var p = pezzoCerto(x.scheda, x.nome, x.serie);
+  return '<div class="voce portare' + (on ? ' on' : '') + '" data-k="' + esc([x.scheda, x.row, x.cosa || ''].join('|')) + '"><button class="spunta' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + !!on + '" aria-label="' + cosa + ' ' + esc(x.nome) + '" onclick="' + js + '">' + ICO.ok + '</button>' +
+    miniPezzo(x.scheda, x.nome, { carta: x.cosa === 'carta' }) + '<span class="corpo" onclick="' + js + '">' + (nomePz(p, x.cosa === 'carta' ? '(carta)' : '') || dueNomi(null, x.nome, x.serie)) + '<span class="t2">' + det + '</span></span>' + (destra || '') + '</div>';
+}
+// ---------- Da portare a Prato (dalla 2027-01-03.9) ----------
+/* La prima copia di un pezzo che a Prato non c'era. La lista la dà il registro dei movimenti (movDaPrato_); «Messi in collezione» non cambia i numeri.
+ * prima: pezzi arrivati prima di questa regola e tutti a Roma, da scegliere una volta sola. S.inColl e S.daRoma: chiavi spuntate */
+function pratoK(x) { return [x.scheda, x.nome, x.serie, x.cosa, S.dati.portarePrato && S.dati.portarePrato.prima.indexOf(x) >= 0 ? x.row : ''].join('|'); }
+function pratoScelti(quali, l) { return (l || []).filter(function (x) { return (S[quali] || {})[pratoK(x)]; }); }
+function spuntaPrato(quali, k) { S[quali] = S[quali] || {}; S[quali][k] = !S[quali][k]; disegna(); }
+function vPrato() {
+  var x = dato('portarePrato', function () { return api('portarePrato'); }), h = testa('Da portare a Prato', '', true);
+  if (!x) return h + erroreBox('portarePrato', 'Leggo la lista…');
+  var righe = function (quali, l, cosa, det) { return l.map(function (y) { var k = pratoK(y); return rigaPorta(y, (S[quali] || {})[k], 'spuntaPrato(\'' + quali + '\',\'' + escJs(k) + '\')', cosa, det(y)); }).join(''); }, giorno = function (y) { return y.quando ? 'arrivato ' + quandoGiorno(y.quando) : ''; };
+  var nR = pratoScelti('daRoma', x.prima).length, n = pratoScelti('inColl', x.lista).length; h += vecchio('portarePrato');
+  if (x.prima.length) h += '<section class="prato-prima"><h2 class="sez">Già arrivati, tutti a Roma<span class="dx">' + x.prima.length + '</span></h2><p class="nota">Arrivati dal 23 dicembre, prima di questa regola: in collezione non ne è rimasta nessuna copia. Spunta quelli da spostare: Roma −1, in tutto uguale. Te lo chiedo una volta sola.</p>' +
+    righe('daRoma', x.prima, 'Sposta in collezione', function (y) { return 'a Roma <b>' + y.roma + '</b>, in tutto <b>' + y.tot + '</b>'; }) +
+    '<div class="azioni">' + (nR ? '<button class="btn2 pieno" onclick="confermaPrato(true)">Sposta in collezione (' + nR + ')</button>' : '<button class="btn2" data-tieni="pratoNessuno" onclick="pratoNessuno(this)">Nessuno, restano a Roma</button>') + '</div></section>';
+  if (!x.lista.length) return h + (x.prima.length ? '' : '<div class="vuoto"><b>Niente da portare</b>Quando arriva un pezzo che a Prato non hai, la prima copia compare qui.</div>');
+  h += (x.prima.length ? '<h2 class="sez">Da portare<span class="dx">' + x.lista.length + '</span></h2>' : '') + '<p class="nota">La prima copia dei pezzi che non avevi in collezione. eBay non la conta. Spunta quelle che hai portato a Prato, poi «Messi in collezione».</p>' +
+    '<p class="nota conta-mag">' + plur(x.lista.length, 'pezzo', 'pezzi') + ' da portare.</p>' + righe('inColl', x.lista, 'Portato', giorno);
+  if (n) h += '<div class="barra-roma"><button class="btn largo" onclick="confermaPrato()">Messi in collezione <small>' + plur(n, 'pezzo', 'pezzi') + '</small></button></div>';
+  return h;
+}
+function confermaPrato(daRoma) {
+  var x = S.dati.portarePrato, sel = pratoScelti(daRoma ? 'daRoma' : 'inColl', daRoma ? x.prima : x.lista), quanti = plur(sel.length, 'pezzo', 'pezzi'), resto = daRoma ? x.prima.length - sel.length : 0; if (!sel.length) return;
+  apriFoglio('<p class="aiuto" style="margin-top:0">' + (daRoma ? 'Una copia passa da Roma alla collezione:' : 'Sono a Prato, in collezione:') + '</p><div class="card" style="margin:8px 0 0">' + sel.map(function (y) {
+    return '<div class="art">' + esc(y.nome) + (y.cosa === 'carta' ? ' (carta)' : '') + '&nbsp;<span class="det">· ' + esc(y.serie) + (daRoma ? ' · Roma ' + y.roma + ' → ' + (y.roma - 1) : '') + '</span></div>'; }).join('') + '</div><p class="aiuto">' +
+    (daRoma ? (resto ? (resto === 1 ? 'L\'altro resta' : 'Gli altri ' + resto + ' restano') + ' a Roma e non te lo chiedo più. ' : '') + 'Poi li trovi qui, da portare a Prato.' : 'I numeri del Listone non cambiano.') + ' Se ti sei sbagliato lo annulli dallo Storico.</p>' +
+    '<div style="margin-top:14px">' + scorri('okPrato', daRoma ? 'Sposta ' + quanti : 'Sì, ' + quanti + ' in collezione', 'Scorri: ' + quanti + ' in collezione', 'salvaPrato(' + !!daRoma + ')') + '</div>', daRoma ? 'Sposta in collezione' : 'Messi in collezione');
+}
+function pratoNessuno(b) { if (armaPosta(b, 'pratoNessuno', 'Tocca di nuovo')) mandaPrato({ daRoma: true, pezzi: [] }); }
+function salvaPrato(daRoma) {
+  var x = S.dati.portarePrato;
+  mandaPrato(daRoma ? { daRoma: true, pezzi: pratoScelti('daRoma', x.prima).map(function (y) { return { scheda: y.scheda, riga: y.row, nome: y.nome, serie: y.serie, roma: y.roma }; }) } :
+    { pezzi: pratoScelti('inColl', x.lista).map(function (y) { return { scheda: y.scheda, nome: y.nome, serie: y.serie, cosa: y.cosa }; }) });
+}
+function mandaPrato(d) {
+  apiScrivi('inCollezione', d).then(function (r) {
+    S[d.daRoma ? 'daRoma' : 'inColl'] = {}; if (r.stato) { S.dati.stato = r.stato; S.quando.stato = Date.now(); }
+    dimenticaStorico(); dimentica('oggi'); listoneCambiato(); chiudiFoglio(); disegna(); toast(r.messaggio);
+  }).catch(errore);
+}
 function vPortare() {
   var l = dato('portare', function () { return api('portare'); });
   var h = testa('Da portare a Roma', '', true);
@@ -3516,11 +3681,9 @@ function vPortare() {
     '<p class="nota conta-mag">' + plur(l.length, 'personaggio', 'personaggi') + ', ' + plur(tot, 'copia', 'copie') + ' da portare. Spunta quelli che porti davvero, poi «Portati a Roma».</p>';
   h += l.map(function (x) {
     var k = x.scheda + '|' + x.row, n = S.portati[k], on = n > 0, max = Math.max(1, x.tot - x.roma);
-    return '<div class="voce portare' + (on ? ' on' : '') + '"><button class="spunta' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" aria-label="Portato ' + esc(x.nome) + '" onclick="spuntaPortato(\'' + escJs(k) + '\',' + x.porta + ')">' + ICO.ok + '</button>' +
-      miniPezzo(x.scheda, x.nome) + '<span class="corpo" onclick="spuntaPortato(\'' + escJs(k) + '\',' + x.porta + ')"><span class="t1">' + esc(x.nome) + '</span><span class="t2">' + esc(x.serie) +
-      ' · a Roma <b>' + x.roma + '</b> di ' + x.cap + (x.signore ? ' (Signore)' : '') + ' · in tutto <b>' + x.tot + '</b>, 1 in collezione</span></span>' +
+    return rigaPorta(x, on, 'spuntaPortato(\'' + escJs(k) + '\',' + x.porta + ')', 'Portato', 'a Roma <b>' + x.roma + '</b> di ' + x.cap + (x.signore ? ' (Signore)' : '') + ' · in tutto <b>' + x.tot + '</b>, 1 in collezione',
       (on ? '<span class="passo-mini"><button onclick="passoPortato(\'' + escJs(k) + '\',-1,' + max + ')" aria-label="Una in meno">−</button><b>' + n + '</b><button onclick="passoPortato(\'' + escJs(k) + '\',1,' + max + ')" aria-label="Una in più">+</button></span>'
-        : '<span class="da-portare"><b>' + x.porta + '</b>da portare</span>') + '</div>';
+        : '<span class="da-portare"><b>' + x.porta + '</b>da portare</span>'));
   }).join('');
   if (nSel) h += '<div class="barra-roma"><button class="btn largo" onclick="confermaPortati()">Portati a Roma <small>' + plur(nSel, 'copia', 'copie') + '</small></button></div>';
   return h;
@@ -4023,7 +4186,7 @@ function vAnalisi() {
   v.righe.forEach(function (r) { perK[r[0] + '|' + norm(r[1]) + '|' + r[2]] = r; serie[r[0]] = (serie[r[0]] || 0) + r[3]; });
   h += '<h2 class="sez">I più venduti</h2><p class="nota">' + (dalT ? 'Vendite registrate dal ' + dalT + ', eBay e fuori eBay.' : 'Ancora nessuna vendita registrata.') + '</p>';
   if (v.righe.length) h += tabella(['Pezzo', 'Serie', 'Vendute', 'Ultima'], v.righe.slice().sort(function (a, b) { return b[3] - a[3] || (a[4] < b[4] ? 1 : -1); }).slice(0, 20).map(function (r) {
-      return { c: [fotoRiga(r[0], r[1], r[2] === 'carta') + esc(r[1]) + (r[2] === 'carta' ? ' (carta)' : ''), esc(r[0]), r[3], r[4].split('-').reverse().join('/')] }; })) +
+      return { c: [fotoRiga(r[0], r[1], r[2] === 'carta') + vaiPz(pezzoCerto(r[0], r[1]), true, r[1]) + (r[2] === 'carta' ? ' (carta)' : ''), vaiPz(pezzoCerto(r[0], r[1]), false, r[0]), r[3], r[4].split('-').reverse().join('/')] }; })) +
     tabella(['Serie', 'Vendute'], Object.keys(serie).sort(function (a, b) { return serie[b] - serie[a]; }).map(function (s) { return { c: [esc(s), serie[s]] }; }));
   var mesi = S.fermiMesi || 6, lim = new Date(); lim.setMonth(lim.getMonth() - mesi);
   var limIso = lim.getFullYear() + '-' + String(lim.getMonth() + 1).padStart(2, '0') + '-' + String(lim.getDate()).padStart(2, '0');
@@ -4032,7 +4195,7 @@ function vAnalisi() {
   h += '<h2 class="sez">Pezzi fermi<span class="dx">' + fermi.length + '</span></h2><div class="chips filtri-mag">' + FERMI_MESI.map(function (n) { return '<button class="chip' + (n === mesi ? ' on' : '') + '" onclick="S.fermiMesi=' + n + ';disegna()">' + n + ' mesi</button>'; }).join('') + '</div>' +
     '<p class="nota">Personaggi con copie vendibili e nessuna vendita da ' + mesi + ' mesi, dal valore più alto.' + (v.dal && v.dal > limIso ? ' Attenzione: le vendite sono registrate solo dal ' + dalT + ', quindi qui ci sono anche pezzi venduti prima.' : '') + '</p>' +
     (fermi.length ? tabella(['Pezzo', 'Serie', 'Vendibili', 'Stima', 'Valore', 'Ultima vendita', 'Su eBay'], fermi.slice(0, 50).map(function (x) {
-      return { c: [fotoRiga(x.p.scheda, x.p.nome, false, x.p.popolo) + esc(x.p.nome), esc(x.p.serie), x.p.vendibili.pers, x.p.prezzo.pers ? euro(x.p.prezzo.pers) : '–', e0(x.v), x.u ? x.u.split('-').reverse().join('/') : '–', x.p.ebay.pers || 'no'] }; })) : '<div class="vuoto"><b>Nessun pezzo fermo</b></div>') +
+      return { c: [fotoRiga(x.p.scheda, x.p.nome, false, x.p.popolo) + vaiPz(x.p, true), vaiPz(x.p, false), x.p.vendibili.pers, x.p.prezzo.pers ? euro(x.p.prezzo.pers) : '–', e0(x.v), x.u ? x.u.split('-').reverse().join('/') : '–', x.p.ebay.pers || 'no'] }; })) : '<div class="vuoto"><b>Nessun pezzo fermo</b></div>') +
     (fermi.length > 50 ? '<p class="nota">Ci sono altri ' + (fermi.length - 50) + ' pezzi.</p>' : '');
   return h;
 }
@@ -4474,7 +4637,7 @@ var NOTIF_RIF = /^#(P-[\w-]+|\d[\d-]+)(?:\/([\w-]+))?$/;   // uguale a PUSH_RIF 
 function corpoNotifica(x) {
   var r = x.testo.split('\n'), f = r.length > 1 && /^(https:\/\/\S+|foto\/[0-9a-f]{10}\.webp)$/.test(r[r.length - 1]) ? r.pop() : '', rif = r.length > 1 && NOTIF_RIF.test(r[r.length - 1]) && r.pop(), due = /^(venduto|scadenza)$/.test(x.tipo), tit = due ? r[1] || r[0] : r.join(' ');
   if (/^foto/.test(f) && !FOTO_HO[f.slice(5, -5)]) f = '';   // non ancora su questo dispositivo
-  var m = f || fotoArchivio('', tit) ? miniPezzo('', tit, { foto: f }) : '';
+  var n = numeroScritto(tit), m = f || n || fotoArchivio('', tit) ? fotine([miniPezzo('', tit, { foto: f, cls: 'm' })], { n: n, titolo: tit }) : '';
   if (!due) return m + '<span class="corpo"><span class="t1">' + esc(r.join('\n')) + '</span>';
   return m + '<span class="corpo"><span class="t1"><b>' + esc(r[0]) + '</b></span>' + r.slice(1).map(function (t) { return '<span class="t1">' + esc(t) + '</span>'; }).join('');
 }
