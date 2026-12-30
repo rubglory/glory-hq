@@ -179,7 +179,7 @@ function dato(chiave, prendi, forza) {
   return S.dati[chiave];
 }
 function erroreDi(chiave) { return S.carica[chiave + ':err']; }
-function dimentica(chiave) { delete S.quando[chiave]; delete S.carica[chiave + ':err']; }
+function dimentica(chiave) { delete S.quando[chiave]; delete S.carica[chiave + ':err']; if (S.carica[chiave]) S.superata[chiave] = S.carica[chiave]; }   // una lettura partita prima ha i dati vecchi: si rilegge
 function scordaErrori() { Object.keys(S.carica).forEach(function (k) { if (/:err$/.test(k)) delete S.carica[k]; }); }
 
 function attesa(d) {
@@ -772,6 +772,7 @@ function riprendi(x) {
   var f = document.getElementById('foglio'), c; f.replaceChildren.apply(f, x.nodi); Object.assign(S, x.finestra);
   document.getElementById('velo').className = 'velo aperto'; f.className = 'foglio aperto'; document.body.style.overflow = 'hidden'; riblocca();
   f.scrollTop = x.su[0]; if ((c = f.querySelector('.f-corpo'))) c.scrollTop = x.su[1]; if (x.fuoco && x.fuoco.isConnected) x.fuoco.focus({ preventScroll: true });
+  if (S.prop && tRic) ricalcola();   // era a metà del conto
 }
 /** il Magazzino con la ricerca su un pezzo (nome e serie) o su tutta la serie: la stessa S.cerca di quando si scrive */
 function alMagazzino(scheda, serie, nome) {
@@ -1871,8 +1872,11 @@ function pezzo(x, i, arr) {
 }
 var tRic = null;
 function ricalcola() {
-  clearTimeout(tRic);
-  tRic = setTimeout(function () { (S.prop.griglia || S.prop.preventivo ? apiScrivi : api)('anteprima', { prop: S.prop }).then(function (p) { if (S.prop) mostraProp(p); }).catch(errore); }, 150);
+  clearTimeout(tRic); var p = S.prop, io;
+  io = tRic = setTimeout(function () {
+    var mia = function () { if (tRic !== io || S.prop !== p) return false; tRic = null; return true; };   // un tocco dopo, o un'altra finestra: questa risposta è vecchia e cancellerebbe il tocco
+    (p.griglia || p.preventivo ? apiScrivi : api)('anteprima', { prop: p }).then(function (r) { if (mia()) mostraProp(r); }).catch(function (e) { if (mia()) errore(e); });
+  }, 150);
 }
 function setRiga(i, k, v) { if (inPiede()) return; S.prop.righe[i][k] = v; S.prop.cambiato = ''; mostraProp(S.prop); ricalcola(); }
 function setAvv(i) { if (inPiede()) return; S.prop.avvisi[i].visto = !S.prop.avvisi[i].visto; mostraProp(S.prop); ricalcola(); }
@@ -2268,8 +2272,9 @@ function listoneLocale(forza) {
   }
   var primo = !S.listone, vecchio = primo || Date.now() - S.listone.t > LISTONE_MIN * 60000;
   if ((forza || vecchio) && !S.listoneCarica && !(S.listoneErr && !forza && Date.now() - S.listoneErr.t < 60000)) {
+    var giro = S.listoneGiro;
     S.listoneCarica = api('listoneTutto').then(function (v) {
-      S.listone = preparaListone(v); S.listone.t = Date.now(); S.listoneErr = null;
+      S.listone = preparaListone(v); S.listone.t = giro === S.listoneGiro ? Date.now() : 0;   // partita prima di una scrittura: numeri vecchi, si rilegge S.listoneErr = null;
       try { localStorage.setItem('gd:listone', JSON.stringify({ v: v, t: S.listone.t })); } catch (e) {}
     }, function (e) { S.listoneErr = { e: e, t: Date.now() }; })
       .then(function () { S.listoneCarica = null; if ((primo && S.listone || /^(magazzino|preventivo)$/.test(S.vista)) && !fogloAperto()) disegna(); });
@@ -2277,7 +2282,7 @@ function listoneLocale(forza) {
   return S.listone;
 }
 /** dopo una scrittura dell'app (movimento, annulla, cesto): alla prossima apertura il Listone si rilegge */
-function listoneCambiato() { if (S.listone) S.listone.t = 0; dimentica('portare'); dimentica('portarePrato'); }
+function listoneCambiato() { S.listoneGiro = (S.listoneGiro || 0) + 1; if (S.listone) S.listone.t = 0; dimentica('portare'); dimentica('portarePrato'); }
 function normParole(s, stop) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(function (w) { return w && !stop[w]; });
 }
