@@ -155,7 +155,7 @@ td > .mini.pic, td > .fr > .mini.pic { display: inline-grid; vertical-align: mid
 /* più articoli: fotine() in app.js. «+N» in basso a destra, il quadratino del sito e il bollo della carta gli lasciano il posto */
 .fotine { position: relative; display: inline-flex; flex: none; cursor: zoom-in; }
 .fotine > * + :not(.altre) { margin-left: -18px; }
-.fotine.due > .mini.g, .fotine.due > * > .mini.g { width: 56px; height: 56px; } .fotine.tre > .mini.g, .fotine.tre > * > .mini.g { width: 48px; height: 48px; }
+.fotine.f2 > .mini.g, .fotine.f2 > * > .mini.g { width: 56px; height: 56px; } .fotine.f3 > .mini.g, .fotine.f3 > * > .mini.g { width: 48px; height: 48px; }
 .fotine > .altre { position: absolute; right: -6px; bottom: -6px; z-index: 2; min-width: 26px; padding: 0 5px; border-radius: 8px; background: var(--chiaro); color: var(--su-chiaro); font-size: 14px; line-height: 20px; font-weight: 750; font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 0 0 2px var(--fondo); }
 .fotine .bollo-carta { right: auto; left: -4px; }
 .con-sito:has(.altre) > .sito-q { right: auto; left: -8px; } .con-sito:has(.altre) .fotine .bollo-carta { left: auto; right: -4px; bottom: auto; top: -4px; }
@@ -184,6 +184,7 @@ html[data-tema="chiaro"] .btn2.pericolo { color: #9c1f17; }
 .signore { color: var(--spia); font-size: 14px; font-weight: 650; }
 .foglio:has(.sch-pz) { background: var(--fondo); height: 92vh; height: 92svh; } .foglio:has(.sch-pz) .f-testa h2 { font-size: 15px; font-weight: 400; font-stretch: 100%; letter-spacing: 0; color: var(--tenue); }
 .sch-pz { border: 0; } .sch-pz .cima { display: flex; gap: 16px; align-items: center; } .sch-pz .cima .mini { --t: 16px; width: 124px; height: 124px; font-size: 44px; } .sch-pz h2 { margin: 0 0 4px; font-size: 29px; line-height: 34px; font-stretch: 125%; font-weight: 750; letter-spacing: -.3px; overflow-wrap: anywhere; }
+.f-corpo .sch-pz > .a-prato { margin-top: 14px; align-self: flex-start; }
 .sch-pz h2.lungo { font-size: 21px; line-height: 25px; }
 .sch-pz .cima .det, .sch-pz .signore { font-size: 15px; line-height: 21px; margin: 0; } .sch-pz .nota { padding: 12px 0 0; } .sch-pz .stat { margin: 18px 0; } .sch-pz h3 { margin: 0; font-size: 17px; line-height: 40px; font-stretch: 125%; font-weight: 750; letter-spacing: -.3px; }
 .sch-pz .carte-pz { margin: 0 -16px 8px; padding: 16px 0; background: var(--pannello); } .sch-pz .carta-gira > span { width: 260px; height: 260px; }
@@ -545,6 +546,7 @@ main:has(.barra-roma) { padding-bottom: calc(160px + var(--safe-b)); }
 .vai-pz { position: relative; display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; text-decoration: underline dotted 1px; text-underline-offset: 4px; text-decoration-color: var(--tenue); overflow-wrap: anywhere; }
 .nome-pz .vai-pz { min-height: 28px; } .nome-pz > :last-child:not(:first-child):not(.dopo) { font-size: 14px; font-weight: 400; color: var(--tenue); } .nome-pz .dopo { margin-left: -6px; } .prev-riga .c .nome-pz { display: inline-flex; font-size: 16px; color: var(--testo); }
 .righe-pz .nome-pz { font-size: 15px; }
+.nomi-pz { display: flex; flex-wrap: wrap; gap: 4px 24px; }
 .cella-pz + .cella-pz { margin-top: 4px; }
 .reg-tab .cella-pz .eb { margin-left: 4px; }
 .righe-pz { font-size: 14px; margin-top: 8px; }
@@ -635,7 +637,7 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .mini.sito { font-weight: 600; font-size: 10.5px; }   /* senza foto: il nome del sito, e il quadratino col logo non serve */
 .mini.sito.m { font-size: 9.5px; } .pk .card .mini.sito { font-size: 15px; }
 .con-sito:has(.mini.sito):not(:has(.mini img)) > .sito-q { display: none; }
-.pk .card .fotine.due .mini.g { width: 56px; height: 56px; } .pk .card .fotine.tre .mini.g { width: 48px; height: 48px; }   /* lotto con più foto: il titolo resta leggibile */
+.pk .card .fotine.f2 .mini.g { width: 56px; height: 56px; } .pk .card .fotine.f3 .mini.g { width: 48px; height: 48px; }   /* lotto con più foto: il titolo resta leggibile */
 .nomi { margin: 4px 0; padding: 0; list-style: none; } .nomi li { padding: 3px 0; font-size: 14px; line-height: 18px; overflow-wrap: anywhere; } .nomi li + li { border-top: 1px solid var(--riga); }
 .foto-grandi { display: grid; gap: 12px; } .foto-grandi figure { margin: 0; } .foto-grandi figcaption { padding: 6px 0 2px; font-size: 14px; line-height: 19px; color: var(--medio); }
 .mini.mia img { object-position: 50% 25%; }   /* schermata di un annuncio: la foto dell'articolo sta in alto */
@@ -712,7 +714,7 @@ button.voce:active, a.voce:active, .reg-tab tr[onclick]:active { background: var
 /* Area di tocco di almeno 48 px: si allarga senza cambiare quello che si vede. Le righe di bottoni bassi si staccano quanto basta perché due aree non si sovrappongano */
 @media not ((hover: hover) and (pointer: fine)) {
   .icona, .btn2, .btn-testo, .chip, .schede button, .seg button, .opz, .pill-b, .frase, .spunta, .arr button, .passo-mini button, .periodo button, .periodo-mini button, .stato-sis, .avv, summary, .riga-spunta, .zoom, .vai-pz { position: relative; }
-  .nome-pz { row-gap: 20px; } .cella-pz { min-height: 48px; } td:has(.vai-pz) { height: 48px; }
+  .nome-pz, .nomi-pz { row-gap: 20px; } .cella-pz { min-height: 48px; } td:has(.vai-pz) { height: 48px; }
   .icona::after, .btn2::after, .btn-testo::after, .chip::after, .schede button::after, .seg button::after, .opz::after, .pill-b::after, .frase::after, .spunta::after, .arr button::after, .passo-mini button::after, .periodo button::after, .periodo-mini button::after, .stato-sis::after, .avv::after, summary::after, .riga-spunta::after, .interr::before, .zoom::after, .vai-pz::after {
     content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 48px); height: max(100%, 48px); transform: translate(-50%, -50%); }
   .schede button, .seg button { height: 48px; } .testa .schede { margin-top: 2px; }

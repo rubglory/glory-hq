@@ -286,7 +286,7 @@ function fotine(l, o) {
   var src = function (h) { var m = h.match(/<img src="([^"]*)"/); return m ? m[1] : ''; }, uno = l.length >= nomi.length;   // meno foto che nomi: prima le foto, poi i nomi
   var g = o.tutte && o.tutte.some(function (x) { return x[0]; }) ? o.tutte.map(function (x) { return [esc(x[0]), esc(x[1])]; }) :
     l.map(function (h, i) { return [src(h), uno ? esc(nomi[i]) : '']; }).concat(uno ? [] : nomi.map(function (t) { return ['', esc(t)]; }));
-  return '<span class="fotine' + (v.length > 2 ? ' tre' : v.length > 1 ? ' due' : '') + '" data-nome="' + esc(o.titolo || n + ' articoli') + '" data-foti="' + esc(JSON.stringify(g)) + '">' + v.join('') +
+  return '<span class="fotine' + (v.length > 2 ? ' f3' : v.length > 1 ? ' f2' : '') + '" data-nome="' + esc(o.titolo || n + ' articoli') + '" data-foti="' + esc(JSON.stringify(g)) + '">' + v.join('') +
     (via ? '<b class="altre" role="img" aria-label="e ' + (via === 1 ? 'un altro articolo' : 'altri ' + via + ' articoli') + '">+' + via + '</b>' : '') + '</span>';
 }
 // toccando la foto di più articoli si vedono tutte, anche se la riga apre altro; con una foto sola il tocco resta della riga
@@ -1343,7 +1343,7 @@ function cartePacchiEbay(sp, oggi) {
       var btn = a.riga && a.tipo !== 'carta' ? (fatto ? '<span class="btn2 fatto">' + ICO.ok + 'Da casa</span>' :
         '<button class="btn2" onclick="spedito(\'' + escJs(a.linea) + '\', this)">Spedito da casa</button>') : '';
       if (oggi && art.length === 1) { casa1 = btn; dett = (a.variante ? esc(a.variante) + (a.qta > 1 ? ' ×' + a.qta : '') + '. ' : a.qta > 1 ? a.qta + ' copie. ' : '') + dett; return ''; }
-      return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + nomePz(pezzoCerto(a.scheda, a.riga)) + '</span>' + btn + '</div>' : '';
+      return art.length > 1 || btn ? '<div class="art"><span style="flex:1">' + esc(a.titolo) + (a.variante ? ' · ' + esc(a.variante) : '') + (a.qta > 1 ? ' ×' + a.qta : '') + (art.length > 1 ? nomiPz([pezzoCerto(a.scheda, a.riga)]) : '') + '</span>' + btn + '</div>' : '';
     }).join('');
     return { id: 'e-' + x.ordine, entro: x.entro, foto: foto('m'), nome: art.length === 1 ? art[0].riga || art[0].titolo : titolo, sito: 'eBay', prezzo: x.pagato, breve: x.inRitardo ? 'in ritardo' : x.entroTesto || '', col: cls, html: '<div class="card' + (x.urgente || x.inRitardo ? ' urgente' : '') + (S.trovata === x.ordine ? ' trovata' : '') + '" data-ordine="' + esc(x.ordine) + '">' + conFoto(foto('g', true), '<div class="quando ' + cls + '">' + esc(quando) + '</div>' +
       '<div class="tit">' + esc(titolo) + '</div>' + (art.length === 1 ? nomePz(pezzoCerto(art[0].scheda, art[0].riga)) : '') + '<div class="det">' + dett + '</div>', 'eBay', titolo) + righeArt +
@@ -2331,6 +2331,8 @@ function dueNomi(p, nome, serie, dopo) {
 }
 /** la stessa coppia per un pezzo certo; '' se non lo è */
 function nomePz(p, dopo) { return p ? dueNomi(p, p.nome, serieIntera(p.scheda, p.serie), typeof dopo === 'string' ? esc(dopo) : '') : ''; }
+/** più pezzi certi, sotto un titolo: una riga loro, staccati fra loro. Quelli non certi non si vedono */
+function nomiPz(l) { l = l.filter(Boolean); return l.length ? '<span class="nomi-pz">' + l.map(function (p) { return nomePz(p); }).join('') + '</span>' : ''; }
 // ---------- la ricerca di un pezzo: nome, serie, sezioni e gruppi (dalla 2027-01-03.9). Gli elenchi arrivano dal Listone (TEL_GRUPPI in TelefonoAPI.gs) ----------
 function rcN(s) { return String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function rcParole(q) { return rcN(q).split(' ').filter(Boolean); }
@@ -3414,7 +3416,7 @@ function apriRigaConti(i) {
   var r = S.righeConti[i]; if (!r) return;
   S.rigaConti = r; S.armato = null;
   var e = function (v) { return v == null ? '–' : euro(v); };
-  var g = segnoConti(r), h = '<div class="card"><div class="riga riga-conti">' + conSito('<button type="button" class="zoom" id="frZoom" onclick="frGrande()" aria-label="Ingrandisci la foto">' + miniConti(r, 'm aperta') + '</button>', r.marketplace) + '<span class="corpo"></span><span class="imp ' + g.col + '"><b>' + g.t + '</b><span>' + esc(r.tipo) + '</span></span></div><div id="frGrande" class="foto-grandi"></div><div class="tit" style="margin-top:12px">' + esc(r.descrizione) + '</div>' + pezziScritti(r.descrizione).map(nomePz).join('') + '<div class="det">' + [r.data.split('-').reverse().join('/'), r.tipo, r.marketplace, r.categoria].filter(Boolean).map(esc).join(', ') + (r.ebay ? ', <b>riga di eBay</b>' : '') + '</div>' +
+  var g = segnoConti(r), h = '<div class="card"><div class="riga riga-conti">' + conSito('<button type="button" class="zoom" id="frZoom" onclick="frGrande()" aria-label="Ingrandisci la foto">' + miniConti(r, 'm aperta') + '</button>', r.marketplace) + '<span class="corpo"></span><span class="imp ' + g.col + '"><b>' + g.t + '</b><span>' + esc(r.tipo) + '</span></span></div><div id="frGrande" class="foto-grandi"></div><div class="tit" style="margin-top:12px">' + esc(r.descrizione) + '</div>' + nomiPz(pezziScritti(r.descrizione)) + '<div class="det">' + [r.data.split('-').reverse().join('/'), r.tipo, r.marketplace, r.categoria].filter(Boolean).map(esc).join(', ') + (r.ebay ? ', <b>riga di eBay</b>' : '') + '</div>' +
     '<div class="stat stat-conti">' + [['Incassi', r.incassi], ['Costi', r.costi], ['Spese' + (r.speseFormula ? ' ' + r.speseFormula : ''), r.spese], ['Netto', r.netto]].map(function (x) { return '<div><div class="n">' + e(x[1]) + '</div><div class="l">' + esc(x[0]) + '</div></div>'; }).join('') + '</div>' +
     (r.note ? '<div class="det" style="margin-top:8px">Note: ' + esc(r.note) + '</div>' : '') + '</div>';
   h += '<label class="lab" for="rcNota">Nota da aggiungere</label><input class="campo" id="rcNota" placeholder="es. rimborsati 5,25 € dell\'altare">';
