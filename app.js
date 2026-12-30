@@ -4252,7 +4252,7 @@ function vAnalisi() {
   v.righe.forEach(function (r) { perK[r[0] + '|' + norm(r[1]) + '|' + r[2]] = r; serie[r[0]] = (serie[r[0]] || 0) + r[3]; });
   h += '<h2 class="sez">I più venduti</h2><p class="nota">' + (dalT ? 'Vendite registrate dal ' + dalT + ', eBay e fuori eBay.' : 'Ancora nessuna vendita registrata.') + '</p>';
   if (v.righe.length) h += tabella(['Pezzo', 'Serie', 'Vendute', 'Ultima'], v.righe.slice().sort(function (a, b) { return b[3] - a[3] || (a[4] < b[4] ? 1 : -1); }).slice(0, 20).map(function (r) {
-      return { c: [fotoRiga(r[0], r[1], r[2] === 'carta') + vaiPz(pezzoCerto(r[0], r[1]), true, r[1]) + (r[2] === 'carta' ? ' (carta)' : ''), vaiPz(pezzoCerto(r[0], r[1]), false, r[0]), r[3], r[4].split('-').reverse().join('/')] }; })) +
+      return { c: ['<span class="cella-pz">' + fotoRiga(r[0], r[1], r[2] === 'carta') + vaiPz(pezzoCerto(r[0], r[1]), true, r[1] + (r[2] === 'carta' ? ' (carta)' : '')) + '</span>', vaiPz(pezzoCerto(r[0], r[1]), false, r[0]), r[3], r[4].split('-').reverse().join('/')] }; })) +
     tabella(['Serie', 'Vendute'], Object.keys(serie).sort(function (a, b) { return serie[b] - serie[a]; }).map(function (s) { return { c: [esc(s), serie[s]] }; }));
   var mesi = S.fermiMesi || 6, lim = new Date(); lim.setMonth(lim.getMonth() - mesi);
   var limIso = lim.getFullYear() + '-' + String(lim.getMonth() + 1).padStart(2, '0') + '-' + String(lim.getDate()).padStart(2, '0');
@@ -4261,7 +4261,7 @@ function vAnalisi() {
   h += '<h2 class="sez">Pezzi fermi<span class="dx">' + fermi.length + '</span></h2><div class="chips filtri-mag">' + FERMI_MESI.map(function (n) { return '<button class="chip' + (n === mesi ? ' on' : '') + '" onclick="S.fermiMesi=' + n + ';disegna()">' + n + ' mesi</button>'; }).join('') + '</div>' +
     '<p class="nota">Personaggi con copie vendibili e nessuna vendita da ' + mesi + ' mesi, dal valore più alto.' + (v.dal && v.dal > limIso ? ' Attenzione: le vendite sono registrate solo dal ' + dalT + ', quindi qui ci sono anche pezzi venduti prima.' : '') + '</p>' +
     (fermi.length ? tabella(['Pezzo', 'Serie', 'Vendibili', 'Stima', 'Valore', 'Ultima vendita', 'Su eBay'], fermi.slice(0, 50).map(function (x) {
-      return { c: [fotoRiga(x.p.scheda, x.p.nome, false, x.p.popolo) + vaiPz(x.p, true), vaiPz(x.p, false), x.p.vendibili.pers, x.p.prezzo.pers ? euro(x.p.prezzo.pers) : '–', e0(x.v), x.u ? x.u.split('-').reverse().join('/') : '–', x.p.ebay.pers || 'no'] }; })) : '<div class="vuoto"><b>Nessun pezzo fermo</b></div>') +
+      return { c: ['<span class="cella-pz">' + fotoRiga(x.p.scheda, x.p.nome, false, x.p.popolo) + vaiPz(x.p, true) + '</span>', vaiPz(x.p, false), x.p.vendibili.pers, x.p.prezzo.pers ? euro(x.p.prezzo.pers) : '–', e0(x.v), x.u ? x.u.split('-').reverse().join('/') : '–', x.p.ebay.pers || 'no'] }; })) : '<div class="vuoto"><b>Nessun pezzo fermo</b></div>') +
     (fermi.length > 50 ? '<p class="nota">Ci sono altri ' + (fermi.length - 50) + ' pezzi.</p>' : '');
   return h;
 }
