@@ -6,9 +6,10 @@
   --ambra: #f7a416; --su-ambra: #12100e; --spia: #f7a416; --oro: #f7a416;   /* ambra: fondo dei bottoni e dei contatori · spia e oro: testo e segni */
   --urgente: #ff7b6b; --rosso: #c0362c; --verde: #7fd6a0; --blu: #8cc4ff; --piu: #1d3a2a; --meno: #47211c; --velo-spia: rgba(247,164,22,.13);
   --campo: #12100e; --spento: #4a4238; --chiaro: #f6f1e9; --su-chiaro: #12100e;   /* chiaro: messaggio in basso e scelte accese */
-  --safe-b: env(safe-area-inset-bottom, 0px); accent-color: var(--ambra);
+  --safe-b: env(safe-area-inset-bottom, 0px); accent-color: var(--ambra); color-scheme: dark;   /* × delle ricerche e finestre del browser, qualunque sia il tema del telefono */
 }
 html[data-tema="chiaro"] {
+  color-scheme: light;
   --fondo: #faf7f2; --pannello: #f1ebe1; --sec: #e0d6c7; --riga: #ddd3c4; --bordo: #a89a84; --tocco: #ece4d8; --scatola: #e6ddcf;
   --testo: #1e1a16; --tenue: #6b6154; --medio: #4a4238; --forte: #1e1a16;
   --spia: #8a5200; --oro: #8a5200; --urgente: #b3261e; --rosso: #b3261e; --verde: #176b3a; --blu: #1f5fa8; --piu: #cfebd9; --meno: #f8d5cf; --velo-spia: rgba(247,164,22,.2);
@@ -642,7 +643,8 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .foto-grandi { display: grid; gap: 12px; } .foto-grandi figure { margin: 0; } .foto-grandi figcaption { padding: 6px 0 2px; font-size: 14px; line-height: 19px; color: var(--medio); }
 .mini.mia img { object-position: 50% 25%; }   /* schermata di un annuncio: la foto dell'articolo sta in alto */
 #fotoAnte { margin-top: 12px; } #fotoAnte img { max-height: 38vh; object-fit: contain; }
-.btn2.foto-si { color: var(--ambra); }
+.btn2.foto-si { color: var(--oro); }
+html[data-tema="chiaro"] .btn2.foto-si { color: #7a4800; }
 .foto-dopo { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
 .largo-foto { display: flex; justify-content: center; margin-top: 12px; cursor: pointer; }
 .largo-foto input { position: absolute; width: 1px; height: 1px; opacity: 0; }
