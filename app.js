@@ -6,7 +6,7 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2027-01-03.9';
+var VERSIONE_APP = '2027-01-03.10';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
 var PORTA_MIN = { api: '2027-01-03.9', dati: '2027-01-03.8' };   // api 27-01-03.9: portarePrato, inCollezione, pezzi in oggi, dove nello storico · 27-01-03.8: viaggio con tempo e mini, viaggioTitolo, viaggioCerca · 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
@@ -304,7 +304,8 @@ function fotoChiave(s) { return String(s || '').toLowerCase().normalize('NFKD').
 /** file della foto ('' se non c'è o se c'è un dubbio). Con la scheda: nome della riga, sez = sezione della scheda (se si sa). Senza scheda: titolo libero */
 function fotoTrova(I, scheda, nome, sez) {
   var F = I.f[scheda], n = fotoChiave(nome), una = function (l) { return l.length && l.every(function (x) { return x === l[0]; }) ? l[0] : ''; };
-  if (F) return F[fotoChiave(sez) + '|' + n] || F[n] || una(Object.keys(F).filter(function (c) { return c.split('|')[1] === n; }).map(function (c) { return F[c]; }));
+  var z = fotoChiave(sez) + '|'; if (F && z !== '|' && !F[z + n] && Object.keys(F).some(function (c) { return c.indexOf(z) === 0; })) return '';   // sezione certa ma senza quella foto: mai quella di un'altra
+  if (F) return F[z + n] || F[n] || una(Object.keys(F).filter(function (c) { return c.split('|')[1] === n; }).map(function (c) { return F[c]; }));
   if (scheda) return '';
   var t = ' ' + String(nome || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
   if (!/ gormit/.test(t) || / (lotto|lotti|set|stock|blocco|carta|carte|card|cards|mini|magnetic\w*|2018|new era) /.test(t)) return '';
@@ -312,7 +313,7 @@ function fotoTrova(I, scheda, nome, sez) {
   var serie = ''; Object.keys(I.s).forEach(function (a) { if (t.indexOf(' ' + a + ' ') >= 0) { serie = serie && serie !== I.s[a] ? '?' : I.s[a]; t = t.replace(' ' + a + ' ', '  '); } });
   if (serie === '?' || / (oro|argento|gold|silver) /.test(t)) return '';
   var p = t.trim().split(/ +/), trovati = [], nomi = {};   // nome → foto nelle schede ammesse
-  Object.keys(I.f).forEach(function (s) { if (s === 'ORO/ARGENTO' || (serie && s !== serie)) return; Object.keys(I.f[s]).forEach(function (c) { var x = c.split('|').pop(); (nomi[x] = nomi[x] || []).push(I.f[s][c]); }); });
+  Object.keys(I.f).forEach(function (s) { if (s === 'ORO/ARGENTO' || s === 'MINIgormiti' || (serie && s !== serie)) return; Object.keys(I.f[s]).forEach(function (c) { var x = c.split('|').pop(); (nomi[x] = nomi[x] || []).push(I.f[s][c]); }); });
   for (var i = 0; i < p.length; i++) for (var j = Math.min(p.length, i + 6); j > i; j--) { var x = p.slice(i, j).join(''); if (x.length >= 4 && Object.prototype.hasOwnProperty.call(nomi, x)) { trovati.push(x); i = j - 1; break; } }
   return trovati.length && una(trovati) ? una(nomi[trovati[0]]) : '';
 }
@@ -1823,7 +1824,7 @@ function mostraProp(p) {
 }
 function pezzo(x, i, arr) {
   var pers = x.cosa === 'pers', tel = !suPC(), sp = '<button data-k="includi" class="spunta' + (x.includi ? ' on' : '') + '" aria-label="Includi" onclick="setRiga(' + i + ',\'includi\',' + !x.includi + ')">' + ICO.ok + '</button>', certo = x.stato !== 'scegli' && x.stato !== 'errore';
-  var foto = function (cls) { return miniPezzo(x.scheda || x.sh || '', x.nome, { carta: !pers, cls: cls, bw: !pers && fotoBw(x.scritto) }); };   // telefono: foto grande a sinistra, spunta sotto la quantità
+  var foto = function (cls) { return miniPezzo(x.scheda || x.sh || '', x.nome, { popolo: c && c.popolo, carta: !pers, cls: cls, bw: !pers && fotoBw(x.scritto) }); };   // telefono: foto grande a sinistra, spunta sotto la quantità
   var c = x.stato === 'ok' || x.ok ? pezzoCerto(x.scheda, x.nome, x.serie) : null;
   var h = '<div class="pz' + (tel ? ' tel' : '') + (x.includi ? '' : ' escluso') + '">' + (tel ? certo ? foto('g') : '' : sp) + '<div class="p-corpo">';
   if (x.stato === 'scegli') {
@@ -3692,7 +3693,7 @@ function ripristina(id) { apiScrivi('ripristina', { id: id }).then(function (r) 
 function rigaPorta(x, on, js, cosa, det, destra) {
   var p = pezzoCerto(x.scheda, x.nome, x.serie);
   return '<div class="voce portare' + (on ? ' on' : '') + '" data-k="' + esc([x.scheda, x.row, x.cosa || ''].join('|')) + '"><button class="spunta' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + !!on + '" aria-label="' + cosa + ' ' + esc(x.nome) + '" onclick="' + js + '">' + ICO.ok + '</button>' +
-    miniPezzo(x.scheda, x.nome, { carta: x.cosa === 'carta' }) + '<span class="corpo" onclick="' + js + '">' + (nomePz(p, x.cosa === 'carta' ? '(carta)' : '') || dueNomi(null, x.nome, x.serie)) + '<span class="t2">' + det + '</span></span>' + (destra || '') + '</div>';
+    miniPezzo(x.scheda, x.nome, { popolo: p && p.popolo, carta: x.cosa === 'carta' }) + '<span class="corpo" onclick="' + js + '">' + (nomePz(p, x.cosa === 'carta' ? '(carta)' : '') || dueNomi(null, x.nome, x.serie)) + '<span class="t2">' + det + '</span></span>' + (destra || '') + '</div>';
 }
 // ---------- Da portare a Prato (dalla 2027-01-03.9) ----------
 /* La prima copia di un pezzo che a Prato non c'era. La lista la dà il registro dei movimenti (movDaPrato_); «Messi in collezione» non cambia i numeri.
