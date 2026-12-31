@@ -6,10 +6,10 @@
  * Tutto ciò che decide (regole del Listone, soglie, Registro) resta negli script: l'app mostra e chiede conferma. */
 'use strict';
 
-var VERSIONE_APP = '2027-01-03.12';
+var VERSIONE_APP = '2027-01-03.14';
 // versione minima delle porte dati che questa app usa (dalla 2026-12-23.1). Se una porta risponde con una versione più vecchia, il suo
 // deployment non è stato aggiornato dopo un push (Gestisci deployment → Nuova versione): l'app lo dice in cima a Oggi e in Sistema.
-var PORTA_MIN = { api: '2027-01-03.12', dati: '2027-01-03.8' };   // api 27-01-03.12: rari · 27-01-03.9: portarePrato, inCollezione, pezzi in oggi, dove nello storico · 27-01-03.8: viaggio con tempo e mini, viaggioTitolo, viaggioCerca · 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
+var PORTA_MIN = { api: '2027-01-03.12', dati: '2027-01-03.14' };   // dati 27-01-03.14: dubbio, nuova · api 27-01-03.12: rari · 27-01-03.9: portarePrato, inCollezione, pezzi in oggi, dove nello storico · 27-01-03.8: viaggio con tempo e mini, viaggioTitolo, viaggioCerca · 27-01-03.3: op, occupato, fid · 26.4: idOp (scritture mandate due volte) · api 23.1: listoneTutto; 23.2: correggi; 23.7: venditeEbay, storico con q; 23.8: fotoVendite, storico con pz; 23.9: annunci (link della porta di Annunci); 23.10: ripara, ricontrolla; 24.1: collega* (C3) · dati 23.2: Conti (categorie, riga, registro…)
 var NOME = 'Ruben';
 // notifiche push (dalla 2026-12-22.5): progetto Firebase "glory-hq". Sono dati pubblici (identificano il progetto, non danno accesso):
 // la chiave che manda le push sta solo nel Listone (Push.gs).
@@ -125,7 +125,7 @@ function chiama(quale, azione, d, scrive, op) {
     }
     if (!j.ok && /^Azione sconosciuta/.test(j.errore || '')) throw new Error(nomePorta +
       ' non conosce ancora questa funzione: serve la Nuova versione del deployment' + (quale === 'dati' ? ' di Feedback' : quale === 'ann' ? ' di Annunci' : ' del Listone'));
-    if (!j.ok) { var eo = new Error(j.errore || 'Errore'); eo.occupato = !!j.occupato; throw eo; }
+    if (!j.ok) { var eo = new Error(j.errore || 'Errore'); eo.occupato = !!j.occupato; eo.dubbio = j.dubbio; throw eo; }
     return j.dati;
   }, function (e) { clearTimeout(tMax); attesa(-1); throw e; });
 }
@@ -239,6 +239,7 @@ function errore(e) {
   if (e && e.fermata) return;
   if (!e || !e.inCoda) { toast((e && e.message) || String(e), true); return; }
   if (e.foglio && fogloAperto() && S.foglio === e.foglio.t) chiudiFoglio();
+  if (e.dubbio) { disegna(); toast(e.message + ' Rispondi in Oggi', true); return; }
   disegna(); toast((!e.rete ? e.message : navigator.onLine === false ? 'Senza rete' : 'Google non risponde') + ': la scrittura è in attesa e parte da sola', !e.rete);
 }
 var GIORNI = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'];
@@ -1940,7 +1941,7 @@ function applica() {
   }).catch(function (e) {
     libera(false);
     if (!e.inCoda) return errore(e);
-    if (R && !R.scritta) { codaVendita(R); return; }   // in coda c'è solo la riga: i pezzi si leggono dopo
+    if (R && !R.scritta) { codaVendita(R, e); return; }   // in coda c'è solo la riga: i pezzi si leggono dopo
     bozzaFatta(); if (p.griglia) grArriviFatti(); (R && R.prev || p.preventivo && S.prev || {}).venduto = true; prevSalva();
     errore(e); if (S.postaPezzi) toast('I pezzi sono in attesa e partono da soli. Poi in Dalle email tocca «Niente da rimettere»', true);
   });
@@ -1961,7 +1962,7 @@ function soloRegistro() {
   }).then(function (st) {
     if (st) { S.dati.stato = st; S.quando.stato = Date.now(); }
     dimentica('oggi'); dimentica('contaOggi'); chiudiFoglio(); disegna(); toast('Riga scritta nel Registro, niente scalato');
-  }).catch(function (e) { if (e.inCoda && !R.scritta) codaVendita(R); else errore(e); });
+  }).catch(function (e) { if (e.inCoda && !R.scritta) codaVendita(R, e); else errore(e); });
 }
 
 // ---------- Preventivi ----------
@@ -3076,7 +3077,7 @@ function codaTogli(id) { codaScrivi(codaLeggi().filter(function (x) { return x.i
 function codaInvia(tutte) {
   CODA_FERMA = {}; CODA_GIRI = {};
   if (tutte) {
-    var l = codaLeggi(), rotte = l.filter(function (x) { return x.errore; }); rotte.forEach(function (x) { delete x.errore; }); codaScrivi(l);
+    var l = codaLeggi(), rotte = l.filter(function (x) { return x.errore && !x.dubbio; }); rotte.forEach(function (x) { delete x.errore; }); codaScrivi(l);
     rotte.forEach(function (x) { Object.keys(RITOCCO).forEach(function (c) { ritoccaUna(c, x); }); });
     if (tocco) codaLibera = blocca(tocco);
   }
@@ -3116,6 +3117,12 @@ function codaNonRiuscita(x, e) {
     codaLeggi().forEach(function (y) { if (e.rete || y.quale === x.quale) codaRispondi(y.id, { inCoda: true, rete: !!e.rete, message: e.message }); });
     return;
   }
+  if (e.dubbio) {   // A3 (dalla 2027-01-03.14): forse è già nel Registro. Resta in lista finché non si risponde
+    codaScrivi(codaLeggi().map(function (y) { if (y.id === x.id) { y.errore = e.message; y.dubbio = e.dubbio; } return y; }));
+    if (VIVE[x.id]) codaRispondi(x.id, { inCoda: true, dubbio: e.dubbio, message: e.message }); else errore({ inCoda: true, dubbio: e.dubbio, message: e.message });
+    if (document.hidden && pushAttiva()) navigator.serviceWorker.ready.then(function (r) { return r.showNotification('Vendita da controllare', { body: x.testo + '. ' + e.message, icon: 'icona-192.png', badge: 'icona-notifica.png', tag: 'dubbio', data: { dove: '#oggi' } }); }).catch(function () {});
+    return;
+  }
   // errore vero: tornano com'erano questa e quelle dopo sullo stesso soggetto
   var viva = VIVE[x.id], l = codaLeggi().map(function (y) { if (y.id === x.id) y.errore = e.message; return y; }), prima = codaLeggi(), gia = codaFerme(prima).map(function (y) { return y.id; });
   var dopo = codaFerme(l).filter(function (y) { return y.id !== x.id && gia.indexOf(y.id) < 0; }), via = dopo.filter(function (y) { return VIVE[y.id]; });
@@ -3141,20 +3148,34 @@ function codaFinita() {
 /** solo quelle che aspettano la rete o hanno un errore: le altre finiscono in un momento e le dice il loro bottone */
 function codaBox() {
   var l = codaLeggi(), no = codaFerme(l); l = l.filter(function (x) { return x.errore || !VIVE[x.id]; }); if (!l.length) return '';
-  return '<div class="card coda"><div class="tit">' + plur(l.length, 'scrittura da inviare', 'scritture da inviare') + '</div><div class="det">Restano su questo dispositivo e partono da sole appena si può.</div>' + l.map(function (x) {
+  var chiede = l.every(function (x) { return x.dubbio; });
+  return '<div class="card coda"><div class="tit">' + (chiede ? plur(l.length, 'scrittura da controllare', 'scritture da controllare') : plur(l.length, 'scrittura da inviare', 'scritture da inviare') + '</div><div class="det">Restano su questo dispositivo e partono da sole appena si può.') + '</div>' + l.map(function (x) {
+    if (x.dubbio) return dubbioBox(x);
     var m = x.errore || (no.some(function (y) { return y.id === x.id; }) ? 'Aspetta quella sopra' : '');
     return '<div class="art"><span style="flex:1">' + esc(x.testo) + (m ? '<span class="msg-err" style="display:block">' + esc(m) + '</span>' : '') + '</span><button class="btn2' + (S.armato === x.id ? ' armato' : '') + '" data-tieni="' + esc(x.id) + '" onclick="codaElimina(\'' + escJs(x.id) + '\')">' +
       (S.armato === x.id ? 'Tocca di nuovo' : 'Elimina') + '</button></div>';
-  }).join('') + '<div class="azioni"><button class="btn2 pieno" onclick="codaInvia(true)">Invia ora</button></div></div>';
+  }).join('') + (chiede ? '' : '<div class="azioni"><button class="btn2 pieno" onclick="codaInvia(true)">Invia ora</button></div>') + '</div>';
+}
+function dubbioBox(x) {
+  return '<div class="dubbio"><b>' + esc(x.testo) + '</b><span class="msg-err">' + esc(x.errore) + '</span>' + x.dubbio.righe.map(function (r) {
+    return '<div class="det">' + esc(r.descrizione) + ', ' + giornoPosta(r.data) + ', ' + euro(r.importo || 0) + ', ' + ({ email: 'dall\'email', mano: 'scritta a mano' }[r.origine] || 'da eBay') + ' (' + esc(r.scheda) + ', riga ' + r.riga + ')</div>';
+  }).join('') + '<div class="azioni"><button class="btn2" onclick="dubbioRisposta(\'' + escJs(x.id) + '\',false)">' + (x.dubbio.perche === 'simile' ? 'È la stessa' : 'È già scritta') + '</button><button class="btn2" onclick="dubbioRisposta(\'' + escJs(x.id) + '\',true)">' + (x.dubbio.perche === 'simile' ? 'È un\'altra' : 'No, scrivila') + '</button></div></div>';
+}
+/** altra: parte come operazione nuova, con un codice suo, e la porta non richiede più. Se no esce dalla lista: la riga c'è già */
+function dubbioRisposta(id, altra) {
+  if (altra) codaScrivi(codaLeggi().map(function (x) { if (x.id !== id) return x; x.d.idOp = nuovoId(); x.d.nuova = true; x.id = nuovoId(); delete x.errore; delete x.dubbio; return x; }));
+  else { codaTogli(id); toast('Tolta: nel Registro resta quella che c\'era. Se mancano i pezzi, sono in Vendite, Da confermare'); }
+  disegna(); codaAvanti();
 }
 function codaElimina(id) {
   if (!armato(id)) return;
   var x = codaLeggi().filter(function (y) { return y.id === id; })[0]; codaTogli(id); if (x) disfa(x); disegna(); codaAvanti();
 }
 /** Registra senza rete: la vendita è già in coda, i pezzi si leggono dopo */
-function codaVendita(R) {
+function codaVendita(R, e) {
   S.registra = null; if (R.prev) R.prev.venduto = true; bozzaFatta();
-  chiudiFoglio(); disegna(); toast('Sei senza rete: la vendita è in attesa e parte da sola' + (R.griglia ? '. I pezzi restano scelti in Magazzino: dopo tocca di nuovo «Conferma vendita»' : ''));
+  chiudiFoglio(); disegna(); if (e.dubbio) return errore(e);
+  toast('Sei senza rete: la vendita è in attesa e parte da sola' + (R.griglia ? '. I pezzi restano scelti in Magazzino: dopo tocca di nuovo «Conferma vendita»' : ''));
 }
 // ---------- cambi che si vedono subito ----------
 /* «Visto», «Arrivato», «Nascondi» e stella: lo schermo cambia al tocco. Ogni ritocco cambia la copia in memoria e ridà la funzione che la rimette com'era;
@@ -4698,7 +4719,7 @@ function leggiRegistra() {
   } else S.registra = null;
   var f = document.querySelector('#foglio .f-corpo'); if (f) f.innerHTML = '<div class="caricamento">Leggo i pezzi…</div>'; S.foglio = null;
   var daPrev = r.prev && r.tipo === 'vendita' && testo === r.testo0;   // testo del preventivo non toccato: i pezzi esatti, senza rileggere i nomi
-  (daPrev || r.griglia ? apiScrivi('anteprima', { prop: Object.assign({ tipo: 'vendita', testo: testo, origine: null, avvisi: [] }, r.griglia ? { righe: arrRighe('ven'), griglia: true } : { righe: prevPezzi(r.prev), preventivo: true }) }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.regAnt = r; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { S.regAnt = r; mettiVendita(S.registra).then(function () { ['oggi', 'contaOggi', 'stato'].forEach(dimentica); contiCambiati(); disegna(); }, function (x) { if (x.inCoda) disegna(); else errore(x); }); codaVendita(S.registra); return; } disegnaRegistra(); errore(e); });
+  (daPrev || r.griglia ? apiScrivi('anteprima', { prop: Object.assign({ tipo: 'vendita', testo: testo, origine: null, avvisi: [] }, r.griglia ? { righe: arrRighe('ven'), griglia: true } : { righe: prevPezzi(r.prev), preventivo: true }) }) : api('leggi', { tipo: r.tipo, testo: testo })).then(function (p) { S.regAnt = r; mostraProp(p); }).catch(function (e) { if (e.rete && S.registra) { S.regAnt = r; mettiVendita(S.registra).then(function () { ['oggi', 'contaOggi', 'stato'].forEach(dimentica); contiCambiati(); disegna(); }, function (x) { if (x.inCoda && !x.dubbio) disegna(); else errore(x); }); codaVendita(S.registra, e); return; } disegnaRegistra(); errore(e); });
 }
 
 // ======================= D2 (dalla 2026-12-24.5): CONDIVIDI VERSO GLORY HQ =======================

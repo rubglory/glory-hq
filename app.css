@@ -634,6 +634,9 @@ textarea.campo.mono { font: 12.5px/1.45 ui-monospace, Consolas, monospace; }
 .errore-riga.visto { opacity: .6; }
 .errore-riga .r { overflow-wrap: anywhere; }
 .card.coda { box-shadow: inset 3px 0 0 var(--spia); }
+.dubbio { padding: 10px 0; }
+.dubbio .msg-err { display: block; margin: 4px 0; }
+.dubbio .btn2 { min-height: 48px; }
 .reg-tab.fissa tbody tr { cursor: default; }
 .reg-tab tr.tot td { font-weight: 700; border-top: 2px solid var(--riga); }
 
