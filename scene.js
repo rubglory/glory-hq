@@ -103,7 +103,7 @@
       appena(() => dillo('fermo', { n: x.fermo }, 'fermo', async () => { const c = [...document.querySelectorAll('[data-viaggio]')].find((q) => q.getAttribute('data-viaggio') === x.id), s = c && visibile(c.querySelector('.tit')) && g.suoli().find((q) => q.e === c); if (s && s.y > 170 && s.y < g.base().y - 20) await g.sveglia(c, x.fermo); else await g.recita('fermo', { n: x.fermo }); }));
     }),
     'magazzino/': () => S.listone && (() => {   // il numero della prima scheda di Da ricomprare
-      const n = S.listone.pezzi.filter((p) => p.roma === 0 && p.tot != null && ricTipo(p) === 'serie').length; if (n && oggiNo('magazzino')) appena(() => dillo(n === 1 ? 'roma1' : 'roma', { n: n }, 'magazzino'));
+      const n = S.listone.pezzi.filter((p) => p.roma === 0 && p.tot != null && !p.raro && ricTipo(p) === 'serie').length; if (n && oggiNo('magazzino')) appena(() => dillo(n === 1 ? 'roma1' : 'roma', { n: n }, 'magazzino'));
     }),
     'annunci/': () => S.dati.programmati && (() => {
       const x = (S.dati.programmati.lista || []).filter((q) => q.provvisoria && new Date(q.inizio) - Date.now() < 7 * 864e5 && new Date(q.inizio) > Date.now()).sort((p, q) => new Date(p.inizio) - new Date(q.inizio))[0]; if (!x || !oggiNo('foto')) return;

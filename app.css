@@ -62,11 +62,17 @@ body.senza-barra .tabbar, body.senza-barra .fab { display: none; }
 .schede::-webkit-scrollbar { display: none; }
 .schede button { position: relative; flex: none; height: 46px; padding: 0; border: 0; background: none; color: var(--tenue); font-size: 16px; font-weight: 600; white-space: nowrap; }
 .schede button.on { color: var(--testo); }
-.schede button b { font-weight: 700; margin-left: 5px; color: var(--spia); }
+.schede button b { margin-left: 5px; }
+.schede button b:not(.nr) { font-weight: 700; color: var(--spia); }
+/* numero in un pallino: ambra = da fare (come sulla barra in basso), grigio = quanti sono */
+.nr { display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--sec); color: var(--testo); font-size: 13px; line-height: 22px; font-weight: 700; font-stretch: 100%; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.nr.fare { background: var(--ambra); color: var(--su-ambra); }
+h2.sez .nr { align-self: center; }
+.testa .da-fare { margin: 0 0 4px; font-size: 15px; line-height: 20px; color: var(--medio); } .da-fare b { color: var(--testo); font-weight: 650; }
 .schede button.on::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--ambra); transform-origin: left; }
 
 /* ---------- blocchi ---------- */
-h2.sez { margin: 0; padding: 20px 16px 8px; font-size: 17px; line-height: 22px; display: flex; align-items: baseline; gap: 10px; text-wrap: balance; }
+h2.sez { margin: 0; padding: 28px 16px 8px; font-size: 19px; line-height: 24px; display: flex; align-items: baseline; gap: 10px; text-wrap: balance; }
 h2.sez .dx { margin-left: auto; font-size: 14px; font-weight: 400; font-stretch: 100%; letter-spacing: 0; color: var(--tenue); }
 .nota { margin: 0; padding: 12px 16px 4px; font-size: 14px; line-height: 19px; color: var(--tenue); }
 .voce { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--riga); text-decoration: none; color: var(--testo); background: none; width: 100%; text-align: left; }
@@ -94,6 +100,17 @@ h2.sez .dx { margin-left: auto; font-size: 14px; font-weight: 400; font-stretch:
 .v-oggi .testa { padding-bottom: 4px; } .v-oggi .testa .stato-sis { min-height: 44px; margin-top: 5px; }
 .tit-riga { display: flex; align-items: center; justify-content: space-between; } .tit-riga .btn-testo { text-decoration: none; padding: 0 16px; min-height: 44px; }
 .v-oggi .stato-sis { padding: 0 16px; } .v-oggi .testa .stato-sis { padding: 0; }
+.segno-r.calmo, .gruppo-2 .segno-r { color: var(--tenue); }
+.gruppo-2 { margin-top: 20px; border-top: 8px solid var(--pannello); }
+.v-magazzino .voce .segno-r, .v-impostazioni .voce .segno-r { width: 26px; }
+.avviso-sis .t2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.riep { padding: 6px 16px 14px; border-bottom: 1px solid var(--riga); } .riep .sotto { margin-top: 6px; font-size: 14px; line-height: 18px; color: var(--tenue); } .riep .periodo { justify-content: space-between; margin: 0 -10px; } .riep .periodo .lab { font-size: 17px; }
+.riga-btn { display: flex; gap: 10px; align-items: center; padding: 14px 16px; } .riga-btn .cerca { flex: 1; margin: 0; }
+/* Pacchi: In arrivo o Spediti, uno alla volta */
+.lati { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px 16px 0; }
+.lati button { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 12px; border: 2px solid transparent; background: var(--pannello); color: var(--tenue); text-align: left; }
+.lati b, .lati small { display: block; } .lati b { font-size: 17px; line-height: 21px; font-weight: 700; } .lati small { font-size: 14px; line-height: 18px; }
+.lati .on { border-color: var(--ambra); color: var(--testo); } .lati .on svg { color: var(--spia); }
 .pk { scroll-margin: 70px 0 96px; }
 .pk .card, .da-spedire > .card { background: var(--pannello); } .pk .card { border-bottom: 0; }
 .pk .card .riga { align-items: center; } .pk .card .tit { font-size: 18px; line-height: 22px; font-weight: 650; margin: 3px 0 4px; }
@@ -173,7 +190,8 @@ html[data-tema="chiaro"] .btn2.pericolo { color: #9c1f17; }
 .btn-testo { background: none; border: 0; color: var(--tenue); font-size: 14px; text-decoration: underline; text-underline-offset: 2px; padding: 10px; }
 
 /* magazzino */
-.cerca { position: relative; display: flex; align-items: center; gap: 12px; height: 50px; margin-top: 4px; padding: 0 16px; border-radius: 6px; background: var(--pannello); color: var(--testo); }
+.cerca { position: relative; display: flex; align-items: center; gap: 12px; height: 50px; margin-top: 4px; padding: 0 16px; border-radius: 6px; background: var(--pannello); color: var(--testo); box-shadow: inset 0 0 0 1.5px var(--bordo); }
+.cerca > svg { color: var(--spia); }
 .cerca input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--testo); font-size: 17px; font-weight: 500; }
 .cerca:focus-within { box-shadow: 0 0 0 2px var(--ambra); }
 .stat { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 16px; }
@@ -436,18 +454,17 @@ html[data-tema="chiaro"] .sito-b { box-shadow: inset 0 0 0 1px var(--bordo); }
 .somme { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; padding: 8px 16px 14px; border-bottom: 1px solid var(--riga); }
 .somme div + div { padding-left: 11px; border-left: 1px solid var(--riga); } .somme b { display: block; font-size: 17px; line-height: 23px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; } .somme span { font-size: 14px; line-height: 18px; color: var(--tenue); }
 .indietro .btn2 { margin-left: auto; flex: none; } .indietro:has(.btn2) h1 { font-size: clamp(18px, 5.4vw, 21px); white-space: nowrap; }
-/* telefono: filtri e ricerca in basso, sopra la barra. sticky, non fixed: così segue la schermata che scorre nei passaggi */
 body main:has(.prev-piede) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding-bottom: 0; }
 .prev-azioni.prev-piede { position: sticky; bottom: 0; z-index: 10; margin-top: auto; background: var(--pannello); border-top: 1px solid var(--riga); padding: 14px 16px calc(16px + var(--safe-b)); gap: 10px; } .prev-piede .due-b { flex: 1 0 100%; display: flex; gap: 8px; } .prev-piede .due-b .btn2 { flex: 1; width: auto; min-height: 48px; }
 body:has(.prev-piede) .toast { bottom: calc(150px + var(--safe-b)); }
-main:has(.dock) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding-bottom: calc(72px + var(--safe-b)); }
-.dock { position: sticky; bottom: calc(72px + var(--safe-b)); z-index: 10; margin-top: auto; background: var(--pannello); border-top: 1px solid var(--riga); padding: 6px 0 12px; }
-.dock .filtri { display: flex; gap: 20px; overflow-x: auto; scrollbar-width: none; padding: 0 16px; margin-bottom: 8px; } .dock .filtri::-webkit-scrollbar { display: none; }
-.dock .filtri button { position: relative; flex: none; height: 48px; padding: 0; border: 0; background: none; color: var(--tenue); font-size: 15px; font-weight: 600; white-space: nowrap; } .dock .filtri button::after { content: ''; position: absolute; inset: 0 -10px; } .dock .filtri .on { color: var(--testo); } .dock .filtri .on::before { content: ''; position: absolute; left: 0; right: 0; bottom: 2px; height: 3px; background: var(--ambra); }
- .dock .cerca { margin: 0 12px; height: 52px; padding: 0 0 0 14px; background: var(--fondo); } .dock .cerca input { height: 52px; }
+/* telefono: ricerca grande e filtri in alto (Magazzino, Registro). sticky, non fixed: così segue la schermata che scorre nei passaggi */
+.dock { position: sticky; top: 0; z-index: 10; padding: calc(8px + env(safe-area-inset-top, 0px)) 0 0; background: var(--fondo); border-bottom: 1px solid var(--riga); }
+.dock .filtri { display: flex; gap: 20px; overflow-x: auto; scrollbar-width: none; margin-top: 4px; padding: 0 16px; } .dock .filtri::-webkit-scrollbar { display: none; }
+.dock .filtri button { position: relative; flex: none; height: 48px; padding: 0; border: 0; background: none; color: var(--tenue); font-size: 15px; font-weight: 600; white-space: nowrap; } .dock .filtri button::after { content: ''; position: absolute; inset: 0 -10px; } .dock .filtri .on { color: var(--testo); } .dock .filtri .on::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--ambra); }
+.dock .cerca { margin: 0 16px; height: 56px; padding: 0 0 0 14px; } .dock .cerca input { height: 56px; font-size: 18px; }
 .dock input::-webkit-search-cancel-button { display: none; } .dock .via { color: var(--tenue); width: 48px; height: 48px; } .dock input:placeholder-shown + .via { display: none; }
-body:has(.dock) .toast { bottom: calc(210px + var(--safe-b)); } body:has(.dock) .foglio.aperto ~ .toast { bottom: calc(150px + var(--safe-b)); }
-.tastiera body:has(.dock input:focus) :is(.tabbar, .fab) { display: none; } .tastiera main:has(.dock input:focus) { padding-bottom: 0; } .tastiera .dock:has(input:focus) { bottom: 0; }
+main:has(.dock) .arr-scelta { top: calc(116px + env(safe-area-inset-top, 0px)); padding-top: 0; }
+.tastiera body:has(.dock input:focus) :is(.tabbar, .fab) { display: none; }
 .testa .agg { margin-left: auto; padding: 0; color: var(--tenue); text-decoration: none; font-size: 14px; }
 .pz-riga { padding: 0 16px 0 0; } .pz-apri { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 10px 0 10px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .pz-riga.tel { position: relative; padding: 0; } .pz-riga.tel .pz-apri { padding: 12px 16px; } .pz-riga.tel .arr { position: absolute; top: 10px; right: 12px; } .pz-riga.tel :is(.cima, .t2) { padding-right: 116px; } .pz-riga.tel .t2 { min-height: 38px; } .pz-riga.tel .eb { font-size: inherit; }
@@ -457,7 +474,7 @@ body:has(.dock) .toast { bottom: calc(210px + var(--safe-b)); } body:has(.dock) 
 .arr-scelta { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 18px; padding: env(safe-area-inset-top, 0px) 16px 0; background: var(--fondo); border-bottom: 1px solid var(--riga); } .arr-scelta > span { font-size: 14px; color: var(--tenue); }
 .arr-scelta button { height: 48px; min-width: 48px; padding: 0; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--tenue); font-size: 15px; font-weight: 600; } .arr-scelta .on { color: var(--testo); border-bottom-color: var(--ambra); }
 .arr-barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 6px 16px; border: 0; background: var(--ambra); color: var(--su-ambra); text-align: left; } .arr-barra b, .arr-barra small { display: block; } .arr-barra b { font-size: 16px; } .arr-barra small { font-size: 14px; } .arr-barra .va { font-weight: 700; } .arr-due { display: flex; gap: 2px; } .arr-due .arr-barra { flex: 1; min-width: 0; }
-.dock .arr-barra { margin: -6px 0 4px; } body:has(.dock .arr-barra) .toast { bottom: calc(266px + var(--safe-b)); } @media (min-width: 900px) { body:has(.arr-barra) .toast { bottom: 88px; } }
+body:has(.arr-barra) .toast { bottom: calc(164px + var(--safe-b)); } @media (min-width: 900px) { body:has(.arr-barra) .toast { bottom: 88px; } }
 .arr-riga { padding: 12px 0; border-top: 1px solid var(--riga); } .arr-riga .riga { display: flex; align-items: center; gap: 12px; } .arr-riga .tit { font-size: 16px; font-weight: 650; } .arr-riga .det { font-size: 14px; color: var(--tenue); } .arr-cosa small { display: none; } .arr-cosa { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 15px; color: var(--tenue); }
 .arr-piede { position: sticky; bottom: -14px; display: flex; gap: 8px; margin: 14px -16px -14px; padding: 12px 16px calc(16px + var(--safe-b)); background: var(--pannello); border-top: 1px solid var(--riga); } .arr-piede > * { min-height: 52px; } .arr-piede .btn { flex: 1; }
 .pz-riga.tel { min-height: 0; } .pz-riga .cima { display: flex; align-items: baseline; gap: 10px; } .pz-riga.tel .t1 { flex: 1; min-width: 0; font-size: 17px; line-height: 21px; font-weight: 650; } .pz-riga.tel .t2 { margin: 1px 0 6px; line-height: 19px; }
@@ -502,6 +519,9 @@ td .vai-pz { overflow-wrap: break-word; }   /* mai a metà parola: con «anywher
 .prato-prima { border-bottom: 1px solid var(--riga); } .prato-prima .azioni { padding: 0 16px 16px; }
 .da-portare { display: flex; flex-direction: column; align-items: center; flex: none; font-size: 14px; color: var(--tenue); line-height: 1.1; }
 .da-portare b { font-size: 23px; line-height: 27px; color: var(--spia); }
+.targa { margin-top: 4px; padding: 3px 7px; font-size: 13px; font-weight: 650; line-height: 1.2; white-space: nowrap; background: var(--sec); color: var(--testo); }
+.targa.p0 { background: #8f2219; color: #fff; } .targa.p1 { background: var(--ambra); color: var(--su-ambra); }
+.senza-barra .barra-roma { bottom: calc(16px + var(--safe-b)); }
 .passo-mini { display: flex; align-items: center; gap: 6px; flex: none; }
 .passo-mini b { min-width: 18px; text-align: center; font-size: 18px; }
 .passo-mini button { width: 34px; height: 34px; border: 0; background: var(--sec); color: var(--testo); font-size: 18px; }
